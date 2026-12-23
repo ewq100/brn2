@@ -267,8 +267,9 @@ cargo run -q --frozen -- --data-dir "$work/recovered" recover "$work/snapshot"
 cargo run -q --frozen -- --data-dir "$work/recovered" resume
 ```
 
-Both commands copy a consistent SQLite snapshot, check its integrity and
-refuse to overwrite an existing database. Choose a fresh destination for
+Both commands check SQLite integrity, foreign keys and every original's
+SHA-256 checksum in the snapshot before placing it in the destination.
+They refuse to overwrite an existing database. Choose a fresh destination for
 each backup. It includes history, imported text and the full bytes of imported
 emails and PDFs. Original files stay where they are. Store important backups on a separate device.
 

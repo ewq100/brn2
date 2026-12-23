@@ -256,3 +256,31 @@ fn empty_attachment_is_still_exportable() {
         0
     );
 }
+
+#[test]
+fn damaged_originals_cannot_be_published_as_a_good_backup_or_restore() {
+    let source = Workspace::new();
+    fs::write(source.dir.path().join("order.eml"), message("SGVsbG8=")).unwrap();
+    source.run(&["import", "order", "order.eml"], "", 0);
+    source.run(&["backup", "copy"], "", 0);
+    let damage = |path| {
+        let db = rusqlite::Connection::open(path).unwrap();
+        db.execute("UPDATE originals SET data=zeroblob(length(data))", [])
+            .unwrap();
+        assert_eq!(
+            db.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+    };
+    damage(source.dir.path().join("brn2.sqlite3"));
+    let error = source.run(&["backup", "damaged"], "", 1);
+    assert!(error["message"].as_str().unwrap().contains("checksum"));
+    assert!(!source.dir.path().join("damaged/brn2.sqlite3").exists());
+    let saved = source.dir.path().join("copy");
+    damage(saved.join("brn2.sqlite3"));
+    let fresh = Workspace::new();
+    let error = fresh.run(&["recover", saved.to_str().unwrap()], "", 1);
+    assert!(error["message"].as_str().unwrap().contains("checksum"));
+    assert!(!fresh.dir.path().join("brn2.sqlite3").exists());
+}
