@@ -74,6 +74,23 @@ impl Notes {
     pub fn read(&mut self, key: &str, at: Option<i64>) -> Result<Note, Error> {
         // Read the text and check its inputs against the same snapshot.
         let tx = self.0.transaction()?;
+        let note = Self::load(&tx, key, at)?;
+        tx.commit()?;
+        Ok(note)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn snapshot(&mut self, keys: &[String]) -> Result<Vec<Note>, Error> {
+        let tx = self.0.transaction()?;
+        let notes = keys
+            .iter()
+            .map(|key| Self::load(&tx, key, None))
+            .collect::<Result<_, _>>()?;
+        tx.commit()?;
+        Ok(notes)
+    }
+
+    fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
         let (revision, text, file) = tx
             .query_row(
                 "SELECT revision, body, path FROM revisions LEFT JOIN imports USING (key,revision)
@@ -90,7 +107,6 @@ impl Notes {
             )?
             .query_map(params![key, revision], input)?
             .collect::<Result<_, _>>()?;
-        tx.commit()?;
         Ok(Note {
             revision,
             text,

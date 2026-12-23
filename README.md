@@ -6,7 +6,9 @@ and what needs your attention.
 
 The CLI saves, searches, reads and restores local text notes. [SQLite stores notes and
 history](PLAN.md#3-storage-decision). Use disposable data. The optional handoff
-tests pair four local agent clients. The app itself stays local.
+tests pair four local agent clients. The Mac app stays local. On macOS,
+the explicit `ask codex` command sends a question and selected evidence
+to Codex.
 
 ## Run it
 
@@ -40,7 +42,7 @@ to open a result. The owner CLI searches the entire workspace.
 
 Outside the interactive prompt, commands print one JSON result to stdout. Failures print JSON to stderr and
 exit with 1 for storage, 2 for invalid input, 3 for a stale edit or 4 for a
-missing note or revision.
+missing note or revision. Agent failures exit with 5.
 
 ## Try the Mac prototype
 
@@ -211,6 +213,30 @@ outside that directory. Keep these tests synthetic. If a client reports
 `SignInRequired`, sign in through that official CLI. The test never retries
 with another model or client.
 
+## Ask Codex about selected notes
+
+On macOS, sign in with ChatGPT through the official Codex CLI. Use the
+fictional notes above for this experiment. This command consumes subscription
+quota and makes the listed notes available to Codex.
+
+```sh
+printf 'What changed since the brief was written?' | cargo run -q --frozen -- --data-dir "$work" ask codex brief report
+```
+
+Name at least one key. BRN captures the current revisions together before
+starting a turn. It sends the question and selected keys. Codex can search
+these snapshots and open them in batches. It can see the text it opens,
+including anything private written in it. The tools omit local file paths
+and the names of other inputs. A note with changed inputs carries a warning.
+Include the original evidence in the selection when you want it consulted.
+
+The result includes the model, subscription route, reported token count
+and `opened` with the revisions BRN served. Check those against the answer.
+BRN never saves an answer automatically. A turn is limited to 12 tool calls
+and 90 seconds. The command requires an App Server with isolated dynamic
+tools and fails if the model, provider or sign-in route is unavailable.
+Kiro, Copilot and Antigravity remain available in the handoff tests.
+
 ## Replay an investigation
 
 The [scripted investigation](tests/investigate.rs) starts with a question about
@@ -223,8 +249,8 @@ against opened revisions, reopens the draft and tries a stale update.
 cargo test --frozen --test investigate -- --nocapture
 ```
 
-On macOS, the [live version](tests/investigate/codex.rs) uses Codex App Server
-with isolated dynamic tools and the local Codex subscription. It asks
+On macOS, the [live version](tests/investigate/codex.rs) exercises the actual
+`ask codex` command with the local Codex subscription. It asks
 `gpt-6.3-astra` to investigate without giving it any dates. A separate turn
 tests native Stop on the first tool request. Both use subscription quota.
 

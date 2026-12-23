@@ -1,5 +1,11 @@
 mod backup;
+#[cfg(target_os = "macos")]
+mod codex;
 mod notes;
+#[cfg(target_os = "macos")]
+mod sandbox;
+#[cfg(target_os = "macos")]
+mod scope;
 mod shell;
 
 use notes::{Edit, Notes};
@@ -15,6 +21,7 @@ const HELP: &str = "BRN 2 • local note experiment
 
   brn2 --data-dir DIR shell
   brn2 --data-dir DIR resume
+  brn2 --data-dir DIR ask codex KEY...  (macOS, sends selected notes via Codex)
   brn2 --data-dir DIR import KEY FILE
   brn2 --data-dir DIR export KEY NEW_FILE [REV]
   brn2 --data-dir DIR backup DEST_DIR
@@ -136,6 +143,26 @@ fn run(args: &[String]) -> Result<Value, Failure> {
     }
     let open = || Notes::open(Path::new(dir)).map_err(storage);
     match (command.as_str(), args) {
+        #[cfg(target_os = "macos")]
+        ("ask", [agent, keys @ ..]) if agent == "codex" && !keys.is_empty() => {
+            let question = io::read_to_string(io::stdin()).map_err(input_error)?;
+            if question.trim().is_empty() || keys.iter().any(|k| k.trim().is_empty()) {
+                return Err(usage());
+            }
+            let mut scope = scope::Scope::default();
+            let notes = open()?.snapshot(keys).map_err(storage)?;
+            for (key, note) in keys.iter().zip(notes) {
+                scope.add(note_json(key, note));
+            }
+            let prompt = format!("Selected note keys: {}\nQuestion: {question}", json!(keys));
+            let mut result = codex::turn(Path::new(dir), &prompt, |tool, args| {
+                Some(scope.call(tool, args))
+            })
+            .map_err(|e| (5, "agent", format!("Codex: {e}")))?
+            .ok_or((5, "agent", "Codex interrupted".into()))?;
+            result["opened"] = summary(scope.opened.into_iter().collect());
+            return Ok(result);
+        }
         ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
         ("resume", []) => {
             let mut db = open()?;

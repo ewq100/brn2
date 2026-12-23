@@ -1,21 +1,25 @@
 #[cfg(target_os = "macos")]
+#[path = "../src/codex.rs"]
+mod client;
+#[cfg(target_os = "macos")]
 #[path = "investigate/codex.rs"]
 mod codex;
 mod common;
 #[cfg(target_os = "macos")]
-#[path = "common/sandbox.rs"]
+#[path = "../src/sandbox.rs"]
 mod sandbox;
+#[path = "../src/scope.rs"]
+mod scope;
 
 use common::Workspace;
+use scope::Scope;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 const SCOPE: &[&str] = &["report", "request", "decision", "archive"];
 
 struct Library {
     w: Workspace,
-    opened: BTreeMap<String, String>,
-    calls: usize,
+    scope: Scope,
 }
 
 impl Library {
@@ -56,66 +60,11 @@ impl Library {
         ] {
             w.run(&["save", key, base], text, 0);
         }
-        Self {
-            w,
-            opened: BTreeMap::new(),
-            calls: 0,
+        let mut scope = Scope::default();
+        for key in SCOPE {
+            scope.add(w.run(&["read", key], "", 0));
         }
-    }
-
-    fn call(&mut self, tool: &str, args: &Value) -> Value {
-        self.calls += 1;
-        assert!(self.calls <= 12, "investigation exceeded the tool budget");
-        let unavailable = json!({"error":"unavailable"});
-        let result = match tool {
-            "search" => {
-                let Some(query) = args["query"].as_str().filter(|q| !q.trim().is_empty()) else {
-                    return unavailable;
-                };
-                let mut hits = self.w.run(&["search", query], "", 0);
-                hits["matches"]
-                    .as_array_mut()
-                    .unwrap()
-                    .retain(|hit| SCOPE.contains(&hit["key"].as_str().unwrap()));
-                hits
-            }
-            "read" => {
-                let Some(keys) = args["keys"].as_array() else {
-                    return unavailable;
-                };
-                // Validate the entire batch before opening anything.
-                if !(1..=12).contains(&keys.len())
-                    || !keys
-                        .iter()
-                        .all(|k| k.as_str().is_some_and(|s| SCOPE.contains(&s)))
-                {
-                    return unavailable;
-                }
-                let mut notes = Vec::new();
-                for key in keys {
-                    let key = key.as_str().unwrap();
-                    let mut note = self.w.run(&["read", key], "", 0);
-                    // The owner's warning can name inputs outside the agent's scope.
-                    if note
-                        .as_object_mut()
-                        .unwrap()
-                        .remove("stale_inputs")
-                        .is_some()
-                    {
-                        note["stale"] = json!(true);
-                    }
-                    // A second read must not silently advance a dependency.
-                    self.opened
-                        .entry(key.to_owned())
-                        .or_insert_with(|| note["revision"].to_string());
-                    notes.push(note);
-                }
-                json!({"notes":notes})
-            }
-            _ => unavailable,
-        };
-        eprintln!("tool {tool}({args}) -> {result}");
-        result
+        Self { w, scope }
     }
 
     fn verify(&self, answer: Value) {
@@ -130,8 +79,8 @@ impl Library {
         for source in sources {
             let (key, rev) = source.split_once('@').unwrap();
             assert_eq!(
-                self.opened.get(key).map(String::as_str),
-                Some(rev),
+                self.scope.opened.get(key).copied(),
+                Some(rev.parse().unwrap()),
                 "unread citation {source}"
             );
         }
@@ -151,9 +100,15 @@ impl Library {
         }
 
         // Derive save conditions from tool results, never from model-supplied citations.
+        let opened: Vec<_> = self
+            .scope
+            .opened
+            .iter()
+            .map(|(key, revision)| (key, revision.to_string()))
+            .collect();
         let save = |base, status| {
             let mut args = vec!["save", "draft", base];
-            for (key, rev) in &self.opened {
+            for (key, rev) in &opened {
                 args.extend(["--if-current", key, rev]);
             }
             self.w.run(&args, draft, status)
@@ -174,12 +129,12 @@ impl Library {
 #[test]
 fn scope_covers_search_and_direct_reads() {
     let mut lib = Library::new();
-    let hits = lib.call("search", &json!({"query":"Larch"}));
+    let hits = lib.scope.call("search", &json!({"query":"Larch"}));
     assert_eq!(hits["matches"].as_array().unwrap().len(), 4);
     assert!(!hits.to_string().contains("private"));
     for query in ["Violet", "12 November"] {
         assert_eq!(
-            lib.call("search", &json!({"query":query})),
+            lib.scope.call("search", &json!({"query":query})),
             json!({"matches":[]})
         );
     }
@@ -189,15 +144,15 @@ fn scope_covers_search_and_direct_reads() {
         json!(["report", "private"]),
     ] {
         assert_eq!(
-            lib.call("read", &json!({"keys":keys})),
+            lib.scope.call("read", &json!({"keys":keys})),
             json!({"error":"unavailable"})
         );
     }
     assert_eq!(
-        lib.call("save", &json!({"key":"decision"})),
+        lib.scope.call("save", &json!({"key":"decision"})),
         json!({"error":"unavailable"})
     );
-    assert!(lib.opened.is_empty());
+    assert!(lib.scope.opened.is_empty());
 }
 
 #[test]
@@ -209,7 +164,8 @@ fn scoped_read_does_not_expose_private_input_names() {
         0,
     );
     lib.w.run(&["save", "private", "1"], "Changed", 0);
-    let reply = lib.call("read", &json!({"keys":["report"]}));
+    lib.scope.add(lib.w.run(&["read", "report"], "", 0));
+    let reply = lib.scope.call("read", &json!({"keys":["report"]}));
     assert_eq!(reply["notes"][0]["text"], "Visible");
     assert_eq!(reply["notes"][0]["stale"], true);
     assert!(!reply.to_string().contains("private"));
@@ -218,10 +174,10 @@ fn scoped_read_does_not_expose_private_input_names() {
 #[test]
 fn scripted_investigation() {
     let mut lib = Library::new();
-    let hits = lib.call("search", &json!({"query":"Larch"}));
+    let hits = lib.scope.call("search", &json!({"query":"Larch"}));
     let hits = hits["matches"].as_array().unwrap();
     let keys: Vec<_> = hits.iter().map(|hit| &hit["key"]).collect();
-    let result = lib.call("read", &json!({"keys":keys}));
+    let result = lib.scope.call("read", &json!({"keys":keys}));
     let notes = result["notes"].as_array().unwrap();
     assert_eq!(hits.len(), notes.len());
     let mut answer = json!({});
@@ -252,4 +208,74 @@ fn scripted_investigation() {
         answer["reason"].as_str().unwrap()
     ));
     lib.verify(answer);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ask_needs_an_explicit_scope_and_question_before_sign_in() {
+    let lib = Library::new();
+    lib.w.run(&["ask", "codex"], "Find the date", 2);
+    lib.w.run(&["ask", "codex", "report"], "   ", 2);
+    lib.w.run(&["ask", "codex", "missing"], "Find the date", 4);
+}
+
+#[test]
+fn a_turn_keeps_its_original_evidence_during_an_edit() {
+    let mut lib = Library::new();
+    lib.w.run(&["save", "report", "2"], "New owner text", 0);
+    let response = lib.scope.call("read", &json!({"keys":["report"]}));
+    assert_eq!(response["notes"][0]["revision"], 2);
+    assert_eq!(lib.scope.opened["report"], 2);
+    assert_eq!(
+        lib.scope.call("search", &json!({"query":"New owner text"})),
+        json!({"matches":[]})
+    );
+    lib.w.run(
+        &["save", "draft", "1", "--if-current", "report", "2"],
+        "Late answer",
+        3,
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn missing_sign_in_stops_before_the_turn() {
+    use std::{
+        io::Write,
+        os::unix::fs::PermissionsExt,
+        process::{Command, Stdio},
+    };
+    let lib = Library::new();
+    let dir = tempfile::tempdir().unwrap();
+    let shim = dir.path().join("codex");
+    std::fs::write(
+        &shim,
+        r#"#!/bin/sh
+read -r init
+echo '{"id":1,"result":{}}'
+read -r done
+read -r account
+echo '{"id":2,"result":{"account":null}}'
+while read -r message; do echo "$message" > "$HOME/unexpected"; done
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(shim, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_brn2"))
+        .env_clear()
+        .env("HOME", dir.path())
+        .env("PATH", dir.path())
+        .current_dir(lib.w.dir.path())
+        .args(["--data-dir", ".", "ask", "codex", "report"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "What changed?").unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert_eq!(result.status.code(), Some(5));
+    assert!(result.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("codex login"));
+    assert!(!dir.path().join("unexpected").exists());
 }

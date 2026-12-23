@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Agent connections still live in tests. [Resume work](README.md#resume-work) to see the brief, recent notes and changes that need attention.
+**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Use [ask codex](README.md#ask-codex-about-selected-notes) for a read-only question over explicitly selected notes on macOS. Kiro, Copilot and Antigravity remain test clients. [Resume work](README.md#resume-work) to see the brief, recent notes and changes that need attention.
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -165,6 +165,8 @@ The [daily journey](tests/daily.rs) imports a report, ignores an identical copy 
 
 The [interactive prompt](README.md#work-interactively) opens on the brief, attention and recent work. An editor writes to a working copy. A changed input or competing edit blocks the save and leaves the copy available. Export creates a new file explicitly.
 
+The [native Mac prototype](README.md#try-the-mac-prototype) opens the same folder and calls the bundled CLI. We compared the supplier evidence, revised the date in the Mac app and confirmed the saved revision and cleared attention list from Terminal. The [Mac test](mac/Check.swift) also checks recovery and a competing terminal edit.
+
 ## Next change
 
-Open that same supplier workspace in a native Mac document view. Make it easy to compare the original evidence with its replacement and revise the draft. Reopen the result in Terminal and check that a competing edit preserves both versions.
+Verify the capture format before connecting an email inbox. Use one fictional message with a small PDF passed through the intended Mac shortcut. Check the message body, embedded attachment bytes and any separately exported files. Keep the inbox copy untouched. Use synthetic fixtures for automated tests.
