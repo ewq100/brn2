@@ -1,0 +1,142 @@
+use super::{App, Input, Page};
+use ratatui::crossterm::event::KeyCode::{self, *};
+
+#[derive(PartialEq, Copy, Clone)]
+pub(super) enum Kind {
+    Commands,
+    Open,
+    Evidence,
+}
+
+pub(super) struct Picker {
+    pub kind: Kind,
+    pub filter: Input,
+    entries: Vec<(String, Option<char>)>,
+    pub matches: Vec<usize>,
+    pub selected: usize,
+}
+
+impl Picker {
+    pub fn commands(app: &App) -> Self {
+        let mut items = vec![
+            ('@', "Open a note"),
+            ('/', "Search all text"),
+            ('c', "Capture a note"),
+            ('n', "New note in editor"),
+        ];
+        if app.note.is_some() {
+            items.extend([
+                ('1', "Read current note"),
+                ('s', "Compare sources"),
+                ('h', "Revision history"),
+                (' ', "Mark or unmark evidence"),
+            ]);
+            if matches!(app.page, Page::Note | Page::Sources) {
+                items.extend([('e', "Edit note"), ('r', "Review evidence and revise")]);
+            }
+        }
+        if app.pending.is_some() {
+            items.push(('x', "Stop agent"));
+        } else if app.page != Page::History && !app.scope().is_empty() {
+            items.extend([('a', "Ask a question"), ('w', "Write a cited article")]);
+        }
+        if !app.answer.is_empty() {
+            items.push(('g', "Latest agent response"));
+        }
+        if app.undo.is_some() {
+            items.push(('u', "Undo last revision"));
+        }
+        if app.page == Page::Sources && app.changed() {
+            items.push(('f', "Toggle full evidence"));
+        }
+        items.extend([
+            ('b', "Toggle sidebar"),
+            ('m', "Toggle Markdown preview"),
+            ('t', "Switch light / dark theme"),
+            ('M', "Toggle mouse support"),
+            ('R', "Reload workspace"),
+            ('?', "Keyboard shortcuts"),
+        ]);
+        Self::new(
+            Kind::Commands,
+            items
+                .into_iter()
+                .map(|(key, name)| (name.to_owned(), Some(key)))
+                .collect(),
+        )
+    }
+
+    pub fn notes(kind: Kind, keys: Vec<String>) -> Self {
+        Self::new(kind, keys.into_iter().map(|name| (name, None)).collect())
+    }
+
+    fn new(kind: Kind, entries: Vec<(String, Option<char>)>) -> Self {
+        Self {
+            kind,
+            filter: Input::default(),
+            matches: (0..entries.len()).collect(),
+            entries,
+            selected: 0,
+        }
+    }
+
+    pub fn entry(&self, row: usize) -> Option<&(String, Option<char>)> {
+        self.matches.get(row).map(|&i| &self.entries[i])
+    }
+
+    pub fn keys(self) -> Vec<String> {
+        self.entries.into_iter().map(|(name, _)| name).collect()
+    }
+
+    pub fn edit(&mut self, code: KeyCode) {
+        let last = self.matches.len().saturating_sub(1);
+        match code {
+            Up => self.selected = self.selected.checked_sub(1).unwrap_or(last),
+            Down | Tab => {
+                self.selected = if self.selected >= last {
+                    0
+                } else {
+                    self.selected + 1
+                }
+            }
+            PageUp => self.selected = self.selected.saturating_sub(6),
+            PageDown => self.selected = (self.selected + 6).min(last),
+            _ => {
+                self.filter.edit(code, 60);
+                self.refilter();
+            }
+        }
+    }
+
+    pub fn refilter(&mut self) {
+        self.selected = 0;
+        let needle = self.filter.text.trim().to_lowercase();
+        let mut scored = vec![];
+        for (i, (name, _)) in self.entries.iter().enumerate() {
+            let lower = name.to_lowercase();
+            // Prefer exact names, prefixes and substrings over scattered letters.
+            let score = if lower == needle {
+                (0, 0)
+            } else if lower.starts_with(&needle) {
+                (1, 0)
+            } else if let Some(at) = lower.find(&needle) {
+                (2, at)
+            } else {
+                let mut letters = lower.char_indices();
+                let mut end = 0;
+                if !needle.chars().all(|c| {
+                    letters.find(|(_, b)| *b == c).is_some_and(|(i, _)| {
+                        end = i;
+                        true
+                    })
+                }) {
+                    continue;
+                }
+                (3, end)
+            };
+            scored.push((score, i));
+        }
+        scored.sort_unstable();
+        self.matches = scored.into_iter().map(|(_, i)| i).collect();
+    }
+}

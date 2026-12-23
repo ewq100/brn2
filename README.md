@@ -14,6 +14,16 @@ Run `./demo` from the repository. It builds BRN, opens a disposable supplier
 workspace and prints the command to reopen it when you quit. To use your own
 existing directory, run `cargo run --locked -- --data-dir DIR tui`.
 
+Press **Ctrl+P** or **:** to find a command. Type a few letters, choose a
+result with the arrow keys and press **Enter**. **@** opens the same picker
+for note names, including notes outside Recent. Try `dlvry` to open Delivery.
+**/** searches the full text.
+
+Click a note, a tab or an action in the bottom bar. The wheel moves through
+notes over the library and scrolls the document over the reader. Use **M**
+to turn mouse capture off for terminal text selection. Press **t** for the
+light theme. These settings last for the current session.
+
 The reply still offers 22 November. Press **s** to see which lines changed
 in the evidence. Press **f** for the complete sources, including the original
 request. Press **r** to review and revise the reply in your editor. The demo
@@ -28,6 +38,9 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | Keys | Action |
 | --- | --- |
 | ↑ ↓ or j k | Browse notes. Enter switches to scrolling the document. |
+| 1, 2, 3 | Show the current note, sources or read-only history. |
+| h | Toggle history. Use [ for older revisions and ] for newer ones. |
+| b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
 | / | Search keys and text. An empty search lists all notes. |
 | [ and ] | Jump between highlighted matches in the selected note. |
 | c | Capture or resume a note inside BRN. |
@@ -36,6 +49,9 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |
 | a, w | Ask a read-only question or write a cited article on macOS. |
 | Tab | Switch Codex and Kiro in the agent prompt. Enter sends. |
+| Ctrl+O | Add or remove evidence while composing. Keep at least one note selected. |
+| Ctrl+A, Ctrl+E | Move to the start or end of the line. |
+| Ctrl+U, Ctrl+K, Ctrl+W | Erase to the start of the line, to the end or back one word. |
 | Ctrl+N | Add a line to the agent prompt. Paste preserves line breaks. |
 | PgUp, PgDn | Scroll the selected evidence list while composing. |
 | x, g | Stop the active turn, return to its answer. |
@@ -43,9 +59,10 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 
 **Esc** pauses an unsent question or article prompt for this session. BRN
 keeps the most recent paused prompt. Open it again with the same selection
-and, for an article, the same article name.
+and, for an article, the same article name. Changing evidence with **Ctrl+O**
+updates the marked notes. Check the selection before pressing **Enter** to send.
 
-Agent requests are independent. Check the selection before sending. To try
+Agent requests are independent. To try
 a handoff, mark Request and Delivery, press **w**, name the article Status
 and ask for a short account of the dates. See [agent access](#agent-access)
 for what the provider receives. Use **a** for questions without saving.

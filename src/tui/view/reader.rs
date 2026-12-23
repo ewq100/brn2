@@ -1,0 +1,438 @@
+use super::*;
+use ratatui::widgets::{BorderType, Scrollbar, ScrollbarState};
+use similar::{ChangeTag, DiffTag, TextDiff};
+
+const HELP: &str = "NAVIGATE
+:   Ctrl P      Search commands
+@               Open a note by name
+b               Hide or show the sidebar
+t               Switch light / dark theme
+M               Toggle mouse for native selection
+m               Toggle Markdown preview
+1  2  3         Note, sources, revision history
+h               Browse history · [ older · ] newer
+↑ ↓   j k       Browse notes
+Enter   Tab     Switch focus between list and document
+PgUp   PgDn     Scroll text from either pane
+Home   End      Jump to first or last
+/               Search all notes · blank lists everything
+[ ]             Previous or next match in note
+Esc             Back · leave search · clear marks
+R               Reload from disk
+
+WRITE
+c               Capture a note or resume a draft
+Ctrl S          Save capture
+Ctrl D twice    Discard draft
+n               Create in $EDITOR
+e               Edit in $EDITOR
+s               Compare sources · f toggles full text
+r               Review changed sources and edit
+u               Undo last revision in this session
+
+ASK  ·  macOS
+Space           Mark or unmark a note for the agent
+a               Ask about marked notes or the active one
+w               Write a cited article from those notes
+Ctrl O          Pick evidence while composing
+Ctrl N          New line in agent prompt
+Ctrl A / E      Line start / end
+Ctrl U / K      Erase to line start / end
+Ctrl W          Delete previous word
+Tab             Switch agent while composing
+g               Show the latest question and answer
+x               Stop the active agent
+
+?               Toggle this guide
+q               Quit";
+
+pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
+    let ask = app.prompt == Some(Prompt::Ask);
+    let active = app.reading || !app.sidebar;
+    let accent = if ask {
+        LILAC
+    } else if active {
+        SKY
+    } else {
+        EDGE
+    };
+    let compact = area.height < 9;
+    let mut inner = inset(area, 2, 1);
+    if !compact
+        && !ask
+        && app.note.is_some()
+        && matches!(app.page, Page::Note | Page::History | Page::Sources)
+    {
+        let mut x = inner.x;
+        for (page, key, title) in [
+            (Page::Note, '1', "Note"),
+            (Page::Sources, '2', "Sources"),
+            (Page::History, '3', "History"),
+        ] {
+            let width = title.len() as u16 + 4;
+            if x + width > inner.right() {
+                break;
+            }
+            let rect = Rect::new(x, inner.y, width, 1);
+            let mut line = Line::from(vec![
+                format!(" {key} ").fg(SKY),
+                format!("{title} ").fg(MUTED),
+            ]);
+            if app.page == page {
+                line = Line::from(format!(" {key} {title} "))
+                    .bg(FOCUS)
+                    .fg(INK)
+                    .bold();
+            }
+            frame.render_widget(line, rect);
+            app.targets.push((rect, Target::Key(Char(key))));
+            x += width + 1;
+        }
+        let pad = if area.height >= 13 { 2 } else { 1 };
+        inner.y += pad;
+        inner.height -= pad;
+    }
+    let text = inner;
+    app.page_size = text.height.saturating_sub(1).max(1);
+    let mut lines: Text = Text::default();
+    let mut warning_rows = 0;
+    let mut subtitle = String::new();
+    let name = if ask {
+        subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.scope().len());
+        lines.push_line("Evidence    ^O  Change selection".fg(SKY).bold());
+        for key in app.scope() {
+            lines.push_line(format!("  ◆  {}", label(&key)).fg(INK));
+        }
+        lines.push_line("");
+        if let Some(key) = &app.article_key {
+            lines.push_line(
+                "Sends instructions and evidence access. Includes the existing article on update."
+                    .fg(GOLD),
+            );
+            format!("Write with {}  /  {}", app.agent, label(key))
+        } else {
+            lines.push_line(
+                "Read only · Sends instructions and allows access to these notes.".fg(MUTED),
+            );
+            format!("Ask {}", app.agent)
+        }
+    } else if app.page == Page::Help {
+        for line in HELP.lines() {
+            if let Some((at, _)) = line.char_indices().nth(16) {
+                lines.push_line(Line::from(vec![line[..at].fg(SKY), line[at..].fg(INK)]));
+            } else {
+                lines.push_line(line.fg(LILAC).bold());
+            }
+        }
+        "Keyboard guide".into()
+    } else if app.page == Page::Answer {
+        lines = markdown(&body(&app.answer), app.markdown);
+        if app.pending.is_some() {
+            lines.push_line("Waiting for agent…".fg(LILAC));
+        }
+        "Agent response".into()
+    } else if let Some(note) = &app.note {
+        let key = label(app.key().unwrap());
+        subtitle = format!("v{}", note.revision);
+        if !note.inputs.is_empty() {
+            subtitle.push_str(&format!(
+                "  ·  {} source{}",
+                note.inputs.len(),
+                if note.inputs.len() == 1 { "" } else { "s" }
+            ));
+        }
+        if app.page == Page::Sources {
+            lines = app.sources.clone();
+            let caption = if app.full_sources {
+                "Sources"
+            } else {
+                "Changes"
+            };
+            format!("{caption}  /  {key}")
+        } else if app.page == Page::History {
+            let old = app.history.as_ref().unwrap();
+            subtitle = format!("v{} of {}  ·  Read only", old.revision, note.revision);
+            lines = markdown(&body(&old.text), app.markdown);
+            format!("History  /  {key}")
+        } else {
+            for i in &note.inputs {
+                if i.used != i.current {
+                    lines.push_line(
+                        format!("▌ {} changed   v{} → v{}", label(&i.key), i.used, i.current)
+                            .fg(GOLD)
+                            .bg(WARM)
+                            .bold(),
+                    );
+                }
+            }
+            if !lines.lines.is_empty() {
+                lines.push_line(
+                    Line::from(vec![
+                        "▌ ".fg(GOLD),
+                        "s ".fg(GOLD).bold(),
+                        "Compare    ".fg(INK),
+                        "r ".fg(GOLD).bold(),
+                        "Review".fg(INK),
+                    ])
+                    .bg(WARM),
+                );
+                warning_rows = Paragraph::new(lines.clone())
+                    .wrap(Wrap { trim: false })
+                    .line_count(text.width) as u16;
+                lines.push_line("");
+            }
+            if let Some(file) = &note.file {
+                lines.push_line(label(file).fg(MUTED));
+                lines.push_line("");
+            }
+            let query = app.query.as_deref().unwrap_or_default().to_lowercase();
+            app.hits = 0;
+            if query.is_empty() {
+                lines
+                    .lines
+                    .extend(markdown(&body(&note.text), app.markdown).lines);
+            } else {
+                for line in body(&note.text).lines() {
+                    let mut row = Line::default();
+                    let mut pos = 0;
+                    for hit in search::ranges(line, &query) {
+                        row.push_span(line[pos..hit.start].to_owned());
+                        let active = app.hits == app.hit;
+                        row.push_span(
+                            line[hit.clone()]
+                                .to_owned()
+                                .bg(if active { GOLD } else { MINT })
+                                .fg(PAPER)
+                                .bold(),
+                        );
+                        if active && app.follow_hit {
+                            let prefix = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });
+                            let here = Paragraph::new(row.clone()).wrap(Wrap { trim: false });
+                            let end = prefix.line_count(text.width) + here.line_count(text.width);
+                            app.scroll =
+                                end.saturating_sub(usize::from(text.height).div_ceil(2))
+                                    .min(u16::MAX as usize) as u16;
+                        }
+                        app.hits += 1;
+                        pos = hit.end;
+                    }
+                    row.push_span(line[pos..].to_owned());
+                    lines.push_line(if line.starts_with("# ") || line.starts_with("## ") {
+                        row.fg(MINT).bold()
+                    } else {
+                        row.fg(INK)
+                    });
+                }
+                if app.hits > 0 {
+                    subtitle = format!("Match {}/{}   ·   {subtitle}", app.hit + 1, app.hits);
+                } else if !query.is_empty() && key.to_lowercase().contains(&query) {
+                    subtitle = format!("Name match   ·   {subtitle}");
+                }
+            }
+            key
+        }
+    } else if app.query.is_some() {
+        lines.push_line("/  Try another search");
+        lines.push_line("Esc  Return home");
+        "No matches".into()
+    } else {
+        lines.push_line("Capture your first note".fg(SKY).bold());
+        lines.push_line("");
+        lines.push_line("Press c and give it a name. Start writing on the next line, then press Ctrl+S to save.");
+        lines.push_line("");
+        lines.push_line("Press : to explore commands.".fg(MUTED));
+        "Welcome to BRN 2".into()
+    };
+    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
+    let max = paragraph
+        .line_count(text.width)
+        .saturating_sub(text.height.into())
+        .min(u16::MAX as usize) as u16;
+    app.scroll = app.scroll.min(max);
+    let mut block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(accent)
+        .title(format!(" {name} ").fg(if ask { LILAC } else { INK }).bold());
+    if !subtitle.is_empty() {
+        block = block.title_bottom(format!(" {subtitle} ").fg(MUTED));
+    }
+    if max > 0 {
+        block = block.title_bottom(
+            Line::from(format!(" {}% ", u32::from(app.scroll) * 100 / u32::from(max)).fg(SKY))
+                .right_aligned(),
+        );
+    }
+    frame.render_widget(block, area);
+    app.targets.push((text, Target::Reader));
+    if warning_rows > app.scroll {
+        let visible = warning_rows - app.scroll;
+        frame.render_widget(
+            Block::default().bg(WARM),
+            Rect::new(text.x, text.y, text.width, visible.min(text.height)),
+        );
+        if visible <= text.height && text.width >= 23 {
+            let y = text.y + visible - 1;
+            app.targets
+                .push((Rect::new(text.x + 2, y, 9, 1), Target::Key(Char('s'))));
+            app.targets
+                .push((Rect::new(text.x + 15, y, 8, 1), Target::Key(Char('r'))));
+        }
+    }
+    frame.render_widget(paragraph.scroll((app.scroll, 0)), text);
+    if max > 0 {
+        let mut state = ScrollbarState::new(max as usize + 1).position(app.scroll as usize);
+        let track = Scrollbar::default()
+            .begin_symbol(None)
+            .end_symbol(None)
+            .track_symbol(Some("│"))
+            .track_style(EDGE)
+            .thumb_symbol("┃")
+            .thumb_style(SKY);
+        frame.render_stateful_widget(track, inset(area, 0, 1), &mut state);
+    }
+}
+
+fn markdown(text: &str, preview: bool) -> Text<'static> {
+    if !preview {
+        return Text::raw(text.to_owned());
+    }
+    let mut out = Text::default();
+    let mut code = false;
+    for line in text.lines() {
+        if let Some(language) = line.strip_prefix("```") {
+            code = !code;
+            out.push_line(format!("── {language}").fg(EDGE));
+        } else if code {
+            out.push_line(format!("  {line}").fg(MINT).bg(RAIL));
+        } else if let Some(title) = line.strip_prefix("# ") {
+            out.push_line(format!("◆  {title}").fg(SKY).bold());
+        } else if let Some(title) = line
+            .strip_prefix("## ")
+            .or_else(|| line.strip_prefix("### "))
+        {
+            out.push_line(title.to_owned().fg(LILAC).bold());
+        } else if let Some(quote) = line.strip_prefix("> ") {
+            out.push_line(format!("│ {quote}").fg(MUTED).italic());
+        } else {
+            let mut row = Line::default();
+            let mut rest = line;
+            for (prefix, glyph, color) in [
+                ("- [x] ", "✓  ", MINT),
+                ("- [ ] ", "□  ", GOLD),
+                ("- ", "•  ", SKY),
+                ("* ", "•  ", SKY),
+            ] {
+                if let Some(value) = rest.strip_prefix(prefix) {
+                    row.push_span(glyph.fg(color));
+                    rest = value;
+                    break;
+                }
+            }
+            while let Some((at, open, close)) = [("**", "**"), ("`", "`"), ("[[", "]]")]
+                .into_iter()
+                .filter_map(|(a, b)| rest.find(a).map(|pos| (pos, a, b)))
+                .min_by_key(|t| t.0)
+            {
+                let tail = &rest[at + open.len()..];
+                let Some(end) = tail.find(close) else {
+                    break;
+                };
+                row.push_span(rest[..at].to_owned());
+                let content = tail[..end].to_owned();
+                row.push_span(match open {
+                    "**" => content.bold().fg(INK),
+                    "`" => content.fg(MINT).bg(RAIL),
+                    _ => format!("[[{content}]]").fg(LILAC).underlined(),
+                });
+                rest = &tail[end + close.len()..];
+            }
+            row.push_span(rest.to_owned());
+            out.push_line(row);
+        }
+    }
+    out
+}
+
+pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
+    let mut lines = Text::default();
+    let Some(note) = &app.note else {
+        return lines;
+    };
+    if let Some(file) = &note.file {
+        lines.push_line(label(file).fg(MUTED));
+    }
+    if note.inputs.is_empty() && note.file.is_none() {
+        lines.push_line("No linked sources.".fg(MUTED));
+    }
+    for input in &note.inputs {
+        let key = label(&input.key);
+        if !app.full_sources && input.used == input.current {
+            continue;
+        }
+        let mut read = |rev| app.db.read(&input.key, Some(rev)).map(|n| body(&n.text));
+        if app.full_sources {
+            for (caption, rev, color) in
+                [("Used", input.used, GOLD), ("Current", input.current, MINT)]
+            {
+                if input.used == input.current && caption == "Used" {
+                    continue;
+                }
+                lines.push_line(format!("{caption}   {key}  ·  v{rev}").fg(color).bold());
+                if rev == input.used && !input.pages.is_empty() {
+                    let pages = input
+                        .pages
+                        .iter()
+                        .map(u32::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    lines.push_line(format!("Inspected pages  {pages}").fg(LILAC));
+                }
+                match read(rev) {
+                    Ok(text) => lines.extend(Text::raw(text)),
+                    Err(e) => lines.push_line(crate::storage(e).2.fg(GOLD)),
+                }
+                lines.push_line("");
+            }
+            continue;
+        }
+        lines.push_line(
+            format!("{key}   v{} → v{}", input.used, input.current)
+                .fg(MINT)
+                .bold(),
+        );
+        match (read(input.used), read(input.current)) {
+            (Ok(old), Ok(new)) if old == new => {
+                lines.push_line("No visible text changes.".fg(MUTED))
+            }
+            (Ok(old), Ok(new)) => {
+                let diff = TextDiff::configure()
+                    .timeout(std::time::Duration::from_millis(100))
+                    .diff_lines(&old, &new);
+                for group in diff.grouped_ops(1) {
+                    let Some(first) = group.iter().find(|op| op.tag() != DiffTag::Equal) else {
+                        continue;
+                    };
+                    let at = if first.tag() == DiffTag::Delete {
+                        format!("  Previous line {}", first.old_range().start + 1)
+                    } else {
+                        format!("  Line {}", first.new_range().start + 1)
+                    };
+                    lines.push_line(at.fg(MUTED));
+                    for change in group.iter().flat_map(|op| diff.iter_changes(op)) {
+                        let (prefix, color) = match change.tag() {
+                            ChangeTag::Delete => ("−", ROSE),
+                            ChangeTag::Insert => ("+", MINT),
+                            ChangeTag::Equal => (" ", MUTED),
+                        };
+                        lines.push_line(
+                            format!("{prefix} {}", change.value().trim_end_matches('\n')).fg(color),
+                        );
+                    }
+                }
+            }
+            (Err(e), _) | (_, Err(e)) => lines.push_line(crate::storage(e).2.fg(GOLD)),
+        }
+        lines.push_line("");
+    }
+    lines
+}

@@ -31,6 +31,27 @@ impl Input {
             .unwrap_or(self.text.len());
     }
 
+    pub fn erase(&mut self, key: KeyCode) {
+        let before = &self.text[..self.cursor];
+        if key == Char('k') {
+            let end = self.text[self.cursor..]
+                .find('\n')
+                .map_or(self.text.len(), |i| self.cursor + i);
+            self.text.drain(self.cursor..end);
+        } else {
+            let start = if key == Char('w') {
+                before
+                    .trim_end()
+                    .rfind(char::is_whitespace)
+                    .map_or(0, |i| i + before[i..].chars().next().unwrap().len_utf8())
+            } else {
+                before.rfind('\n').map_or(0, |i| i + 1)
+            };
+            self.text.drain(start..self.cursor);
+            self.cursor = start;
+        }
+    }
+
     pub fn edit(&mut self, key: KeyCode, width: usize) {
         let before = &self.text[..self.cursor];
         let after = &self.text[self.cursor..];

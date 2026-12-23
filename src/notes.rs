@@ -273,6 +273,15 @@ impl Notes {
         Ok(result)
     }
 
+    pub fn keys(&self) -> Result<Vec<String>, Error> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT DISTINCT key FROM revisions ORDER BY key")?;
+        Ok(stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
     pub fn search(&self, query: &str) -> Result<Vec<(String, i64)>, Error> {
         let mut stmt = self.0.prepare(
             "SELECT key, revision, body FROM revisions

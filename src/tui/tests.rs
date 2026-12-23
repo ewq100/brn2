@@ -14,7 +14,7 @@ fn draw(app: &mut App, width: u16, height: u16) -> String {
 
 fn press(app: &mut App, keys: &[KeyCode]) {
     for &code in keys {
-        assert!(app.handle(KeyEvent::from(code), 80, 24).unwrap().is_none());
+        assert!(app.handle(KeyEvent::from(code), 80).unwrap().is_none());
     }
 }
 
@@ -159,7 +159,7 @@ fn comparison_leads_with_edits_and_keeps_full_evidence_available() {
 }
 
 fn control(app: &mut App, key: char) {
-    app.handle(KeyEvent::new(Char(key), KeyModifiers::CONTROL), 80, 24)
+    app.handle(KeyEvent::new(Char(key), KeyModifiers::CONTROL), 80)
         .unwrap();
 }
 
@@ -265,4 +265,133 @@ fn cursor_moves_across_soft_wraps_and_exact_width_newlines() {
     assert_eq!(input.rows(4).2, 2);
     input.insert("!");
     assert_eq!(input.text, "界!ab1234xy");
+}
+
+#[test]
+fn command_picker_filters_and_note_jump_includes_older_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Quarterly recap", 0, "archive", &[]);
+    for i in 0..12 {
+        save(&mut app.db, &format!("Order {i}"), 0, "working", &[]);
+    }
+    press(&mut app, &[Char('R')]);
+    assert!(!app.keys.contains(&"Quarterly recap".into()));
+    control(&mut app, 'p');
+    app.paste("theme");
+    assert!(draw(&mut app, 80, 24).contains("Switch light / dark theme"));
+    press(&mut app, &[Enter]);
+    assert!(app.light && app.picker.is_none());
+    press(&mut app, &[Char('@'), Char('q'), Char('r'), Char('c')]);
+    assert!(draw(&mut app, 42, 10).contains("Quarterly recap"));
+    press(&mut app, &[Enter]);
+    assert_eq!(app.key(), Some("Quarterly recap"));
+    assert!(draw(&mut app, 80, 24).contains("archive"));
+    press(&mut app, &[Char(':'), Char('z'), Char('z'), Enter]);
+    assert!(draw(&mut app, 90, 25).contains("No matches"));
+    press(&mut app, &[Esc]);
+    assert_eq!(app.key(), Some("Quarterly recap"));
+}
+
+#[test]
+fn history_is_read_only_and_returns_to_current_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Delivery", 0, "first version", &[]);
+    save(&mut app.db, "Delivery", 1, "second version", &[]);
+    save(&mut app.db, "Delivery", 2, "current version", &[]);
+    press(&mut app, &[Char('R'), Char('3')]);
+    assert!(draw(&mut app, 80, 24).contains("second version"));
+    press(&mut app, &[Char('['), Char('['), Char('e'), Char('a')]);
+    assert!(app.prompt.is_none());
+    assert!(draw(&mut app, 60, 15).contains("first version"));
+    press(&mut app, &[Char(']'), Char('1')]);
+    assert!(draw(&mut app, 80, 24).contains("current version"));
+    assert_eq!(app.db.read("Delivery", None).unwrap().revision, 3);
+}
+
+#[test]
+fn evidence_picker_keeps_the_question_and_never_sends() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Request", 0, "15th", &[]);
+    save(&mut app.db, "Delivery", 0, "22nd", &[]);
+    press(&mut app, &[Char('R'), Char('a')]);
+    app.paste("When?");
+    control(&mut app, 'o');
+    app.paste("rqst");
+    assert!(draw(&mut app, 80, 24).contains("Request"));
+    press(&mut app, &[Enter]);
+    assert_eq!(app.scope(), ["Delivery", "Request"]);
+    assert_eq!(app.input.text, "When?");
+    control(&mut app, 'o');
+    app.paste("delivery");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.scope(), ["Request"]);
+    control(&mut app, 'o');
+    app.paste("request");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.scope(), ["Request"]);
+    assert!(app.pending.is_none() && app.prompt == Some(Prompt::Ask));
+}
+
+#[test]
+fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, &"Line\n".repeat(90), &[]);
+    save(&mut app.db, "Reply", 0, "Draft", &[("Order", 1)]);
+    press(&mut app, &[Char('R')]);
+    let click = |app: &mut App, label: &str, kind| {
+        let screen = draw(app, 80, 24);
+        let at = screen[..screen.find(label).unwrap()].chars().count() as u16;
+        let event = MouseEvent {
+            column: at % 80,
+            row: at / 80,
+            kind,
+            modifiers: KeyModifiers::NONE,
+        };
+        if let Some(key) = app.mouse_event(event).unwrap() {
+            press(app, &[key]);
+        }
+    };
+    let left = MouseEventKind::Down(MouseButton::Left);
+    click(&mut app, "2 Sources", left);
+    assert!(app.page == Page::Sources);
+    click(&mut app, "Current   Order", MouseEventKind::ScrollDown);
+    assert_eq!(app.scroll, 3);
+    click(&mut app, "· Order", left);
+    assert_eq!(app.key(), Some("Order"));
+    click(&mut app, "Commands", left);
+    click(&mut app, "Capture a note", left);
+    assert!(app.prompt == Some(Prompt::Capture));
+}
+
+#[test]
+fn markdown_preview_and_small_panes_keep_plain_text_available() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(
+        &mut app.db,
+        "brief",
+        0,
+        "# Order AX-729\nTrack the ferry",
+        &[],
+    );
+    let raw = "- [x] **Arrived**";
+    save(&mut app.db, "Status", 0, raw, &[]);
+    press(&mut app, &[Char('R')]);
+    let screen = draw(&mut app, 80, 24);
+    assert!(screen.contains("✓  Arrived") && screen.contains("Order AX-729"));
+    press(&mut app, &[Char('m'), Char('b')]);
+    let screen = draw(&mut app, 80, 24);
+    assert!(screen.contains(raw) && !screen.contains("Library"));
+    for (width, height) in [(42, 10), (43, 11), (64, 16), (65, 17), (80, 24), (130, 36)] {
+        press(&mut app, &[Char(':')]);
+        assert!(draw(&mut app, width, height).contains("Commands"));
+        press(&mut app, &[Esc, Char('c')]);
+        app.paste("🟢".repeat(60).as_str());
+        draw(&mut app, width, height);
+        press(&mut app, &[Esc]);
+    }
 }

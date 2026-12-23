@@ -1,0 +1,312 @@
+use super::*;
+use ratatui::widgets::{BorderType, Clear};
+
+fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &str, &str)]) {
+    let footer = area.bottom() == frame.area().bottom();
+    let mut x = area.x;
+    for &(key, name, action) in items {
+        let width = (Span::raw(name).width() + Span::raw(action).width() + 1) as u16;
+        if x + width > area.right() {
+            continue;
+        }
+        let rect = Rect::new(x, area.y, width, 1);
+        frame.render_widget(
+            Line::from(vec![
+                name.fg(SKY).bold(),
+                " ".into(),
+                action.fg(if footer { MUTED } else { INK }),
+            ]),
+            rect,
+        );
+        app.targets.push((rect, Target::Key(key)));
+        x += width + 3;
+    }
+}
+
+pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
+    let footer = inset(footer, 1, 0);
+    if let Some(mode) = app.prompt {
+        app.targets.clear();
+        let (caption, hints) = match mode {
+            Prompt::Capture => (
+                "Capture  ·  Name on first line",
+                "^S Save   Esc Pause   ^D Discard   Enter New line",
+            ),
+            Prompt::Search => (
+                "Find  ·  Blank lists all notes",
+                "Enter Search   Esc Cancel",
+            ),
+            Prompt::Create => ("Name your note", "Enter Open editor   Esc Cancel"),
+            Prompt::Article => ("Name the article", "Enter Continue   Esc Cancel"),
+            Prompt::Ask if app.article_key.is_some() => (
+                "Write article",
+                "Enter Send & save   Esc Pause   Tab Agent   ^O Evidence   ^N New line",
+            ),
+            Prompt::Ask => (
+                "Ask",
+                "Enter Send   Esc Pause   Tab Agent   ^O Evidence   ^N New line",
+            ),
+        };
+        let color = if !app.notice.is_empty() {
+            GOLD
+        } else if mode == Prompt::Ask {
+            LILAC
+        } else {
+            SKY
+        };
+        let caption = if app.notice.is_empty() {
+            caption.to_owned()
+        } else {
+            label(&app.notice)
+        };
+        let editor = if frame.area().height >= 17 {
+            frame.render_widget(
+                Block::bordered()
+                    .border_type(BorderType::Rounded)
+                    .border_style(color)
+                    .title(format!(" {caption} ").fg(color).bold())
+                    .bg(RAIL),
+                bar,
+            );
+            inset(bar, 2, 1)
+        } else {
+            frame.render_widget(Block::default().bg(RAIL), bar);
+            frame.render_widget(Line::from(format!(" {caption}").fg(color)), row(bar, 0));
+            Rect::new(2, bar.y + 1, bar.width - 4, bar.height - 1)
+        };
+        let (rows, index, column) = app.input.rows(editor.width.into());
+        let top = (index + 1).saturating_sub(editor.height.into());
+        for (i, range) in rows.iter().skip(top).take(editor.height.into()).enumerate() {
+            let rect = row(editor, i as u16);
+            frame.render_widget(Line::from(body(&app.input.text[range.clone()])), rect);
+        }
+        frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
+        let mut line = Line::default();
+        for pair in hints.split("   ") {
+            let Some((key, action)) = pair.split_once(' ') else {
+                continue;
+            };
+            if line.width() + pair.len() > footer.width.into() {
+                continue;
+            }
+            line.push_span(key.fg(color).bold());
+            line.push_span(format!(" {action}   ").fg(INK));
+        }
+        frame.render_widget(line, footer);
+        return;
+    }
+    if bar.height > 1 {
+        frame.render_widget(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(EDGE)
+                .bg(RAIL),
+            bar,
+        );
+    }
+    let area = inset(bar, 2, u16::from(bar.height > 1));
+    if !app.notice.is_empty() {
+        frame.render_widget(
+            Paragraph::new(label(&app.notice))
+                .fg(GOLD)
+                .wrap(Wrap { trim: false }),
+            area,
+        );
+    } else if app.page == Page::History {
+        shortcuts(
+            frame,
+            app,
+            area,
+            &[
+                (Char('['), "[", "Older"),
+                (Char(']'), "]", "Newer"),
+                (Char('1'), "1", "Current note"),
+            ],
+        );
+    } else if app.page == Page::Sources && app.changed() {
+        shortcuts(
+            frame,
+            app,
+            area,
+            &[
+                (
+                    Char('f'),
+                    "f",
+                    if app.full_sources {
+                        "Changes only"
+                    } else {
+                        "Full sources"
+                    },
+                ),
+                (Char('r'), "r", "Review"),
+            ],
+        );
+    } else if app.reading && app.page != Page::Note {
+        shortcuts(
+            frame,
+            app,
+            area,
+            &[
+                (PageUp, "PgUp", "Page up"),
+                (PageDown, "PgDn", "Page down"),
+                (Esc, "Esc", "Back"),
+            ],
+        );
+    } else if app.query.is_some() && app.hits > 1 {
+        shortcuts(
+            frame,
+            app,
+            area,
+            &[
+                (Char('['), "[", "Previous match"),
+                (Char(']'), "]", "Next match"),
+                (Enter, "Enter", "Switch focus"),
+            ],
+        );
+    } else {
+        let mut items = vec![];
+        let ask = if app.pending.is_some() {
+            "View answer".to_owned()
+        } else if app.marked.is_empty() {
+            format!("Ask {}", app.agent)
+        } else {
+            format!("Ask {} · {}", app.agent, app.marked.len())
+        };
+        if !app.scope().is_empty() {
+            items.push((Char('a'), "a", ask.as_str()));
+        }
+        items.push((
+            Char('c'),
+            "c",
+            if app.draft.text.is_empty() {
+                "Capture"
+            } else {
+                "Resume draft"
+            },
+        ));
+        if app.note.is_some() {
+            items.extend([
+                (Char(' '), "Space", "Mark"),
+                (Char('w'), "w", "Write article"),
+                (Char('e'), "e", "Edit"),
+            ]);
+        }
+        shortcuts(frame, app, area, &items);
+    }
+    if app.reading {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[
+                (Down, "↓", "Scroll"),
+                (Esc, "Esc", "Back"),
+                (Char('b'), "b", "Sidebar"),
+                (Char('?'), "?", "Help"),
+                (Char('q'), "q", "Quit"),
+            ],
+        );
+    } else if app.query.is_some() {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[
+                (Esc, "Esc", "Clear search"),
+                (Char('/'), "/", "Find"),
+                (Enter, "Enter", "Read"),
+                (Char('?'), "?", "Help"),
+                (Char('q'), "q", "Quit"),
+            ],
+        );
+    } else {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[
+                (Char('@'), "@", "Open"),
+                (Char('/'), "/", "Search"),
+                (Char('?'), "?", "Help"),
+                (Char('q'), "q", "Quit"),
+                (Enter, "Enter", "Read"),
+                (Char('b'), "b", "Sidebar"),
+            ],
+        );
+    }
+}
+
+pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
+    let picker = app.picker.as_ref().unwrap();
+    let width = (area.width - 4).min(68);
+    let height = (area.height - 2).min(16);
+    let popup = Rect::new(
+        (area.width - width) / 2,
+        (area.height - height) / 3,
+        width,
+        height,
+    );
+    app.targets.clear();
+    let caption = match picker.kind {
+        Kind::Commands => "Commands",
+        Kind::Open => "Open note",
+        Kind::Evidence => "Toggle evidence",
+    };
+    let count = picker.matches.len();
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(SKY)
+        .bg(RAIL)
+        .title(format!(" {caption} ").bold().fg(SKY))
+        .title(Line::from(format!(" {count} ").fg(MUTED)).right_aligned())
+        .title_bottom(" ↑↓ Move   Enter Select   Esc Back ".fg(MUTED));
+    frame.render_widget(Clear, popup);
+    frame.render_widget(block, popup);
+    let inner = inset(popup, 2, 1);
+    frame.render_widget(Line::from("› ".fg(SKY).bold()), row(inner, 0));
+    let field = Rect::new(inner.x + 2, inner.y, inner.width - 2, 1);
+    let (rows, at, col) = picker.filter.rows(field.width.into());
+    let text = &picker.filter.text[rows[at].clone()];
+    let value = if picker.filter.text.is_empty() {
+        "Type to filter…".fg(MUTED)
+    } else {
+        text.fg(INK)
+    };
+    frame.render_widget(Line::from(value), field);
+    frame.set_cursor_position((field.x + col, field.y));
+    frame.render_widget(
+        Line::from("─".repeat(inner.width.into()).fg(EDGE)),
+        row(inner, 1),
+    );
+    let visible = (inner.height - 2) as usize;
+    let offset = (picker.selected + 1).saturating_sub(visible);
+    if count == 0 {
+        frame.render_widget(Line::from("  No matches".fg(MUTED)), row(inner, 2));
+    }
+    let scope = app.scope();
+    for index in offset..count.min(offset + visible) {
+        let rect = row(inner, (index - offset + 2) as u16);
+        let (name, key) = picker.entry(index).unwrap();
+        let selected = index == picker.selected;
+        if selected {
+            frame.render_widget(Block::default().bg(FOCUS), rect);
+        }
+        let icon = if picker.kind == Kind::Evidence && scope.contains(name) {
+            "◆ "
+        } else if selected {
+            "› "
+        } else {
+            "  "
+        };
+        let hotkey = match key {
+            Some(' ') => "Space".to_owned(),
+            Some(c) => c.to_string(),
+            None => String::new(),
+        };
+        let [title, right] =
+            Layout::horizontal([Min(1), Length(hotkey.len() as u16 + 1)]).areas(rect);
+        frame.render_widget(Line::from(vec![icon.fg(SKY), label(name).fg(INK)]), title);
+        frame.render_widget(Line::from(hotkey.fg(SKY)).right_aligned(), right);
+        app.targets.push((rect, Target::Choice(index)));
+    }
+}

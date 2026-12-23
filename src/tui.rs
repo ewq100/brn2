@@ -1,13 +1,16 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
 mod input;
+mod picker;
 mod search;
 mod view;
 use crate::{Edit, Failure, Notes, input_error, notes, shell, storage};
 use input::Input;
+use picker::{Kind, Picker};
 use ratatui::crossterm::{
     event::{
-        self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode::*, KeyEvent,
-        KeyEventKind, KeyModifiers,
+        self, DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture,
+        Event, KeyCode, KeyCode::*, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent,
+        MouseEventKind,
     },
     execute,
     terminal::{EnterAlternateScreen, enable_raw_mode},
@@ -21,13 +24,14 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread::JoinHandle,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(PartialEq, Copy, Clone)]
 enum Page {
     Note,
     Sources,
+    History,
     Answer,
     Help,
 }
@@ -60,11 +64,21 @@ struct App<'a> {
     db: Notes,
     keys: Vec<String>,
     attention: usize,
+    brief: Option<String>,
     query: Option<String>,
     index: usize,
     note: Option<notes::Note>,
     page: Page,
     reading: bool,
+    picker: Option<Picker>,
+    history: Option<notes::Note>,
+    sidebar: bool,
+    markdown: bool,
+    light: bool,
+    mouse: bool,
+    targets: Vec<(ratatui::layout::Rect, view::Target)>,
+    started: Instant,
+    page_size: u16,
     scroll: u16,
     prompt: Option<Prompt>,
     input: Input,
@@ -95,11 +109,21 @@ impl<'a> App<'a> {
             db: Notes::open(dir).map_err(storage)?,
             keys: vec![],
             attention: 0,
+            brief: None,
             query: None,
             index: 0,
             note: None,
             page: Page::Note,
             reading: false,
+            picker: None,
+            history: None,
+            sidebar: true,
+            markdown: true,
+            light: false,
+            mouse: true,
+            targets: vec![],
+            started: Instant::now(),
+            page_size: 1,
             scroll: 0,
             prompt: None,
             input: Input::default(),
@@ -157,6 +181,11 @@ impl<'a> App<'a> {
             }
             (keys, count)
         };
+        self.brief = if self.query.is_none() && keys.iter().any(|key| key == "brief") {
+            Some(self.db.read("brief", None).map_err(storage)?.text)
+        } else {
+            None
+        };
         self.keys = keys;
         self.attention = count;
         let index = prefer
@@ -174,6 +203,7 @@ impl<'a> App<'a> {
         self.hits = 0;
         self.follow_hit = true;
         self.sources = Default::default();
+        self.history = None;
         self.note = None;
         if let Some(key) = self.keys.get(self.index) {
             self.note = Some(self.db.read(key, None).map_err(storage)?);
@@ -211,6 +241,7 @@ impl<'a> App<'a> {
             self.scroll = 0;
             self.cancel.store(false, Ordering::Relaxed);
             let stop = Arc::clone(&self.cancel);
+            self.started = Instant::now();
             self.pending = Some(std::thread::spawn(move || {
                 crate::investigation::ask_cancellable(&dir, agent, &keys, &question, &stop)
             }));
@@ -245,7 +276,10 @@ impl<'a> App<'a> {
                                 let rev = reply["revision"].as_i64().unwrap();
                                 self.undo = (rev > 1).then(|| (key.to_owned(), rev));
                                 self.answer.push_str(&format!("Saved {key}  ·  v{rev}\n\n"));
-                                if self.page == Page::Answer && self.prompt.is_none() {
+                                if self.page == Page::Answer
+                                    && self.prompt.is_none()
+                                    && self.picker.is_none()
+                                {
                                     self.query = None;
                                     if let Err((_, _, message)) = self.reload(Some(key)) {
                                         self.notice = message;
@@ -311,7 +345,12 @@ impl<'a> App<'a> {
         if !matches!(self.prompt, Some(Prompt::Ask | Prompt::Capture)) {
             text = text.replace(['\n', '\t'], " ");
         }
-        self.input.insert(&text);
+        if let Some(picker) = &mut self.picker {
+            picker.filter.insert(&text.replace(['\n', '\t'], " "));
+            picker.refilter();
+        } else {
+            self.input.insert(&text);
+        }
     }
 
     fn unsaved_capture(&self) -> bool {
@@ -354,16 +393,133 @@ impl<'a> App<'a> {
         Ok(())
     }
 
-    fn handle(
-        &mut self,
-        key: KeyEvent,
-        width: u16,
-        height: u16,
-    ) -> Result<Option<(String, bool)>, Failure> {
+    fn browse_revision(&mut self, step: i64) -> Result<(), Failure> {
+        let Some(note) = &self.note else {
+            return Ok(());
+        };
+        let from = if self.page == Page::History {
+            self.history.as_ref().map_or(note.revision, |n| n.revision)
+        } else {
+            note.revision
+        };
+        let rev = (from + step).clamp(1, note.revision);
+        let key = self.keys[self.index].clone();
+        self.history = Some(self.db.read(&key, Some(rev)).map_err(storage)?);
+        self.page = Page::History;
+        self.reading = true;
+        self.scroll = 0;
+        Ok(())
+    }
+
+    fn choose(&mut self) -> Result<Option<KeyCode>, Failure> {
+        let picker = self.picker.as_ref().unwrap();
+        let Some((name, shortcut)) = picker.entry(picker.selected).cloned() else {
+            return Ok(None);
+        };
+        let picker = self.picker.take().unwrap();
+        match picker.kind {
+            Kind::Commands => return Ok(shortcut.map(Char)),
+            Kind::Open => {
+                if !self.keys.contains(&name) {
+                    self.keys = picker.keys();
+                    self.query = Some(String::new());
+                    self.attention = 0;
+                }
+                if let Some(index) = self.keys.iter().position(|k| k == &name) {
+                    self.select(index)?;
+                }
+            }
+            Kind::Evidence => {
+                let mut selected: BTreeSet<_> = self.scope().into_iter().collect();
+                if selected.len() == 1 && selected.contains(&name) {
+                    self.notice = "Keep one note selected".into();
+                } else {
+                    if !selected.remove(&name) {
+                        selected.insert(name);
+                    }
+                    self.marked = selected;
+                }
+                self.scroll = 0;
+            }
+        }
+        Ok(None)
+    }
+
+    fn mouse_event(&mut self, event: MouseEvent) -> Result<Option<KeyCode>, Failure> {
+        use MouseEventKind::{ScrollDown, ScrollUp};
+        use view::Target;
+        let target = self
+            .targets
+            .iter()
+            .rev()
+            .find(|(rect, _)| rect.contains((event.column, event.row).into()))
+            .map(|(_, target)| *target);
+        let down = event.kind == ScrollDown;
+        if matches!(event.kind, ScrollDown | ScrollUp) {
+            if self.picker.is_some() {
+                return Ok(Some(if down { Down } else { Up }));
+            }
+            if self.prompt.is_some() {
+                return Ok(Some(if down { PageDown } else { PageUp }));
+            }
+            if matches!(target, Some(Target::Library | Target::Note(_))) {
+                self.select(if down {
+                    self.index + 1
+                } else {
+                    self.index.saturating_sub(1)
+                })?;
+            } else {
+                self.follow_hit = false;
+                self.scroll = if down {
+                    self.scroll.saturating_add(3)
+                } else {
+                    self.scroll.saturating_sub(3)
+                };
+            }
+        } else if event.kind == MouseEventKind::Down(MouseButton::Left) {
+            match target {
+                Some(Target::Key(key)) => return Ok(Some(key)),
+                Some(Target::Choice(index)) => {
+                    if let Some(picker) = &mut self.picker {
+                        picker.selected = index;
+                        return Ok(Some(Enter));
+                    }
+                }
+                Some(Target::Note(index)) => self.select(index)?,
+                Some(Target::Reader) => self.reading = true,
+                Some(Target::Library) if !self.keys.is_empty() => self.select(self.index)?,
+                _ => {}
+            }
+        }
+        Ok(None)
+    }
+
+    fn handle(&mut self, key: KeyEvent, width: u16) -> Result<Option<(String, bool)>, Failure> {
         let warning = self.warning.take();
         self.notice.clear();
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let mut code = key.code;
+        if let Some(picker) = &mut self.picker {
+            match code {
+                Enter => {
+                    let Some(chosen) = self.choose()? else {
+                        return Ok(None);
+                    };
+                    code = chosen;
+                }
+                Esc => {
+                    self.picker = None;
+                    return Ok(None);
+                }
+                _ => {
+                    if !ctrl {
+                        picker.edit(code);
+                    }
+                    return Ok(None);
+                }
+            }
+        }
         if let Some(prompt) = self.prompt {
-            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
             match key.code {
                 Esc => {
                     if prompt == Prompt::Capture {
@@ -395,6 +551,15 @@ impl<'a> App<'a> {
                     }
                 }
                 Enter if prompt == Prompt::Capture => self.input.insert("\n"),
+                Char('o') if ctrl && prompt == Prompt::Ask => {
+                    self.picker = Some(Picker::notes(
+                        Kind::Evidence,
+                        self.db.keys().map_err(storage)?,
+                    ));
+                }
+                Char('a') if ctrl => self.input.edit(Home, (width - 4).into()),
+                Char('e') if ctrl => self.input.edit(End, (width - 4).into()),
+                Char('u' | 'w' | 'k') if ctrl => self.input.erase(key.code),
                 Char('n') if ctrl && prompt == Prompt::Ask => self.input.insert("\n"),
                 Char(_) if ctrl => {}
                 PageDown if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_add(1),
@@ -435,12 +600,42 @@ impl<'a> App<'a> {
             return Ok(None);
         }
         let current = self.key().map(str::to_owned);
-        if matches!(key.code, PageUp | PageDown)
-            || (self.reading && matches!(key.code, Home | End | Up | Down | Char('j' | 'k')))
+        if matches!(code, PageUp | PageDown)
+            || (self.reading && matches!(code, Home | End | Up | Down | Char('j' | 'k')))
         {
             self.follow_hit = false;
         }
-        match key.code {
+        match code {
+            Char(':') => self.picker = Some(Picker::commands(self)),
+            Char('p') if ctrl => self.picker = Some(Picker::commands(self)),
+            Char('@') => {
+                self.picker = Some(Picker::notes(Kind::Open, self.db.keys().map_err(storage)?))
+            }
+            Char('1') if self.note.is_some() => self.show(Page::Note),
+            Char('2') if self.note.is_some() && self.page != Page::Sources => {
+                self.open_sources();
+            }
+            Char('3') if self.page != Page::History => self.browse_revision(-1)?,
+            Char('a' | 'w') if self.page == Page::History => {
+                self.notice = "Press 1 to return to the current note before asking".into();
+            }
+            Char('b') => self.sidebar = !self.sidebar,
+            Char('m') => self.markdown = !self.markdown,
+            Char('t') => self.light = !self.light,
+            Char('M') => {
+                self.mouse = !self.mouse;
+                self.notice = if self.mouse {
+                    "Mouse on"
+                } else {
+                    "Mouse off · M to enable"
+                }
+                .into();
+            }
+            Char('h') if self.page == Page::History => self.show(Page::Note),
+            Char('h') => self.browse_revision(-1)?,
+            Char('[' | ']') if self.page == Page::History => {
+                self.browse_revision(if code == Char('[') { -1 } else { 1 })?
+            }
             Esc if self.page == Page::Note && self.reading => self.reading = false,
             Esc if self.reading || self.page != Page::Note => self.select(self.index)?,
             Esc if self.query.is_some() => {
@@ -449,8 +644,8 @@ impl<'a> App<'a> {
             }
             Esc => self.marked.clear(),
             PageDown | PageUp => {
-                let step = height.saturating_sub(9).max(1);
-                self.scroll = if key.code == PageDown {
+                let step = self.page_size;
+                self.scroll = if code == PageDown {
                     self.scroll.saturating_add(step)
                 } else {
                     self.scroll.saturating_sub(step)
@@ -467,11 +662,7 @@ impl<'a> App<'a> {
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,
             Enter | Tab => self.reading = !self.reading,
             Char('[' | ']') if self.page == Page::Note && self.hits > 0 => {
-                let step = if key.code == Char(']') {
-                    1
-                } else {
-                    self.hits - 1
-                };
+                let step = if code == Char(']') { 1 } else { self.hits - 1 };
                 self.hit = (self.hit + step) % self.hits;
                 self.follow_hit = true;
             }
@@ -488,7 +679,7 @@ impl<'a> App<'a> {
                 if matches!(self.page, Page::Note | Page::Sources)
                     && let Some(name) = current =>
             {
-                return Ok(Some((name, key.code == Char('r'))));
+                return Ok(Some((name, code == Char('r'))));
             }
             Char('u') => {
                 if let Some((name, rev)) = self.undo.as_ref() {
@@ -523,16 +714,20 @@ impl<'a> App<'a> {
             Char('w') if !self.scope().is_empty() => self.prompt(Prompt::Article),
             Char('g') if !self.answer.is_empty() => self.show(Page::Answer),
             Char('s') if self.note.is_some() => {
-                self.show(Page::Sources);
-                if self.page == Page::Sources {
-                    self.full_sources = !self.changed();
-                    self.sources = view::sources(self);
-                }
+                self.open_sources();
             }
             Char('?') => self.show(Page::Help),
             _ => {}
         }
         Ok(None)
+    }
+
+    fn open_sources(&mut self) {
+        self.show(Page::Sources);
+        if self.page == Page::Sources {
+            self.full_sources = !self.changed();
+            self.sources = view::sources(self);
+        }
     }
 
     fn changed(&self) -> bool {
@@ -554,11 +749,14 @@ impl<'a> App<'a> {
         review: bool,
     ) -> std::io::Result<()> {
         terminal.show_cursor()?;
-        execute!(stdout(), DisableBracketedPaste)?;
+        execute!(stdout(), DisableMouseCapture, DisableBracketedPaste)?;
         ratatui::try_restore()?;
         let result = shell::edit(&mut self.db, self.dir, &name, review, None);
         enable_raw_mode()?;
         execute!(stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
+        if self.mouse {
+            execute!(stdout(), EnableMouseCapture)?;
+        }
         // Repaint on the new screen without querying the editor's cursor.
         terminal.swap_buffers();
         if matches!(result, Ok(Some(_))) {
@@ -593,7 +791,7 @@ pub fn start(dir: &Path) -> Result<(), Failure> {
     }
     let mut app = App::open(dir)?;
     let result = run(&mut app);
-    let _ = execute!(stdout(), DisableBracketedPaste);
+    let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     if let Some(turn) = app.pending {
         app.cancel.store(true, Ordering::Relaxed);
@@ -604,35 +802,66 @@ pub fn start(dir: &Path) -> Result<(), Failure> {
 
 fn run(app: &mut App) -> std::io::Result<()> {
     let mut terminal = ratatui::try_init()?;
-    execute!(stdout(), EnableBracketedPaste)?;
+    execute!(stdout(), EnableBracketedPaste, EnableMouseCapture)?;
     loop {
         app.finish();
         terminal.draw(|frame| view::draw(frame, app))?;
-        if app.pending.is_some() && !event::poll(Duration::from_millis(250))? {
+        let event = loop {
+            if app.pending.is_some() && !event::poll(Duration::from_millis(100))? {
+                break None;
+            }
+            let event = event::read()?;
+            if !matches!(
+                event,
+                Event::Mouse(MouseEvent {
+                    kind: MouseEventKind::Moved | MouseEventKind::Up(_) | MouseEventKind::Drag(_),
+                    ..
+                })
+            ) {
+                break Some(event);
+            }
+        };
+        let key = match event {
+            Some(Event::Key(key)) if key.kind == KeyEventKind::Press => key,
+            Some(Event::Mouse(mouse)) if app.mouse => match app.mouse_event(mouse) {
+                Ok(Some(code)) => KeyEvent::from(code),
+                Ok(None) => continue,
+                Err((_, _, message)) => {
+                    app.notice = message;
+                    continue;
+                }
+            },
+            Some(Event::Paste(text)) if app.prompt.is_some() || app.picker.is_some() => {
+                app.paste(&text);
+                continue;
+            }
+            _ => continue,
+        };
+        if (key.code == Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+            || (key.code == Char('q') && app.prompt.is_none() && app.picker.is_none())
+        {
+            app.picker = None;
+            if app.can_quit() {
+                return Ok(());
+            }
             continue;
         }
-        match event::read()? {
-            Event::Key(key) if key.kind == KeyEventKind::Press => {
-                if (key.code == Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-                    || (key.code == Char('q') && app.prompt.is_none())
-                {
-                    if app.can_quit() {
-                        return Ok(());
-                    }
-                    continue;
-                }
-                let size = terminal.size()?;
-                if size.width < 42 || size.height < 10 {
-                    continue;
-                }
-                match app.handle(key, size.width, size.height) {
-                    Ok(Some((name, review))) => app.edit(&mut terminal, name, review)?,
-                    Ok(None) => {}
-                    Err((_, _, message)) => app.notice = message,
-                }
+        let size = terminal.size()?;
+        if size.width < 42 || size.height < 10 {
+            continue;
+        }
+        let mouse = app.mouse;
+        match app.handle(key, size.width) {
+            Ok(Some((name, review))) => app.edit(&mut terminal, name, review)?,
+            Ok(None) => {}
+            Err((_, _, message)) => app.notice = message,
+        }
+        if mouse != app.mouse {
+            if app.mouse {
+                execute!(stdout(), EnableMouseCapture)?;
+            } else {
+                execute!(stdout(), DisableMouseCapture)?;
             }
-            Event::Paste(text) if app.prompt.is_some() => app.paste(&text),
-            _ => {}
         }
     }
 }
