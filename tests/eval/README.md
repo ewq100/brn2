@@ -8,6 +8,7 @@ Run from the repository root after the first `./check`.
 | --- | --- | ---: |
 | `./check-knowledge` | All offline tests, plus PDF extraction and rendering when Poppler is available | 0 |
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
+| `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
 | `./check-knowledge --live both` | Two-way handoff and three questions per client | 10 |
 | `./check-knowledge --live both full` | Two-way handoff and all 48 questions per client | 100 |
 

@@ -175,15 +175,75 @@ fn handoff(first: &str, next: &str) -> (bool, bool) {
     (created, updated)
 }
 
-#[test]
-#[ignore = "subscription usage, run through ./check-knowledge --live"]
-fn live_questions() {
-    let agents: &[&str] = match std::env::var("BRN_EVAL_AGENT").as_deref() {
+fn agents() -> &'static [&'static str] {
+    match std::env::var("BRN_EVAL_AGENT").as_deref() {
         Ok("both") => &["codex", "kiro"],
         Ok("codex") => &["codex"],
         Ok("kiro") => &["kiro"],
-        _ => panic!("Select a client with ./check-knowledge --live"),
-    };
+        _ => panic!("Select a client with ./check-knowledge"),
+    }
+}
+
+#[test]
+#[ignore = "subscription usage, run through ./check-knowledge --visual"]
+fn live_visual_article() {
+    // The sample's check mark and gate cannot be read from its text.
+    let prompt = "Write the order in exactly these four lines. Replace DAY with the day number, COUNT with total units, COST with whole total cost without currency or separators, MODE with the marked mode only, and NUMBER with the delivery gate on the scanned addendum. Use unknown if unavailable. Replace each REF with a bracketed citation to the email or PDF note. No bullets or other punctuation.
+# Dispatch
+Requested DAY November REF
+Confirmed DAY November COUNT units total COST via MODE REF page 1
+Gate NUMBER REF page 2";
+    let expected = "# Dispatch
+Requested 15 November [[Order@1]]
+Confirmed 22 November 48 units total 760 via Ferry [[Order-pdf-1@1]] page 1
+Gate 7 [[Order-pdf-1@1]] page 2";
+    let mut misses = Vec::new();
+    for agent in agents() {
+        let db = Library::new();
+        let file = db.0.path().join("order.eml");
+        std::fs::write(&file, include_bytes!("../../examples/order.eml")).unwrap();
+        let imported = Command::new(env!("CARGO_BIN_EXE_brn2"))
+            .current_dir(db.0.path())
+            .args(["--data-dir", ".", "import", "Order", "order.eml"])
+            .output()
+            .unwrap();
+        let result: Value = serde_json::from_slice(&imported.stdout).unwrap();
+        assert_eq!(result["documents"][0]["pages"], 2, "{result}");
+        std::fs::remove_file(file).unwrap();
+        let result = turn(
+            &db,
+            &["article", agent, "Dispatch", "Order", "Order-pdf-1"],
+            prompt,
+            "visual",
+        );
+        if result["changed"] != true {
+            misses.push(*agent);
+            continue;
+        }
+        let article = db.run(&["read", "Dispatch"], "");
+        let actual = article["text"].as_str().unwrap();
+        let sources = db.run(&["sources", "Dispatch"], "");
+        let evidence = sources["inputs"].as_array().unwrap();
+        let supported = actual
+            .to_lowercase()
+            .split_whitespace()
+            .eq(expected.to_lowercase().split_whitespace())
+            && evidence.len() == 2
+            && evidence.contains(&json!({"key":"Order","used":1,"current":1}))
+            && evidence.contains(&json!({"key":"Order-pdf-1","used":1,"current":1,"pages":[1,2]}));
+        println!("  visual facts and reopened page evidence passed={supported}");
+        if !supported {
+            println!("  received={actual:?} evidence={evidence:?}");
+            misses.push(*agent);
+        }
+    }
+    assert!(misses.is_empty(), "Review visual misses for {misses:?}");
+}
+
+#[test]
+#[ignore = "subscription usage, run through ./check-knowledge --live"]
+fn live_questions() {
+    let agents = agents();
     let full = std::env::var("BRN_EVAL_SIZE").as_deref() == Ok("full");
     let mut cases = questions();
     if !full {

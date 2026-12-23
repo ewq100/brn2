@@ -321,7 +321,9 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
 Run `./check-knowledge` for account-free knowledge checks, including the PDF
 journey when Poppler is available. The [knowledge evaluation](tests/eval/README.md)
-explains the separate live sample and the 50-task test per client.
+explains the separate live sample and the 50-task test per client. On a
+signed-in Mac, `./check-knowledge --visual both` uses one paid turn per
+client to check the fictional order, the saved article and both viewed pages.
 
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run

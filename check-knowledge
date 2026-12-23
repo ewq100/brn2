@@ -1,26 +1,32 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+if [ -x .local/poppler/bin/pdftoppm ]; then
+    export PATH="$PWD/.local/poppler/bin:$PATH"
+fi
 case "$*" in
     ""|--offline)
         cargo test --frozen
-        if [ -x .local/poppler/bin/pdftoppm ] || { command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null; }; then
+        if command -v pdftotext >/dev/null && command -v pdftoppm >/dev/null; then
             exec ./check-knowledge --pdf
         fi
         echo "PDF extraction and rendering skipped. Install Poppler and run ./check-knowledge --pdf." ;;
     --pdf)
-        if [ -x .local/poppler/bin/pdftoppm ]; then
-            export PATH="$PWD/.local/poppler/bin:$PATH"
-        fi
         pdftotext -v
         pdftoppm -v
         if [ "$(uname -s)" = Darwin ]; then
             cargo test --frozen --bin brn2 -- --ignored preview_reopens_the_pinned_scan
         fi
         exec cargo test --frozen --test pdf -- --ignored extract_and_render_the_original ;;
+    "--visual codex"|"--visual kiro"|"--visual both")
+        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
+        pdftotext -v
+        pdftoppm -v
+        export BRN_EVAL_AGENT="$2"
+        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture live_visual_article ;;
     "--live codex"|"--live kiro"|"--live both"|"--live codex full"|"--live kiro full"|"--live both full")
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         export BRN_EVAL_AGENT="$2" BRN_EVAL_SIZE="${3:-sample}"
         exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture live_questions ;;
-    *) echo "Usage: ./check-knowledge [--offline | --pdf | --live codex|kiro|both [full]]" >&2; exit 2 ;;
+    *) echo "Usage: ./check-knowledge [--offline | --pdf | --visual codex|kiro|both | --live codex|kiro|both [full]]" >&2; exit 2 ;;
 esac

@@ -94,3 +94,21 @@ any original score or isolate the effect of wording from run-to-run variation.
 Rerun the same cases and the new ones separately. Require successful handoffs
 in both directions and inspect every unsupported commitment, even if the
 aggregate score is high.
+
+## Release candidate follow-up
+
+With the page tool and the revised field instructions, a fresh
+`./check-knowledge --live both` sample passed 5/5 for Codex and 4/5 for
+Kiro. Both creation and refresh directions passed, including recovery.
+Kiro opened all three Cedar A notes but reported unknown and omitted the
+signed schedule. In a separate four-case diagnostic, extra instructions
+about following links still missed both Cedar variants. We removed them.
+The original full run above remains the baseline.
+
+Both clients passed `./check-knowledge --visual both`. Each saved an article
+distinguishing the requested 15 November from the confirmed 22 November,
+with 48 units, total cost 760, Ferry and gate 7. After reopening the
+library, each article had the correct email and PDF revisions and the page
+tool had recorded pages 1 and 2. Each client used three tool calls in this
+run. The test removes the inbox copy before the turn. This single synthetic
+example measures the workflow. Review generated claims against their sources.
