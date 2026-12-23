@@ -112,3 +112,20 @@ library, each article had the correct email and PDF revisions and the page
 tool had recorded pages 1 and 2. Each client used three tool calls in this
 run. The test removes the inbox copy before the turn. This single synthetic
 example measures the workflow. Review generated claims against their sources.
+
+### Looking up a row in a long PDF
+
+We generated a second report with 80 pages of 42 rows each and no index.
+One row on page 57 contained shipment ZRX-401, gate 73Q and bay 82.
+The [offline regression](../investigate.rs) uses the same lookup with
+synthetic page text.
+
+With whole-document reads, Kiro found a match but could not read the row.
+Codex found it in 12 calls, including nine page images. It reported 328,913
+tokens. With page numbers in search and a targeted text read, both clients
+found the correct values and page in two calls. Codex reported 2,978 tokens.
+Kiro raised a concern about the outliers and incorrectly said no image was
+available. After we clarified when to use the page tool, a follow-up explicitly
+asking each client to check that row against the original used three calls
+and just the page 57 image. Both confirmed the values. The wording and task
+changed for this last check. Each trial ran once.

@@ -3,6 +3,44 @@
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+// Keep a long report from filling a client tool response before it reaches
+// the relevant page. Only the local projection has a trusted PDF page count.
+pub const PDF_PREVIEW_LIMIT: usize = 16 * 1024;
+
+fn sections(note: &Value) -> Option<(&str, Vec<&str>)> {
+    let count = note["pdf"]["pages"].as_u64()?;
+    let mut parts = note["text"].as_str()?.split("\n\n## Page ");
+    let header = parts.next()?;
+    let pages = parts
+        .enumerate()
+        .map(|(index, part)| {
+            let (label, _) = part.split_once("\n\n")?;
+            (label.parse::<usize>().ok()? == index + 1).then_some(part)
+        })
+        .collect::<Option<Vec<_>>>()?;
+    (count > 0 && pages.len() as u64 == count).then_some((header, pages))
+}
+
+fn read(note: &Value, requested: Option<usize>) -> Option<Value> {
+    let long_pdf = note["pdf"]["pages"].as_u64().is_some_and(|p| p > 1)
+        && note["text"].as_str()?.len() > PDF_PREVIEW_LIMIT;
+    if requested.is_none() && !long_pdf {
+        return Some(note.clone());
+    }
+    let Some((header, pages)) = sections(note) else {
+        // A document can itself contain a heading like "## Page 2".
+        // Never attribute ambiguous text to a guessed page number.
+        return requested.is_none().then(|| note.clone());
+    };
+    let number = requested.unwrap_or(1);
+    let text = pages.get(number.checked_sub(1)?)?;
+    let mut visible = note.clone();
+    visible["text"] = json!(format!("{header}\n\n## Page {text}"));
+    visible["page"] = json!(number);
+    visible["partial"] = json!(pages.len() > 1);
+    Some(visible)
+}
+
 #[derive(Default)]
 pub struct Scope {
     notes: BTreeMap<String, Value>,
@@ -37,7 +75,21 @@ impl Scope {
                         k.to_lowercase().contains(&query)
                             || n["text"].as_str().unwrap().to_lowercase().contains(&query)
                     })
-                    .map(|(key, n)| json!({"key":key, "revision":n["revision"]}))
+                    .map(|(key, n)| {
+                        let mut hit = json!({"key":key, "revision":n["revision"]});
+                        if let Some((_, pages)) = sections(n) {
+                            let matching: Vec<_> = pages
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, s)| s.to_lowercase().contains(&query))
+                                .map(|(i, _)| i + 1)
+                                .collect();
+                            if !matching.is_empty() {
+                                hit["pages"] = json!(matching);
+                            }
+                        }
+                        hit
+                    })
                     .collect();
                 json!({"matches":hits})
             }
@@ -48,9 +100,22 @@ impl Scope {
                 if !(1..=12).contains(&keys.len()) {
                     return denied;
                 }
+                let page = match args.get("page") {
+                    Some(p) if keys.len() == 1 => {
+                        let Some(p) = p.as_u64().and_then(|n| usize::try_from(n).ok()) else {
+                            return denied;
+                        };
+                        Some(p)
+                    }
+                    Some(_) => return denied,
+                    None => None,
+                };
+                if args.as_object().unwrap().len() != 1 + usize::from(page.is_some()) {
+                    return denied;
+                }
                 let Some(notes) = keys
                     .iter()
-                    .map(|k| self.notes.get(k.as_str()?))
+                    .map(|k| read(self.notes.get(k.as_str()?)?, page))
                     .collect::<Option<Vec<_>>>()
                 else {
                     return denied;
@@ -71,12 +136,13 @@ impl Scope {
 #[cfg(target_os = "macos")]
 pub fn tools() -> [Value; 2] {
     [
-        json!({"name":"search","description":"Find selected notes by case-insensitive substring in key or text.",
+        json!({"name":"search","description":"Find selected notes by case-insensitive substring in key or text. PDF hits include matching page numbers.",
             "inputSchema":{"type":"object","properties":{"query":{"type":"string"}},
                 "required":["query"],"additionalProperties":false}}),
-        json!({"name":"read","description":"Open selected notes together by exact key.",
+        json!({"name":"read","description":"Open selected notes by exact key. Long PDFs return a partial first page. For specific PDF text, use search then read with one key and the 1-based page number.",
             "inputSchema":{"type":"object","properties":{"keys":{
-                "type":"array","items":{"type":"string"},"minItems":1,"maxItems":12}},
+                "type":"array","items":{"type":"string"},"minItems":1,"maxItems":12},
+                "page":{"type":"integer","minimum":1}},
                 "required":["keys"],"additionalProperties":false}}),
     ]
 }

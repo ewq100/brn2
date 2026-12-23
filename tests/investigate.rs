@@ -308,3 +308,46 @@ fn cancel_a_stalled_client_and_its_helper_without_another_request() {
     assert_eq!(err.to_string(), "Turn cancelled");
     assert!(started.unwrap().elapsed() < Duration::from_secs(2));
 }
+
+#[test]
+fn find_a_row_in_a_long_pdf_and_read_just_the_matching_page() {
+    let mut scope = Scope::default();
+    let mut text = String::from("PDF text.");
+    for page in 1..=80 {
+        text.push_str(&format!("\n\n## Page {page}\n\n"));
+        if page == 57 {
+            text.push_str("Consignment  Gate  Bay\nZRX-401      73Q   82");
+        } else {
+            text.push_str(&format!("unrelated-{page} {}", "Paper ".repeat(100)));
+        }
+    }
+    scope.add(json!({"key":"Roster","revision":4,"text":text,"pdf":{"pages":80}}));
+    scope.add(json!({"key":"Plain","revision":1,"text":"## Page 57\n\nThis is not a PDF."}));
+    let hits = scope.call("search", &json!({"query":"zrx-401"}));
+    assert_eq!(
+        hits["matches"],
+        json!([{"key":"Roster","revision":4,"pages":[57]}])
+    );
+    assert!(scope.opened.is_empty());
+    for args in [
+        json!({"keys":["Plain"],"page":1}),
+        json!({"keys":["Roster"],"page":0}),
+        json!({"keys":["Roster"],"page":81}),
+        json!({"keys":["Roster"],"page":"57"}),
+        json!({"keys":["Roster","Plain"],"page":57}),
+        json!({"keys":["Roster"],"revision":3,"page":57}),
+        json!({"keys":["Unselected"],"page":57}),
+    ] {
+        assert_eq!(scope.call("read", &args)["error"], "unavailable");
+    }
+    assert!(scope.opened.is_empty());
+    let first = scope.call("read", &json!({"keys":["Roster"]}));
+    assert!(first["notes"][0]["partial"] == true);
+    assert!(first.to_string().len() < 2048);
+    let result = scope.call("read", &json!({"keys":["Roster"],"page":57}));
+    let page = &result["notes"][0];
+    assert_eq!(page["page"], 57);
+    assert!(page["text"].as_str().unwrap().contains("73Q   82"));
+    assert!(!page["text"].as_str().unwrap().contains("unrelated"));
+    assert_eq!(scope.opened["Roster"], 4);
+}

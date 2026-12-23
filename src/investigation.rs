@@ -41,6 +41,12 @@ pub fn ask_cancellable(
     let mut tools = scope::tools().to_vec();
     let mut prompt = String::new();
     let has_pdf = notes.iter().any(|n| n.pdf.is_some_and(|p| p.pages > 0));
+    if notes
+        .iter()
+        .any(|n| n.pdf.is_some_and(|p| p.pages > 1) && n.text.len() > scope::PDF_PREVIEW_LIMIT)
+    {
+        prompt.push_str("For specific PDF terms or identifiers use search to locate matching pages, then read the relevant page text using one key and page. A partial read is not the whole report.\n");
+    }
     let images = has_pdf && crate::setup::executable("pdftoppm").is_some();
     if images {
         tools.push(json!({"name":"page",
@@ -48,7 +54,7 @@ pub fn ask_cancellable(
             "inputSchema":{"type":"object","properties":{
                 "key":{"type":"string"},"page":{"type":"integer","minimum":1}},
                 "required":["key","page"],"additionalProperties":false}}));
-        prompt.push_str("Read the extracted text first. Only open page images for facts that the text leaves unresolved. Cite the PDF note key@revision and page number. For Markdown links put page numbers outside [[key@revision]].\n");
+        prompt.push_str("Read the extracted text first. The page tool can render any page of an opened PDF, including text pages. Use it for unresolved details such as check marks, ambiguous rows or unexpected values. Only report an image as unavailable if the tool fails. Cite the PDF note key@revision and page number. For Markdown links put page numbers outside [[key@revision]].\n");
     } else if has_pdf {
         prompt.push_str("PDF page images are unavailable. Use only extracted text and explicitly mark any unverified visual details as unknown.\n");
     }

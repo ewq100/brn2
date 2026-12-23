@@ -403,6 +403,13 @@ the selected snapshots. Selecting a PDF note also allows the provider to
 request its page images after reading the note. Selecting the parent email
 alone grants no access to the PDF pages. BRN takes the attachment number
 and source revision from SQLite. The provider cannot choose an arbitrary file.
+
+On long reports the agent's search results include matching PDF page
+numbers. A read of a multi-page PDF over 16 KiB of extracted text returns
+the first page with a partial flag. The agent can then ask for one page's
+text at a time. This limit leaves your local note and CLI search intact.
+Ask to check the original image when an important table row looks unusual.
+
 The response lists `opened` revisions and any `pages` returned. A saved
 article's `sources` records inspected pages separately from the model's prose.
 Selected text and images can contain private information. Tools omit local paths
