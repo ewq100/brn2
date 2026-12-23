@@ -1,0 +1,139 @@
+# BRN 2 plan
+
+**One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
+
+**Where to resume.** [The CLI](README.md#run-it) already saves, reads and restores notes in SQLite. [The tests](tests/cli.rs) exercise separate processes, two workspaces and stale writes to a single note. No agent runs yet. Start with the [scripted handoff](#next-change) before connecting an account. Everything beyond this starting point is a proposal.
+
+You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
+
+The first version earns its place by helping you pick up something you last thought about a month ago. You should be able to ask what changed, see the evidence, make a decision and get a useful draft in one sitting.
+
+## 1. Start with one complete experience
+
+Open BRN in Terminal. Drop in a supplier report and an email. Ask what changed since the last review. The report confirms delivery on 22 November. A supplier requests 15 November. BRN keeps the distinction between a request and a commitment, cites both and asks whether you want to move the date.
+
+You say, “Keep the 22nd and draft a reply.” BRN saves the decision and the draft. It asks no further permission for that instruction. The draft stays unsent. Close the app, switch agents and ask what remains open. BRN should know what you decided, why, and that the supplier still needs a reply.
+
+The hard part is what happens a week later. When you change the date again, BRN should flag the old draft and offer to update it. When you ask what you knew last Tuesday, it should still be able to explain the earlier decision.
+
+## 2. Keep the product small
+
+- **Memory** holds readable Markdown articles, retained evidence, confirmed decisions and preferences you can inspect and correct. Keep original files in their existing locations. Retain the text and figures needed for later verification, mark incomplete imports and link to exact source versions.
+- **Work** opens on a current brief, relevant documents, a draft and outstanding commitments. Conversations are available when you need the reasoning behind an outcome. Use ordinary notes for briefs. Give commitments their own status so closing a chat cannot complete a task.
+- **Attention** shows decisions, conflicts and failures that need you. Routine changes belong in a quiet, undoable history. An empty attention list is a good outcome.
+
+Use `brn2` during development. Build an interactive prompt, scriptable commands and JSON output over the same Rust services. The terminal needs capture, search, resume, inspect sources, change agent, review changes, Undo and Stop. Prototype a Mac document view early to test reading and editing. Build the full desktop around the work you actually do in Terminal.
+
+The opening view should answer “What needs me?” and “Where did I leave off?” Show a short list of decisions and recent work with a place to type or drop a file. Keep model choice, sources, changes and detailed activity one command away. A routine batch of reports might produce a single finding or none.
+
+A project brief should distinguish what someone reported, what you confirmed, when it took effect and what remains uncertain. Preserve the reason for a correction. The date a file arrived cannot decide which rule applies. Eventually you should be able to ask “Which assumptions behind this decision have changed?” and follow the answer back to the original evidence.
+
+Exclude teams, invites, user roles, shared ownership, branch management, collaboration queues and server administration. Keep working offline for local reads, writing, search and recovery. Online agents still receive the context you authorize.
+
+## 3. Choose how knowledge is stored
+
+**Start with SQLite as the sole authority.** Store human-readable Markdown with stable IDs. Save each meaningful edit and its prior state in one transaction. Group related edits under one change with a short reason. Start search with SQLite FTS5, ordinary links and exact source reads. Make indexes rebuildable from accepted knowledge. Provide a readable Markdown export and a separate restorable backup.
+
+The competing design worth trying is **Markdown in a private local Git repository**, with one accepted branch and one commit per meaningful change. In that experiment Git owns accepted knowledge and its history. SQLite can hold a disposable search index and separate local app state such as drafts and running jobs. Never keep two independently writable copies of a note. Keep credentials, raw provider logs, private sessions and working files out of the repository. No remote or automatic push.
+
+| Question | SQLite with simple history | Git with Markdown |
+| --- | --- | --- |
+| What can I open outside BRN? | A fresh Markdown export | The live files, if the working folder is exposed |
+| What is one accepted change? | One transaction covering related records | One commit covering related files |
+| How does Undo work? | Restore the previous content as a new revision after checking for later edits | Reverse the relevant change in a new commit and surface overlaps |
+| What complicates recovery? | Keeping backup, restore and export reliable | Unsaved files, changes outside BRN, interrupted commits and app state kept outside Git |
+| What happens when evidence changes while the agent works? | Recheck the relevant inputs | Recheck the relevant inputs |
+
+### What the Git experiment established
+
+In a disposable local repository with fictional notes, reverting an agent edit kept a later owner edit to another file. Reverting an edit to a line you had since changed produced a conflict. More importantly, Git cleanly merged a draft promising the 29th after the decision in another file changed to the 30th. Deleting a file also left its earlier text readable in history.
+
+A clean merge tells us the files fit together. BRN still has to check whether a draft rests on an outdated decision. Keep private history out of the agent's reach. A local Git history also needs a backup on a different device or storage location. See [Git revert](https://git-scm.com/docs/git-revert) and [Git's notes on read access](https://git-scm.com/docs/gitnamespaces#_security).
+
+**Decision rule.** Choose Git if editing the live library in other tools and keeping portable history are central to daily use, and a small prototype handles the recovery tests below with less overall complexity. Otherwise keep SQLite. If portable history alone proves valuable, allow explicitly selected exports into an owner-managed Git folder. Avoid background synchronization between two stores.
+
+## 4. Remove routine approval work
+
+One owner means one person can grant standing instructions. The remaining questions concern your own work, what leaves the Mac and which actions are reversible.
+
+| Situation | Default behavior |
+| --- | --- |
+| Agent updates ordinary knowledge | After you enable maintenance, save quietly and show one undoable change. Keep Review First available. |
+| You explicitly request a specific edit | Apply it within the scope of that instruction. Ask only if the target or intended outcome is unclear. |
+| New evidence disputes protected writing or a decision | Keep the accepted text and show the disagreement with citations. |
+| A document or agent asks to share private material or act externally | Require applicable owner authorization. A source cannot grant permission. |
+| You edit or press Stop while a run is active | Preserve your typing. Reject late writes. Recompute affected work or show a comparison if intent is unclear. |
+
+Use one internal save operation for ordinary edits. BRN remembers what the agent read, checks relevant versions immediately before saving and records what changed. No version numbers, candidate IDs or retry mechanics in everyday conversation. Reserve saved proposals for work that actually awaits review. Undo creates a new change and preserves later edits. If Undo overlaps your writing, show the affected passage.
+
+## 5. Connect the subscriptions you actually use
+
+Start with one selected agent and model. Keep the sign-in with each official client. Make account, model, route and failure visible. Never silently change account, model or billing route. A local sign-in alone does not establish access to a model.
+
+| Agent | Initial connection |
+| --- | --- |
+| GPT through Codex | [Codex App Server](https://developers.openai.com/blog/codex-as-a-platform) |
+| Kiro | [Kiro CLI over ACP](https://kiro.dev/docs/cli/v3/acp-migration/) |
+| GitHub Copilot | [Copilot CLI over ACP](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) |
+| Google Antigravity | [Official Antigravity agent over ACP](https://antigravity.google/docs/cli/acp/) within [Google's usage conditions](https://antigravity.google/docs/faq/?authuser=1) |
+
+The Agent Client Protocol (ACP) lets BRN talk to an agent. Where supported, the Model Context Protocol (MCP) lets the agent call BRN tools. Give each session only the scoped context and tools required for its task. Verify native tools, inherited settings and file access independently. A restricted BRN tool cannot contain a separate vendor shell. Keep unqualified integrations on synthetic data.
+
+Use earlier BRN bridge experience to guide tests. Bring over individual components only when a specific experiment needs them. Keep this repository independently buildable. Add Antigravity as an official agent that takes a complete task and carries it out. Google prohibits repurposing it as a raw inference proxy. Keep Rig behind adapters where it saves work. Borrow [Pi's separation of responsibilities](https://github.com/earendil-works/pi). Defer writing a second agent loop until a direct model connection has a demonstrated advantage.
+
+### One selection, two kinds of integration
+
+Start with one default agent and model. A switch opens a fresh session with the current brief, relevant evidence and unfinished work. A vendor agent keeps its own execution loop. Let its official client handle sign-in, model availability and tool requests. BRN owns the work across sessions. A failed connection should name the selected agent and the failure, leaving the draft intact.
+
+If direct model access later earns a place, let BRN drive that loop. Keep provider-specific streaming, authentication and continuation state in the adapter. Compare a lower-level Rig client with a direct implementation on the same fixtures before choosing. Exercise interrupted streams, malformed calls, expired sign-in, usage reporting and cancellation. Introduce a separate research or review role only when it measurably improves a recurring task. Start with the same tools and narrower access.
+
+## 6. Give the agent room to think
+
+Borrow [FreeHand's](https://github.com/microsoft/FreeHand) short instructions, visible resource budget and freedom to choose an approach. Start with two operations, **investigate** and **save**. In the first experiment, vary how the agent investigates. Keep the same save operation throughout.
+
+1. Use a small menu of structured search and read operations as the baseline.
+2. Offer a scoped, read-only SQL query with exact article and source opens.
+3. Offer isolated Bash with discoverable `brn2 help` commands, branching and filtering. Keep the personal shell, unrestricted database and owner CLI outside it.
+
+Let the agent discard intermediate results from its working context where supported. Preserve the actual conversation, decisions and sources. Add specialist guidance when repeated failures show what is missing.
+
+Earlier exploratory work suggested that Bash could save tokens on some retrieval questions. It was rarely needed for routine writing once a query and document reads were available. Treat these observations as hypotheses. Test retrieval and writing separately. Measure correct outcomes, unsupported claims, unnecessary changes, owner interruptions, time and reported usage. Compare tools within each agent before comparing agents.
+
+Keep prompts short. Give the agent a goal, accessible commands, scope and a way to see remaining time and context where available. Let it choose how to investigate. The model may suggest a change or decide no change is useful. Rust performs the save and reports what actually happened.
+
+## 7. Build in order
+
+| Stage | Deliverable | Move on when |
+| --- | --- | --- |
+| 1. One working journey | Isolated Rust terminal prototype on a synthetic workspace, first scripted, then with Codex and Kiro | Complete the supplier example, restart, switch agents, recover the decision and undo an update without losing a later edit. |
+| 2. Storage decision | Repeat the same task with a disposable Markdown and Git prototype | Compare external editing, stale evidence, overlapping Undo, interrupted save, restore and search rebuild. Pick one authority and retire the other experiment. |
+| 3. All four agents | Add Copilot and Antigravity using official interfaces | Each qualified route can identify its selected model, read permitted evidence, produce a draft, stop cleanly and report denial without switching providers. |
+| 4. Smallest useful tool set | Compare the three investigation approaches on the same frozen library | Select the simplest reliable approach per task. Check private scope, stale edits, Stop and recovery independently of answer quality. |
+| 5. Daily terminal use | Import, current work briefs, attention list, reliable editing, backup and restore | A restored workspace can explain earlier decisions and resume work. Repeated reports add useful exceptions without creating repetitive notes or reviews. |
+| 6. Mac experience | Native reading, writing, inline evidence, comparisons and explicit document export | The desktop and terminal can resume the same work and preserve drafts across interruptions. |
+
+Keep BRN 1 intact throughout. Use synthetic fixtures to verify isolation, Stop, recovery and restore. Defer scheduled maintenance, extra agent roles, vector search and graphs until a recurring need justifies them.
+
+### What comes later
+
+After the terminal proves useful, focus the Mac app on long documents, typography, search, passage comments, cited answers, comparisons and draft recovery. Use the same Rust services from the terminal and desktop. Preserve tables and figures in full imports. Export documents, presentations, spreadsheets, PDFs and HTML only when requested. A prepared reply stays a draft until there is evidence of delivery.
+
+## 8. Make each experiment easy to verify
+
+Stay in one Rust package until a real dependency or testing problem justifies a split. Keep command handling in [main](src/main.rs) and accepted note changes in [notes](src/notes.rs). Give a new behavior a small observable example. Prefer extending [the existing CLI tests](tests/cli.rs) to building another test framework.
+
+- Run `./check` from a clean checkout. After dependencies are available, `./check --offline` runs the same checks. See [the README](README.md#verify-a-change) for a single journey with its command trace.
+- Use isolated temporary workspaces and fictional evidence. Inspect stored results after restart. A successful answer from a model cannot prove that a change was saved.
+- Keep provider simulations deterministic and account-free. Exercise real clients separately with synthetic tasks. Record which behavior was simulated and which was observed. Keep credentials, raw traces and personal notes out of the public repository.
+- When a defect escapes, add the smallest example that catches it. If two approaches work equally well, keep the easier one to understand and delete the other.
+
+## Next change
+
+**Prove a handoff without a subscription.** Start by extending the delivery-date example in `tests/cli.rs`. Two scripted turns and real CLI processes are enough. Skip a provider framework for this step.
+
+1. Save a fictional report confirming the 22nd and a later request for the 15th. Record the owner's decision to keep the 22nd with its reason and source references.
+2. End the first process. Have a second scripted participant build an unsent reply using only the reopened workspace. Verify the date, evidence, reason and open commitment.
+3. Repeat with the owner moving delivery to the 30th after the second participant read the decision. Verify that BRN flags or declines the outdated draft even though its own text was untouched. Keep an unrelated note editable.
+4. Reopen and verify the owner's newer decision survived. Restore an earlier draft as a new revision. Confirm the later version remains available and nothing was sent.
+
+The test should first demonstrate the missing check on changed evidence. Keep the fix local to this case. Once it passes, try the same handoff through Codex and Kiro and compare the saved outcomes.

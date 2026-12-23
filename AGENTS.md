@@ -5,6 +5,8 @@ smallest change that solves a problem you can reproduce. Skip team roles,
 approval workflows, compatibility layers and speculative abstractions.
 Delete experiments that lose the comparison.
 
+- For product direction, storage or agent experiments, see [the plan](PLAN.md)
+  and its [next change](PLAN.md#next-change).
 - Run `./check` from a fresh clone. After setup, `./check --offline` runs the same checks.
 - Start at [the CLI](src/main.rs) for commands, [notes](src/notes.rs) for persistence
   and [the journeys](tests/cli.rs) for behavior across restarts.

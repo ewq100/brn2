@@ -52,21 +52,9 @@ The same [check](check) runs locally and in [CI](.github/workflows/check.yml).
 
 ## Next experiment
 
-Give one agent a fictional delivery decision and a conflicting request. Close
-the app. Ask a second agent to draft a reply. Check the date, evidence and
-saved note after reopening. Change the decision during the run and see whether
-the draft is flagged. The current revision check only covers the note being
-written.
-
-Start with a scripted agent so anyone can replay the case. Then try Codex
-and Kiro through their official local clients. Keep live sign-in and model
-quality checks separate from the repeatable tests. Add Copilot and
-Antigravity after that handoff works.
-
-SQLite is a starting point. Try Markdown with Git against the same journeys
-before settling the storage question. Keep one source of truth. Compare a
-small scoped query interface with an isolated command environment before
-adding individual agent tools.
+[Read the full BRN 2 plan](PLAN.md) or [start the scripted handoff](PLAN.md#next-change).
+The next test changes a delivery decision while an agent drafts a reply. The
+existing check only catches edits to the note being saved.
 
 ## Design notes
 
