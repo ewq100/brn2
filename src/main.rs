@@ -240,6 +240,8 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let cancel = std::sync::atomic::AtomicBool::new(false);
             let data = if command == "export" {
                 note.text.into_bytes()
+            } else if command == "original" && note.pdf.is_some() {
+                pdf::document(&mut db, &note)?
             } else if let (None, Some(page)) = (number, page) {
                 pdf::render(&mut db, &note, page, &cancel)?
             } else {

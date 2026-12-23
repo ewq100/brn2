@@ -68,6 +68,9 @@ struct App<'a> {
     inbox: PathBuf,
     imports: Option<crate::inbox::watch::Watch>,
     last_import: String,
+    inbox_changed: bool,
+    #[cfg(target_os = "macos")]
+    previews: Vec<tempfile::NamedTempFile>,
     keys: Vec<String>,
     attention: usize,
     brief: Option<String>,
@@ -116,6 +119,9 @@ impl<'a> App<'a> {
             inbox: dir.join("Inbox"),
             imports: None,
             last_import: String::new(),
+            inbox_changed: false,
+            #[cfg(target_os = "macos")]
+            previews: Vec::new(),
             keys: vec![],
             attention: 0,
             brief: None,
@@ -164,6 +170,7 @@ impl<'a> App<'a> {
     }
 
     fn reload(&mut self, prefer: Option<&str>) -> Result<(), Failure> {
+        self.inbox_changed = false;
         let (keys, count) = if let Some(q) = &self.query {
             (
                 self.db
@@ -702,6 +709,19 @@ impl<'a> App<'a> {
             Char('c') => self.prompt(Prompt::Capture),
             Char('i') => self.prompt(Prompt::Import),
             Char('I') => self.show(Page::Inbox),
+            #[cfg(target_os = "macos")]
+            Char('v') if matches!(self.page, Page::Note | Page::History) => {
+                self.preview_pdf(|path| {
+                    let result = std::process::Command::new("/usr/bin/open")
+                        .args(["-a", "Preview"])
+                        .arg(path)
+                        .output()?;
+                    if !result.status.success() {
+                        return Err(std::io::Error::other("Could not open Preview."));
+                    }
+                    Ok(())
+                })?;
+            }
             Char('/') => self.prompt(Prompt::Search),
             Char('n') => self.prompt(Prompt::Create),
             Char('R') => self.reload(current.as_deref())?,

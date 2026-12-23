@@ -27,6 +27,17 @@ impl Picker {
             ('n', "New note in editor"),
         ];
         if app.note.is_some() {
+            if cfg!(target_os = "macos")
+                && matches!(app.page, Page::Note | Page::History)
+                && app
+                    .history
+                    .as_ref()
+                    .filter(|_| app.page == Page::History)
+                    .or(app.note.as_ref())
+                    .is_some_and(|n| n.pdf.is_some())
+            {
+                items.push(('v', "View PDF in Preview"));
+            }
             items.extend([
                 ('1', "Read current note"),
                 ('s', "Compare sources"),

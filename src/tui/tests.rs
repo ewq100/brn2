@@ -395,3 +395,72 @@ fn markdown_preview_and_small_panes_keep_plain_text_available() {
         press(&mut app, &[Esc]);
     }
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn preview_of_an_old_pdf_uses_its_own_bytes_and_leaves_no_copy_after_quit() {
+    use crate::notes::{Import, Pdf};
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    for (n, sign) in ["First", "Newer"].iter().enumerate() {
+        let file = Import {
+            path: "report.pdf".to_string(),
+            original: Some(format!("%PDF-{sign}").into_bytes()),
+        };
+        app.db
+            .save_pdf(
+                "Report",
+                n as i64,
+                format!("Report {sign}"),
+                Some(file),
+                &[],
+                Pdf {
+                    attachment: None,
+                    pages: 1,
+                    automatic: false,
+                },
+            )
+            .unwrap();
+    }
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('h')]);
+    let mut preview = PathBuf::new();
+    app.preview_pdf(|path| {
+        preview = path.to_owned();
+        assert_eq!(std::fs::read(path)?, b"%PDF-First");
+        std::fs::write(path, "Changes in the viewer")?;
+        Ok(())
+    })
+    .unwrap();
+    assert!(preview.is_file());
+    let old = app.db.read("Report", Some(1)).unwrap();
+    assert_eq!(
+        crate::pdf::document(&mut app.db, &old).unwrap(),
+        b"%PDF-First"
+    );
+    drop(app);
+    assert!(!preview.exists());
+}
+
+#[test]
+fn a_new_inbox_capture_cannot_displace_a_question_or_its_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Initial", 0, "Question target", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('a')]);
+    app.paste("What changed?");
+    let inbox = dir.path().join("Inbox");
+    std::fs::create_dir(&inbox).unwrap();
+    std::fs::write(inbox.join("Teams - Planning - abc.md"), "New arrival").unwrap();
+    let batch = crate::inbox::sync(&mut app.db, &inbox).unwrap();
+    app.imported(batch).unwrap();
+    assert_eq!(app.scope(), ["Initial"]);
+    assert_eq!(app.input.text, "What changed?");
+    assert!(draw(&mut app, 95, 24).contains("Inbox updated"));
+    press(&mut app, &[Esc, Char('I')]);
+    assert!(draw(&mut app, 95, 24).contains("teams-abc"));
+    press(&mut app, &[Esc, Char('R')]);
+    assert!(app.keys.iter().any(|k| k == "teams-abc"));
+    assert!(!app.inbox_changed);
+}

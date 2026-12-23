@@ -150,6 +150,8 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
         format!("{spin} {}  {}s   x Stop", app.agent, elapsed.as_secs())
     } else if !app.draft.text.is_empty() {
         "c Resume draft".to_owned()
+    } else if app.inbox_changed {
+        "Inbox updated · R Reload".to_owned()
     } else if !app.marked.is_empty() {
         format!("◆ {} marked", app.marked.len())
     } else {

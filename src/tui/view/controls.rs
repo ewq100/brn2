@@ -188,6 +188,11 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 "Resume draft"
             },
         ));
+        if cfg!(target_os = "macos") && app.note.as_ref().is_some_and(|n| n.pdf.is_some()) {
+            items.push((Char('v'), "v", "View PDF"));
+        } else {
+            items.push((Char('i'), "i", "Import"));
+        }
         if app.note.is_some() {
             items.extend([
                 (Char(' '), "Space", "Mark"),

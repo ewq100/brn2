@@ -98,20 +98,28 @@ pub fn render(
     number: usize,
     cancel: &AtomicBool,
 ) -> Result<Vec<u8>, Failure> {
-    let pdf = note
-        .pdf
-        .filter(|d| (1..=d.pages).contains(&number))
-        .ok_or_else(|| problem("Choose a page of a processed PDF note."))?;
-    let data = if let Some(index) = pdf.attachment {
+    if !note.pdf.is_some_and(|d| (1..=d.pages).contains(&number)) {
+        return Err(problem("Choose a page of a processed PDF note."));
+    }
+    page(&document(db, note)?, number, cancel)
+}
+
+pub fn document(db: &mut Notes, note: &Note) -> Result<Vec<u8>, Failure> {
+    let pdf = note.pdf.ok_or_else(|| problem("Choose a PDF note."))?;
+    if let Some(index) = pdf.attachment {
+        if pdf.pages == 0 {
+            return Err(problem(
+                "This attachment is no longer available. Choose an earlier revision.",
+            ));
+        }
         let [input] = note.inputs.as_slice() else {
             return Err(problem("Missing email link."));
         };
         let email = db.read(&input.key, Some(input.used)).map_err(storage)?;
-        email::attachment(&original(db, &email)?, index)?
+        email::attachment(&original(db, &email)?, index)
     } else {
-        original(db, note)?
-    };
-    page(&data, number, cancel)
+        original(db, note)
+    }
 }
 
 fn original(db: &Notes, note: &Note) -> Result<Vec<u8>, Failure> {

@@ -23,6 +23,7 @@ R               Reload from disk
 WRITE
 i               Import a file or scan a folder
 I               Inbox location and latest results
+v               View current or historical PDF on macOS
 c               Capture a note or resume a draft
 Ctrl S          Save capture
 Ctrl D twice    Discard draft

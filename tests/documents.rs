@@ -160,6 +160,16 @@ fn refresh_then_withdrawal_updates_dependents_and_preserves_old_pages() {
     );
     w.run(&["render", doc, "1", "missing.png"], "", 2);
     run(&w, &["render", doc, "1", "before.png", "1"]);
+    w.run(&["original", doc, "old-report.bin", "1"], "", 0);
+    w.run(
+        &["attachment", "email-order", "1", "old-attachment.bin", "1"],
+        "",
+        0,
+    );
+    assert_eq!(
+        fs::read(w.dir.path().join("old-attachment.bin")).unwrap(),
+        fs::read(w.dir.path().join("old-report.bin")).unwrap()
+    );
     assert_eq!(run(&w, &scan)["unchanged"], 1);
     assert_eq!(w.run(&["read", doc], "", 0)["revision"], 3);
     fs::write(&file, ORDER).unwrap();

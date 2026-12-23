@@ -3,6 +3,34 @@ use crate::inbox::Batch;
 use std::fmt::Write;
 
 impl App<'_> {
+    #[cfg(target_os = "macos")]
+    pub(super) fn preview_pdf(
+        &mut self,
+        open: impl FnOnce(&std::path::Path) -> std::io::Result<()>,
+    ) -> Result<(), Failure> {
+        use std::io::Write;
+        let note = if self.page == Page::History {
+            self.history.as_ref()
+        } else {
+            self.note.as_ref()
+        };
+        let Some(note) = note.filter(|note| note.pdf.is_some()) else {
+            self.notice = "Choose a PDF note to open in Preview.".into();
+            return Ok(());
+        };
+        let bytes = crate::pdf::document(&mut self.db, note)?;
+        let mut file = tempfile::Builder::new()
+            .prefix("BRN-")
+            .suffix(".pdf")
+            .tempfile()
+            .map_err(crate::input_error)?;
+        file.write_all(&bytes).map_err(crate::input_error)?;
+        open(file.path()).map_err(crate::input_error)?;
+        self.previews.push(file);
+        self.notice = format!("Opened PDF v{} in Preview · temporary copy", note.revision);
+        Ok(())
+    }
+
     pub(super) fn queue_import(&mut self, text: &str) -> Result<(), Failure> {
         let path = if text.is_empty() {
             self.inbox.clone()
@@ -46,7 +74,7 @@ impl App<'_> {
         true
     }
 
-    fn imported(&mut self, batch: Batch) -> Result<(), Failure> {
+    pub(super) fn imported(&mut self, batch: Batch) -> Result<(), Failure> {
         let mut report = String::new();
         let docs = &batch.processing.documents;
         let problems = batch.failed.len() + batch.processing.warnings.len();
@@ -92,6 +120,7 @@ impl App<'_> {
             && self.page == Page::Note
             && !self.reading
             && self.query.is_none();
+        self.inbox_changed |= changed;
         if idle && changed {
             let current = self.key().map(str::to_owned);
             self.reload(current.as_deref())?;
