@@ -16,6 +16,9 @@ impl Scope {
         if note.get("stale_inputs").is_some() {
             visible["stale"] = json!(true);
         }
+        if let Some(pdf) = note.get("pdf") {
+            visible["pdf"] = pdf.clone();
+        }
         self.notes.insert(key.to_owned(), visible);
     }
 

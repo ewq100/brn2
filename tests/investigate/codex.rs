@@ -73,6 +73,7 @@ fn stop() {
         lib.w.dir.path(),
         QUESTION,
         &std::sync::atomic::AtomicBool::new(false),
+        crate::scope::tools().to_vec(),
         |_, _| None,
     )
     .unwrap();

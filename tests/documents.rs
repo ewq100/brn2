@@ -237,3 +237,131 @@ fn standalone_failure_is_recoverable_without_duplicating_the_original() {
         1
     );
 }
+
+#[cfg(target_os = "macos")]
+#[test]
+fn codex_gets_only_a_read_pdf_and_the_revision_selected_before_a_late_import() {
+    use std::io::Write;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let w = Workspace::new();
+    let dir = w.dir.path();
+    tools(&w);
+    fs::write(dir.join("order.eml"), ORDER).unwrap();
+    run(&w, &["import", "order", "order.eml"]);
+    run(&w, &["extract", "order", "1", "unselected"]);
+    w.run(
+        &["save", "forged", "0", "--if-current", "order", "1"],
+        "PDF text from [[order@1]], attachment 1.",
+        0,
+    );
+    // The test double can see its own temporary directory only. BRN handles
+    // PDF bytes in the separate owner process.
+    let client = Workspace::new();
+    let home = client.dir.path();
+    program(
+        &client,
+        "codex",
+        r#"
+read -r init
+echo '{"id":1,"result":{}}'
+read -r initialized
+read -r account
+echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+read -r thread
+printf '%s\n' "$thread" > "$HOME/thread"
+echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
+read -r turn
+echo ready > "$HOME/ready"
+while [ ! -f "$HOME/resume" ]; do /bin/sleep 0.01; done
+i=0
+while IFS= read -r line <&3; do
+    printf '%s\n' "$line"
+    read -r reply
+    printf '%s\n' "$reply" > "$HOME/reply$i"
+    i=$((i+1))
+done 3< "$HOME/calls"
+echo '{"method":"item/completed","params":{"item":{"phase":"final_answer","text":"Confirmed [[order-pdf-1@1]] page 2."}}}'
+echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+"#,
+    );
+    let doc = "order-pdf-1";
+    let page = |key: &str, n: usize| json!({"tool":"page","arguments":{"key":key,"page":n}});
+    let calls = [
+        page(doc, 1),
+        json!({"tool":"read","arguments":{"keys":[doc,"forged","order"]}}),
+        page("unselected", 1),
+        page("forged", 1),
+        page("order", 1),
+        page(doc, 0),
+        page(doc, 3),
+        json!({"tool":"page","arguments":{"key":doc,"page":1,"attachment":2}}),
+        page(doc, 2),
+    ];
+    let mut requests = fs::File::create(home.join("calls")).unwrap();
+    for (i, p) in calls.iter().enumerate() {
+        writeln!(
+            requests,
+            "{}",
+            json!({"id":i+10,"method":"item/tool/call","params":p})
+        )
+        .unwrap();
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_brn2"))
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", std::env::join_paths([home, dir]).unwrap())
+        .current_dir(dir)
+        .args(["--data-dir", ".", "ask", "codex", doc, "forged", "order"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "Check the gate.").unwrap();
+    let start = Instant::now();
+    while !home.join("ready").exists() {
+        assert!(start.elapsed() < Duration::from_secs(8), "No agent turn");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    fs::write(
+        dir.join("order.eml"),
+        "From: S <s@example.invalid>\r\nMessage-ID: <b@x>\r\n\r\nNo PDF now",
+    )
+    .unwrap();
+    run(&w, &["import", "order", "order.eml"]);
+    assert_eq!(w.run(&["read", doc], "", 0)["revision"], 2);
+    fs::write(home.join("resume"), "").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let read = |file: &str| -> Value {
+        serde_json::from_slice(&fs::read(home.join(file)).unwrap()).unwrap()
+    };
+    assert!(
+        read("thread")["params"]["dynamicTools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "page")
+    );
+    for i in [0, 2, 3, 4, 5, 6, 7] {
+        let reply = read(&format!("reply{i}"));
+        assert_eq!(reply["result"]["success"], false, "{reply}");
+        assert!(!reply.to_string().contains("imageUrl"));
+    }
+    let response = read("reply8");
+    let image = &response["result"]["contentItems"][0];
+    assert_eq!(image["type"], "inputImage", "{response}");
+    assert!(
+        image["imageUrl"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBOR")
+    );
+    assert_eq!(
+        result["pages"],
+        json!([{"key":doc,"revision":1,"page":2,"attachment":1,"email":{"key":"order","revision":1}}])
+    );
+    assert!(!result.to_string().contains("base64"));
+}

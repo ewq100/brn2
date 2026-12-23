@@ -56,7 +56,7 @@ pub struct Pdf {
 enum Kind {
     Note,
     #[cfg(target_os = "macos")]
-    Article,
+    Article(Vec<(String, u32)>),
     Pdf(Pdf),
 }
 
@@ -64,6 +64,7 @@ pub struct Input {
     pub key: String,
     pub used: i64,
     pub current: i64,
+    pub pages: Vec<u32>,
 }
 
 pub type Attention = BTreeMap<(String, i64), Vec<Input>>;
@@ -96,6 +97,12 @@ impl Notes {
             FOREIGN KEY (input_key, input_revision) REFERENCES revisions
         ) STRICT;
         CREATE INDEX IF NOT EXISTS inputs_by_source ON revision_inputs(input_key);
+        CREATE TABLE IF NOT EXISTS inspected_pages (
+            key TEXT NOT NULL, revision INTEGER NOT NULL,
+            input_key TEXT NOT NULL, page INTEGER NOT NULL CHECK(page > 0),
+            PRIMARY KEY (key, revision, input_key, page),
+            FOREIGN KEY (key, revision, input_key) REFERENCES revision_inputs
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS imports (
             key TEXT NOT NULL,
             revision INTEGER NOT NULL,
@@ -183,13 +190,26 @@ impl Notes {
             )
             .optional()?
             .ok_or(Error::Missing)?;
-        let inputs = tx
+        let mut inputs: Vec<Input> = tx
             .prepare(
                 "SELECT input_key, used, current FROM inputs
                  WHERE key = ?1 AND revision = ?2 ORDER BY input_key",
             )?
             .query_map(params![key, revision], input)?
             .collect::<Result<_, _>>()?;
+        if !inputs.is_empty() {
+            let mut stmt = tx.prepare(
+                "SELECT input_key,page FROM inspected_pages
+                 WHERE key=?1 AND revision=?2 ORDER BY input_key,page",
+            )?;
+            let mut rows = stmt.query(params![key, revision])?;
+            while let Some(row) = rows.next()? {
+                let source: String = row.get(0)?;
+                if let Some(input) = inputs.iter_mut().find(|i| i.key == source) {
+                    input.pages.push(row.get(1)?);
+                }
+            }
+        }
         Ok(Note {
             revision,
             text,
@@ -297,13 +317,14 @@ impl Notes {
         base: i64,
         body: String,
         inputs: &[(&str, i64)],
+        pages: Vec<(String, u32)>,
     ) -> Result<i64, Error> {
         self.commit(
             key,
             base,
             Edit::Save { body, file: None },
             inputs,
-            Kind::Article,
+            Kind::Article(pages),
         )
     }
 
@@ -360,11 +381,27 @@ impl Notes {
                     "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
                     params![key, next, body],
                 )?;
+                for &(input, observed) in inputs {
+                    // The target's own base only guards this write.
+                    if input != key {
+                        tx.execute(
+                            "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
+                             VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+                            params![key, next, input, observed],
+                        )?;
+                    }
+                }
                 match kind {
                     Kind::Note => (),
                     #[cfg(target_os = "macos")]
-                    Kind::Article => {
+                    Kind::Article(pages) => {
                         tx.execute("INSERT INTO articles VALUES (?1, ?2)", params![key, next])?;
+                        for (source, page) in pages {
+                            tx.execute(
+                                "INSERT INTO inspected_pages VALUES (?1,?2,?3,?4)",
+                                params![key, next, source, page],
+                            )?;
+                        }
                     }
                     Kind::Pdf(pdf) => {
                         tx.execute(
@@ -400,16 +437,6 @@ impl Notes {
                         )?;
                     }
                 }
-                for &(input, observed) in inputs {
-                    // The target's own base only guards this write.
-                    if input != key {
-                        tx.execute(
-                            "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
-                             VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
-                            params![key, next, input, observed],
-                        )?;
-                    }
-                }
             }
             Edit::Restore(from) => {
                 let copied = tx.execute(
@@ -441,6 +468,12 @@ impl Notes {
                      WHERE key = ?1 AND revision = ?2",
                     params![key, from, next],
                 )?;
+                tx.execute(
+                    "INSERT INTO inspected_pages
+                     SELECT key, ?3, input_key, page FROM inspected_pages
+                     WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
                 // A restore is an owner choice. Keep the image link but stop
                 // automatic refresh from silently undoing that choice.
                 tx.execute(
@@ -461,5 +494,6 @@ fn input(row: &rusqlite::Row<'_>) -> rusqlite::Result<Input> {
         key: row.get(0)?,
         used: row.get(1)?,
         current: row.get(2)?,
+        pages: Vec::new(),
     })
 }

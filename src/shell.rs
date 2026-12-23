@@ -68,6 +68,7 @@ pub(super) fn edit(
             key: key.to_owned(),
             used: rev,
             current: rev,
+            pages: Vec::new(),
         });
     }
     if !review && inputs.iter().any(|i| i.used != i.current) {
@@ -216,6 +217,14 @@ fn execute(
                 println!("{}", printable(&file));
             }
             for i in note.inputs {
+                if !i.pages.is_empty() {
+                    println!(
+                        "Viewed {} · v{} pages {:?}",
+                        printable(&i.key),
+                        i.used,
+                        i.pages
+                    );
+                }
                 if i.used != i.current {
                     println!(
                         "Changed   {} · {} → {}",

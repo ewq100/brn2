@@ -88,7 +88,11 @@ fn storage(err: notes::Error) -> Failure {
 }
 
 fn input_json(input: &notes::Input) -> Value {
-    json!({"key":input.key, "used":input.used, "current":input.current})
+    let mut result = json!({"key":input.key, "used":input.used, "current":input.current});
+    if !input.pages.is_empty() {
+        result["pages"] = json!(input.pages);
+    }
+    result
 }
 
 fn attention(db: &Notes) -> Result<Value, Failure> {

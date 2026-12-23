@@ -138,8 +138,23 @@ impl Article {
             }
             validate(body, &inputs)?;
             if previous != body {
+                let mut pages = Vec::new();
+                for p in result["pages"].as_array().into_iter().flatten() {
+                    let Some((source, _)) = inputs
+                        .iter()
+                        .find(|(k, r)| p["key"] == *k && p["revision"] == *r)
+                    else {
+                        return Err(invalid("Page source was not opened."));
+                    };
+                    let page = p["page"]
+                        .as_u64()
+                        .and_then(|n| u32::try_from(n).ok())
+                        .filter(|n| *n > 0)
+                        .ok_or_else(|| invalid("Invalid page reference."))?;
+                    pages.push((source.to_string(), page));
+                }
                 revision = db
-                    .save_article(&key, base, body.to_owned(), &inputs)
+                    .save_article(&key, base, body.to_owned(), &inputs, pages)
                     .map_err(storage)?;
             }
         }
@@ -148,4 +163,61 @@ impl Article {
         result["changed"] = json!(revision != base);
         Ok(result)
     }
+}
+
+#[test]
+fn article_keeps_only_the_pages_seen_by_the_tool_after_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    db.save_pdf(
+        "report",
+        0,
+        "Gate on scanned page".into(),
+        None,
+        &[],
+        notes::Pdf {
+            attachment: None,
+            pages: 3,
+            automatic: false,
+        },
+    )
+    .unwrap();
+    let draft = Article::prepare(&mut db, "brief", &["report".into()], "Find the gate").unwrap();
+    draft
+        .save(
+            &mut db,
+            json!({
+                "answer":"# Delivery\nGate 7 [[report@1]], page 2. See text on page 1.",
+                "opened":[{"key":"report","revision":1}],
+                "pages":[{"key":"report","revision":1,"page":2}]
+            }),
+        )
+        .unwrap();
+    db.edit(
+        "brief",
+        1,
+        crate::Edit::Save {
+            body: "Correction".into(),
+            file: None,
+        },
+        &[],
+    )
+    .unwrap();
+    db.edit("brief", 2, crate::Edit::Restore(1), &[]).unwrap();
+    db.edit(
+        "report",
+        1,
+        crate::Edit::Save {
+            body: "Superseded".into(),
+            file: None,
+        },
+        &[],
+    )
+    .unwrap();
+    drop(db);
+    let mut db = Notes::open(dir.path()).unwrap();
+    let restored = db.read("brief", None).unwrap();
+    let input = &restored.inputs[0];
+    assert_eq!((input.used, input.current), (1, 2));
+    assert_eq!(crate::input_json(input)["pages"], json!([2]));
 }
