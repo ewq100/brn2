@@ -13,6 +13,7 @@ mod pdf;
 mod sandbox;
 #[cfg(target_os = "macos")]
 mod scope;
+mod setup;
 mod shell;
 mod tui;
 
@@ -20,38 +21,42 @@ use notes::{Edit, Notes};
 use serde_json::{Value, json};
 use std::{
     env,
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     path::Path,
     process::ExitCode,
 };
 
-const HELP: &str = "BRN 2 • local note experiment
+const HELP: &str = "BRN 2 • personal knowledge in your terminal
 
-  brn2 --data-dir DIR tui
-  brn2 --data-dir DIR shell
-  brn2 --data-dir DIR resume
-  brn2 --data-dir DIR ask AGENT KEY...  (macOS, question from stdin)
-  brn2 --data-dir DIR article AGENT KEY SOURCE...  (macOS, instructions from stdin)
-  brn2 --data-dir DIR inbox CAPTURE_DIR
-  brn2 --data-dir DIR import KEY FILE  (text, EML or PDF)
-  brn2 --data-dir DIR process KEY  (retry PDFs from the saved original)
-  brn2 --data-dir DIR export KEY NEW_FILE [REV]
-  brn2 --data-dir DIR original KEY NEW_FILE [REV]
-  brn2 --data-dir DIR attachment KEY NUMBER NEW_FILE [REV]
-  brn2 --data-dir DIR extract KEY NUMBER NEW_KEY
-  brn2 --data-dir DIR page KEY NUMBER PAGE NEW_PNG [REV]
-  brn2 --data-dir DIR render PDF_KEY PAGE NEW_PNG [REV]
-  brn2 --data-dir DIR backup DEST_DIR
-  brn2 --data-dir DIR recover BACKUP_DIR
-  brn2 --data-dir DIR search TEXT
-  brn2 --data-dir DIR attention
-  brn2 --data-dir DIR read KEY [REV]
-  brn2 --data-dir DIR sources KEY [REV]
-  brn2 --data-dir DIR save KEY BASE [--if-current INPUT REV]...
-  brn2 --data-dir DIR restore KEY FROM BASE
+Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate one.
+  brn2 init      create your library and Inbox
+  brn2 doctor    check locations, agent CLIs and PDF tools without signing in
+  brn2 --version
+  brn2 tui
+  brn2 shell
+  brn2 resume
+  brn2 ask AGENT KEY...  (macOS, question from stdin)
+  brn2 article AGENT KEY SOURCE...  (macOS, instructions from stdin)
+  brn2 inbox [CAPTURE_DIR]
+  brn2 import KEY FILE  (text, EML or PDF)
+  brn2 process KEY  (retry PDFs from the saved original)
+  brn2 export KEY NEW_FILE [REV]
+  brn2 original KEY NEW_FILE [REV]
+  brn2 attachment KEY NUMBER NEW_FILE [REV]
+  brn2 extract KEY NUMBER NEW_KEY
+  brn2 page KEY NUMBER PAGE NEW_PNG [REV]
+  brn2 render PDF_KEY PAGE NEW_PNG [REV]
+  brn2 backup DEST_DIR
+  brn2 recover BACKUP_DIR
+  brn2 search TEXT
+  brn2 attention
+  brn2 read KEY [REV]
+  brn2 sources KEY [REV]
+  brn2 save KEY BASE [--if-current INPUT REV]...
+  brn2 restore KEY FROM BASE
 
 Agents: codex or kiro. PDF commands require Poppler on PATH.
-Use an existing, disposable directory. BASE is the revision you read, or 0 for
+BASE is the revision you read, or 0 for
 a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
 existing note the text depends on. Read reports stale_inputs if those notes
 change. Restore copies the text and inputs of FROM into a new revision.
@@ -136,24 +141,18 @@ fn input_error(e: io::Error) -> Failure {
     (2, "input", e.to_string())
 }
 
-fn run(args: &[String]) -> Result<Value, Failure> {
-    let [flag, dir, command, args @ ..] = args else {
-        return Err(usage());
-    };
-    if flag != "--data-dir" || dir.is_empty() {
-        return Err(usage());
-    }
-    let open = || Notes::open(Path::new(dir)).map_err(storage);
-    match (command.as_str(), args) {
+fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
+    let open = || Notes::open(dir).map_err(storage);
+    match (command, args) {
         #[cfg(target_os = "macos")]
         ("ask", [agent, keys @ ..]) if !keys.is_empty() => {
             let question = io::read_to_string(io::stdin()).map_err(input_error)?;
-            return investigation::ask(Path::new(dir), agent, keys, &question);
+            return investigation::ask(dir, agent, keys, &question);
         }
         #[cfg(target_os = "macos")]
         ("article", [agent, key, sources @ ..]) if !sources.is_empty() => {
             let instruction = io::read_to_string(io::stdin()).map_err(input_error)?;
-            return knowledge::article(Path::new(dir), agent, key, sources, &instruction);
+            return knowledge::article(dir, agent, key, sources, &instruction);
         }
         ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
         ("resume", []) => {
@@ -168,13 +167,13 @@ fn run(args: &[String]) -> Result<Value, Failure> {
             );
         }
         ("backup" | "recover", [other]) if !other.is_empty() => {
+            let other = Path::new(other);
             let (src, dest) = if command == "backup" {
                 (dir, other)
             } else {
                 (other, dir)
             };
-            backup::copy(Path::new(src), Path::new(dest))
-                .map_err(|e| (1, "storage", e.to_string()))?;
+            backup::copy(src, dest).map_err(|e| (1, "storage", e.to_string()))?;
             return Ok(json!({"directory":dest}));
         }
         _ => {}
@@ -186,7 +185,7 @@ fn run(args: &[String]) -> Result<Value, Failure> {
         return Err(usage());
     }
     let mut inputs = Vec::new();
-    let (base, edit) = match (command.as_str(), rest) {
+    let (base, edit) = match (command, rest) {
         ("search", []) => {
             return Ok(json!({"matches":summary(open()?.search(key).map_err(storage)?)}));
         }
@@ -219,7 +218,7 @@ fn run(args: &[String]) -> Result<Value, Failure> {
             return pdf::extract(&mut open()?, key, positive(number)?, target);
         }
         ("export" | "original" | "attachment" | "page" | "render", args) => {
-            let (number, page, args) = match (command.as_str(), args) {
+            let (number, page, args) = match (command, args) {
                 ("page", [n, p, rest @ ..]) => (Some(positive(n)?), Some(positive(p)?), rest),
                 ("render", [p, rest @ ..]) => (None, Some(positive(p)?), rest),
                 ("attachment", [n, rest @ ..]) => (Some(positive(n)?), None, rest),
@@ -295,25 +294,66 @@ fn run(args: &[String]) -> Result<Value, Failure> {
     Ok(json!({"key":key,"revision":revision}))
 }
 
+fn dispatch(args: &[String]) -> Result<Option<Value>, Failure> {
+    let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
+    if args == ["--help"] || (args.is_empty() && !terminal) {
+        println!("{HELP}");
+        return Ok(None);
+    }
+    if args == ["--version"] {
+        println!("brn2 {}", env!("CARGO_PKG_VERSION"));
+        return Ok(None);
+    }
+    let (dir, args, explicit) = match args {
+        [flag, dir, rest @ ..] if flag == "--data-dir" && !dir.trim().is_empty() => {
+            (Path::new(dir).to_owned(), rest, true)
+        }
+        [flag, ..] if flag.starts_with('-') => return Err(usage()),
+        _ => (setup::home()?, args, false),
+    };
+    let (command, args) = args
+        .split_first()
+        .map_or(("tui", &[][..]), |(c, a)| (c.as_str(), a));
+    match (command, args) {
+        ("doctor", []) => return Ok(Some(setup::doctor(&dir))),
+        ("init", []) => return setup::init(&dir).map(Some),
+        ("tui", []) => {
+            if terminal {
+                setup::init(&dir)?;
+            }
+            return tui::start(&dir).map(|()| None);
+        }
+        ("shell", []) if explicit || dir.join("brn2.sqlite3").is_file() => {
+            return shell::start(&dir).map(|()| None);
+        }
+        _ => {}
+    }
+    let creating =
+        command == "recover" || (explicit && matches!(command, "import" | "save" | "inbox"));
+    if !creating && !dir.join("brn2.sqlite3").is_file() {
+        return Err((
+            4,
+            "missing",
+            format!(
+                "No BRN library at {}. Check the directory or run init.",
+                dir.display()
+            ),
+        ));
+    }
+    if command == "inbox" && args.is_empty() {
+        return run(
+            &dir,
+            command,
+            &[dir.join("Inbox").to_string_lossy().into_owned()],
+        )
+        .map(Some);
+    }
+    run(&dir, command, args).map(Some)
+}
+
 fn main() -> ExitCode {
     let args: Result<Vec<_>, _> = env::args_os().skip(1).map(|s| s.into_string()).collect();
-    let result = args.map_err(|_| usage()).and_then(|args| {
-        if args == ["--help"] || args.is_empty() {
-            println!("{HELP}");
-            return Ok(None);
-        }
-        if let [flag, dir, cmd] = args.as_slice()
-            && flag == "--data-dir"
-            && !dir.is_empty()
-        {
-            match cmd.as_str() {
-                "shell" => return shell::start(Path::new(dir)).map(|()| None),
-                "tui" => return tui::start(Path::new(dir)).map(|()| None),
-                _ => {}
-            }
-        }
-        run(&args).map(Some)
-    });
+    let result = args.map_err(|_| usage()).and_then(|args| dispatch(&args));
     match result {
         Ok(Some(value)) if value["error"] == "inbox" => {
             eprintln!("{value}");

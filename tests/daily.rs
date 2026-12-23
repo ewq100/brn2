@@ -5,6 +5,7 @@ use serde_json::json;
 #[test]
 fn attention_lists_only_current_notes_with_changed_inputs() {
     let w = Workspace::new();
+    w.run(&["init"], "", 0);
     let list = || w.run(&["attention"], "", 0)["attention"].clone();
     assert_eq!(list(), json!([]));
     w.run(&["save", "report", "0"], "22 November", 0);

@@ -172,7 +172,7 @@ fn interrupted_import_leaves_no_orphan_and_can_be_retried() {
     let w = Workspace::new();
     let path = w.dir.path().join("order.eml");
     fs::write(&path, message("AP8B")).unwrap();
-    w.run(&["resume"], "", 0);
+    w.run(&["init"], "", 0);
     let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
     db.execute_batch(
         "CREATE TRIGGER stop BEFORE INSERT ON mail_sources BEGIN SELECT RAISE(ABORT,'pause'); END",
