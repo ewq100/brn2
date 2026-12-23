@@ -5,7 +5,7 @@ pub(super) struct Visit {
     pub link: notes::Link,
     pub note: notes::Note,
     from: Page,
-    scroll: u16,
+    scroll: usize,
     reading: bool,
     follow_hit: bool,
 }

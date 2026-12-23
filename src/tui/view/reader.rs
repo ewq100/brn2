@@ -1,6 +1,7 @@
 use super::*;
 use ratatui::widgets::{BorderType, Scrollbar, ScrollbarState};
 use similar::{ChangeTag, DiffTag, TextDiff};
+use unicode_segmentation::UnicodeSegmentation;
 
 const HELP: &str = "NAVIGATE
 :   Ctrl P      Search commands
@@ -105,6 +106,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     app.page_size = text.height.saturating_sub(1).max(1);
     let mut lines: Text = Text::default();
     let mut warning_rows = 0;
+    let mut follow = None;
     let mut subtitle = String::new();
     let name = if ask {
         subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.scope().len());
@@ -217,7 +219,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 );
                 warning_rows = Paragraph::new(lines.clone())
                     .wrap(Wrap { trim: false })
-                    .line_count(text.width) as u16;
+                    .line_count(text.width);
                 lines.push_line("");
             }
             if let Some(file) = &note.file {
@@ -245,12 +247,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                                 .bold(),
                         );
                         if active && app.follow_hit {
-                            let prefix = Paragraph::new(lines.clone()).wrap(Wrap { trim: false });
-                            let here = Paragraph::new(row.clone()).wrap(Wrap { trim: false });
-                            let end = prefix.line_count(text.width) + here.line_count(text.width);
-                            app.scroll =
-                                end.saturating_sub(usize::from(text.height).div_ceil(2))
-                                    .min(u16::MAX as usize) as u16;
+                            follow = Some((lines.lines.len(), row.clone()));
                         }
                         app.hits += 1;
                         pos = hit.end;
@@ -284,12 +281,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         lines.push_line("Press : to explore commands.".fg(MUTED));
         "Welcome to BRN 2".into()
     };
-    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false });
-    let max = paragraph
-        .line_count(text.width)
-        .saturating_sub(text.height.into())
-        .min(u16::MAX as usize) as u16;
-    app.scroll = app.scroll.min(max);
+    let (page, max) = viewport(lines, text, &mut app.scroll, follow);
     let mut block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(accent)
@@ -297,31 +289,29 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     if !subtitle.is_empty() {
         block = block.title_bottom(format!(" {subtitle} ").fg(MUTED));
     }
-    if max > 0 {
-        block = block.title_bottom(
-            Line::from(format!(" {}% ", u32::from(app.scroll) * 100 / u32::from(max)).fg(SKY))
-                .right_aligned(),
-        );
+    if let Some(percent) = (app.scroll * 100).checked_div(max) {
+        block = block.title_bottom(Line::from(format!(" {percent}% ").fg(SKY)).right_aligned());
     }
     frame.render_widget(block, area);
     app.targets.push((text, Target::Reader));
     if warning_rows > app.scroll {
+        let height = usize::from(text.height);
         let visible = warning_rows - app.scroll;
         frame.render_widget(
             Block::default().bg(WARM),
-            Rect::new(text.x, text.y, text.width, visible.min(text.height)),
+            Rect::new(text.x, text.y, text.width, visible.min(height) as u16),
         );
-        if visible <= text.height && text.width >= 23 {
-            let y = text.y + visible - 1;
+        if visible <= height && text.width >= 23 {
+            let y = text.y + visible as u16 - 1;
             app.targets
                 .push((Rect::new(text.x + 2, y, 9, 1), Target::Key(Char('s'))));
             app.targets
                 .push((Rect::new(text.x + 15, y, 8, 1), Target::Key(Char('r'))));
         }
     }
-    frame.render_widget(paragraph.scroll((app.scroll, 0)), text);
+    frame.render_widget(page, text);
     if max > 0 {
-        let mut state = ScrollbarState::new(max as usize + 1).position(app.scroll as usize);
+        let mut state = ScrollbarState::new(max + 1).position(app.scroll);
         let track = Scrollbar::default()
             .begin_symbol(None)
             .end_symbol(None)
@@ -331,6 +321,102 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             .thumb_style(SKY);
         frame.render_stateful_widget(track, inset(area, 0, 1), &mut state);
     }
+}
+
+// Ratatui scrolls by u16 rows. Locate the first visible line in document
+// coordinates and give the widget only the offset within that line.
+fn viewport<'a>(
+    lines: Text<'a>,
+    area: Rect,
+    scroll: &mut usize,
+    follow: Option<(usize, Line)>,
+) -> (Paragraph<'a>, usize) {
+    let height = usize::from(area.height);
+    let mut starts = Vec::with_capacity(lines.lines.len());
+    let mut rows = 0;
+    for (i, line) in lines.lines.into_iter().enumerate() {
+        let count = wrapped_height(&line, area.width);
+        let oversized = count > usize::from(u16::MAX);
+        if let Some((at, prefix)) = &follow
+            && i == *at
+        {
+            let through_hit = if oversized {
+                chunks(prefix)
+                    .iter()
+                    .map(|part| wrapped_height(part, area.width))
+                    .sum()
+            } else {
+                wrapped_height(prefix, area.width)
+            };
+            *scroll = (rows + through_hit).saturating_sub(height.div_ceil(2));
+        }
+        if oversized {
+            for part in chunks(&line) {
+                let size = wrapped_height(&part, area.width);
+                starts.push((rows, part));
+                rows += size;
+            }
+        } else {
+            starts.push((rows, line));
+            rows += count;
+        }
+    }
+    let max = rows.saturating_sub(height);
+    *scroll = (*scroll).min(max);
+    let first = starts
+        .partition_point(|(start, _)| *start <= *scroll)
+        .saturating_sub(1);
+    let offset = starts.get(first).map_or(0, |(start, _)| *scroll - start);
+    let visible = starts
+        .into_iter()
+        .skip(first)
+        .take(height)
+        .map(|(_, line)| line);
+    let page = Paragraph::new(Text::from_iter(visible))
+        .wrap(Wrap { trim: false })
+        .scroll((offset as u16, 0));
+    (page, max)
+}
+
+// Even one logical line can be taller than Ratatui's scroll range. Bound
+// each piece by grapheme count, preferring to break between words.
+fn chunks(line: &Line) -> Vec<Line<'static>> {
+    let mut parts = Vec::new();
+    let mut part = Line::default().style(line.style);
+    let mut count = 0;
+    for span in &line.spans {
+        let mut start = 0;
+        for (i, g) in span.content.grapheme_indices(true) {
+            count += 1;
+            if count == u16::MAX || (count > u16::MAX / 2 && g == " ") {
+                let end = i + g.len();
+                part.push_span(Span::styled(
+                    span.content[start..end].to_owned(),
+                    span.style,
+                ));
+                parts.push(part);
+                part = Line::default().style(line.style);
+                start = end;
+                count = 0;
+            }
+        }
+        if start < span.content.len() {
+            part.push_span(Span::styled(span.content[start..].to_owned(), span.style));
+        }
+    }
+    if count > 0 {
+        parts.push(part);
+    }
+    parts
+}
+
+fn wrapped_height(line: &Line, width: u16) -> usize {
+    if line.width() <= usize::from(width) {
+        return 1;
+    }
+    Paragraph::new(line.clone())
+        .wrap(Wrap { trim: false })
+        .line_count(width)
 }
 
 fn markdown(text: &str, preview: bool) -> Text<'static> {

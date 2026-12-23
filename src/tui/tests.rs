@@ -116,6 +116,46 @@ fn a_stopped_article_never_saves_a_late_answer() {
 }
 
 #[test]
+fn end_and_search_reach_the_last_row_beyond_65535() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let text = format!("{}ZRX-401 from dock 73Q", "Item 000000\n".repeat(70_000));
+    save(&mut app.db, "Big", 0, &text, &[]);
+    save(&mut app.db, "Summary", 0, "See [[Big@1]]", &[]);
+    app.reload(Some("Big")).unwrap();
+    press(&mut app, &[Enter, End]);
+    let end = draw(&mut app, 42, 10);
+    press(&mut app, &[Char('l'), Enter]);
+    assert!(draw(&mut app, 42, 10).contains("See [[Big@1]]"));
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 42, 10), end);
+    press(&mut app, &[Home, Esc, Char('/')]);
+    app.paste("ZRX-401");
+    press(&mut app, &[Enter]);
+    let search = draw(&mut app, 98, 26);
+    assert_eq!(app.hits, 1);
+    assert!(search.contains("ZRX-401 from dock 73Q"), "{search}");
+    assert!(
+        end.contains("ZRX-401 from dock 73Q") && end.contains("100%"),
+        "{end}"
+    );
+}
+
+#[test]
+fn search_reaches_the_end_of_one_very_long_wrapped_paragraph() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let text = format!("{}Dock 73Q", "abcdefghijkl ".repeat(66_000));
+    save(&mut app.db, "Big", 0, &text, &[]);
+    press(&mut app, &[Char('/')]);
+    app.paste("Dock");
+    press(&mut app, &[Enter]);
+    let screen = draw(&mut app, 42, 10);
+    assert!(app.scroll > usize::from(u16::MAX));
+    assert!(screen.contains("Dock 73Q"), "{screen}");
+}
+
+#[test]
 fn find_reveals_wrapped_matches_and_explains_escape() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

@@ -93,7 +93,7 @@ struct App<'a> {
     targets: Vec<(ratatui::layout::Rect, view::Target)>,
     started: Instant,
     page_size: u16,
-    scroll: u16,
+    scroll: usize,
     prompt: Option<Prompt>,
     input: Input,
     draft: Input,
@@ -749,7 +749,7 @@ impl<'a> App<'a> {
             }
             Esc => self.marked.clear(),
             PageDown | PageUp => {
-                let step = self.page_size;
+                let step = usize::from(self.page_size);
                 self.scroll = if code == PageDown {
                     self.scroll.saturating_add(step)
                 } else {
@@ -761,7 +761,7 @@ impl<'a> App<'a> {
             Down | Char('j') => self.select(self.index + 1)?,
             Up | Char('k') => self.select(self.index.saturating_sub(1))?,
             Home if self.reading => self.scroll = 0,
-            End if self.reading => self.scroll = u16::MAX,
+            End if self.reading => self.scroll = usize::MAX,
             Home => self.select(0)?,
             End => self.select(usize::MAX)?,
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,
