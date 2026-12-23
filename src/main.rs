@@ -13,7 +13,8 @@ const HELP: &str = "BRN 2 • local note experiment
 
 Use an existing, disposable directory. BASE is the revision you read, or 0 for
 a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
-existing note the text depends on. A restore copies FROM into a new revision.
+existing note the text depends on. Read reports stale_inputs if those notes
+change. Restore copies the text and inputs of FROM into a new revision.
 Read changed notes again before retrying. Search matches literal text in
 current note keys and bodies, ignoring case.";
 
@@ -55,8 +56,14 @@ fn run(args: &[String]) -> Result<Value, Failure> {
             return Ok(json!({"matches": matches}));
         }
         ("read", []) => {
-            let (revision, text) = open()?.read(key).map_err(storage)?;
-            return Ok(json!({"key":key,"revision":revision,"text":text}));
+            let note = open()?.read(key).map_err(storage)?;
+            let mut result = json!({"key":key, "revision":note.revision, "text":note.text});
+            if !note.stale_inputs.is_empty() {
+                result["stale_inputs"] = note.stale_inputs.iter().map(|input| {
+                    json!({"key":input.key, "used":input.used, "current":input.current})
+                }).collect();
+            }
+            return Ok(result);
         }
         ("save", [base, conditions @ ..]) => {
             let base = revision(base)?;

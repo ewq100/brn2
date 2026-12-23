@@ -20,6 +20,18 @@ pub enum Edit {
     Restore(i64),
 }
 
+pub struct Note {
+    pub revision: i64,
+    pub text: String,
+    pub stale_inputs: Vec<ChangedInput>,
+}
+
+pub struct ChangedInput {
+    pub key: String,
+    pub used: i64,
+    pub current: i64,
+}
+
 pub struct Notes(Connection);
 
 impl Notes {
@@ -31,17 +43,52 @@ impl Notes {
             revision INTEGER NOT NULL,
             body TEXT NOT NULL,
             PRIMARY KEY (key, revision)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS revision_inputs (
+            key TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            input_key TEXT NOT NULL,
+            input_revision INTEGER NOT NULL,
+            PRIMARY KEY (key, revision, input_key),
+            FOREIGN KEY (key, revision) REFERENCES revisions,
+            FOREIGN KEY (input_key, input_revision) REFERENCES revisions
         ) STRICT;",
         )?;
         Ok(Self(db))
     }
 
-    pub fn read(&self, key: &str) -> Result<(i64, String), Error> {
-        self.0.query_row(
-            "SELECT revision, body FROM revisions WHERE key = ?1 ORDER BY revision DESC LIMIT 1",
-            [key],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional()?.ok_or(Error::Missing)
+    pub fn read(&mut self, key: &str) -> Result<Note, Error> {
+        // Read the text and check its inputs against the same snapshot.
+        let tx = self.0.transaction()?;
+        let (revision, text) = tx
+            .query_row(
+                "SELECT revision, body FROM revisions WHERE key = ?1 ORDER BY revision DESC LIMIT 1",
+                [key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::Missing)?;
+        let stale_inputs = tx
+            .prepare(
+                "SELECT i.input_key, i.input_revision, max(r.revision)
+                 FROM revision_inputs i JOIN revisions r ON r.key = i.input_key
+                 WHERE i.key = ?1 AND i.revision = ?2 AND r.revision > i.input_revision
+                 GROUP BY i.input_key, i.input_revision ORDER BY i.input_key",
+            )?
+            .query_map(params![key, revision], |row| {
+                Ok(ChangedInput {
+                    key: row.get(0)?,
+                    used: row.get(1)?,
+                    current: row.get(2)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        tx.commit()?;
+        Ok(Note {
+            revision,
+            text,
+            stale_inputs,
+        })
     }
 
     pub fn search(&self, query: &str) -> Result<Vec<(String, i64)>, Error> {
@@ -85,24 +132,43 @@ impl Notes {
                 return Err(Error::Stale(note.to_owned()));
             }
         }
-        let text = match edit {
-            Edit::Save(body) => body,
-            Edit::Restore(revision) => tx
-                .query_row(
-                    "SELECT body FROM revisions WHERE key = ?1 AND revision = ?2",
-                    params![key, revision],
-                    |row| row.get(0),
-                )
-                .optional()?
-                .ok_or(Error::Missing)?,
-        };
         let next = base
             .checked_add(1)
             .ok_or(rusqlite::Error::IntegralValueOutOfRange(0, base))?;
-        tx.execute(
-            "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
-            params![key, next, text],
-        )?;
+        match edit {
+            Edit::Save(body) => {
+                tx.execute(
+                    "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
+                    params![key, next, body],
+                )?;
+                for &(input, observed) in inputs {
+                    // The target's own base only guards this write.
+                    if input != key {
+                        tx.execute(
+                            "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
+                             VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+                            params![key, next, input, observed],
+                        )?;
+                    }
+                }
+            }
+            Edit::Restore(from) => {
+                let copied = tx.execute(
+                    "INSERT INTO revisions (key, revision, body)
+                     SELECT key, ?3, body FROM revisions WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
+                if copied == 0 {
+                    return Err(Error::Missing);
+                }
+                tx.execute(
+                    "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
+                     SELECT key, ?3, input_key, input_revision FROM revision_inputs
+                     WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
+            }
+        }
         tx.commit()?;
         Ok(next)
     }

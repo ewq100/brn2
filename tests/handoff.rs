@@ -4,6 +4,7 @@ mod common;
 mod sandbox;
 
 use common::Workspace;
+use serde_json::json;
 
 #[cfg(target_os = "macos")]
 #[path = "handoff/live.rs"]
@@ -59,34 +60,54 @@ fn handoff(
     w.run(&["save", "unrelated", "0"], "Shopping list", 0);
     save_draft(w, "0", &observed, &reply);
     let original = w.run(&["read", "draft"], "", 0);
+    assert!(original.get("stale_inputs").is_none());
     let draft = original["text"].as_str().unwrap();
     assert_eq!(draft, reply);
     assert!(draft.contains("22 November") && draft.contains("the dock is booked"));
     assert!(!draft.contains("15 November"));
 
-    // A follow-up still using the first decision arrives after the owner edits it.
+    // An unrelated edit is harmless. Changing the decision flags the saved draft.
+    w.run(&["save", "unrelated", "1"], "Buy apples", 0);
+    assert_eq!(w.run(&["read", "draft"], "", 0), original);
     let update = "30 November because the dock reopens that day.";
     w.run(&["save", "decision", "1"], update, 0);
+    let stale = w.run(&["read", "draft"], "", 0);
+    assert_eq!(
+        stale,
+        json!({
+            "key":"draft", "revision":1, "text":reply,
+            "stale_inputs":[{"key":"decision", "used":1, "current":2}]
+        })
+    );
+
+    // A late follow-up still using the first decision cannot overwrite the draft.
     let rejected = w.run(
         &["save", "draft", "1", "--if-current", "decision", &observed],
         &format!("Reminder: {reply}"),
         3,
     );
     assert_eq!(rejected["error"], "stale");
-    assert_eq!(w.run(&["read", "draft"], "", 0), original);
-    w.run(&["save", "unrelated", "1"], "Buy apples", 0);
+    assert_eq!(w.run(&["read", "draft"], "", 0), stale);
 
     let latest = w.run(&["read", "decision"], "", 0);
     let revised = write_reply(latest["text"].as_str().unwrap());
     assert!(revised.contains("the dock reopens that day"));
     assert!(revised.contains("30 November") && !revised.contains("22 November"));
     save_draft(w, "1", &latest["revision"].to_string(), &revised);
+    assert!(
+        w.run(&["read", "draft"], "", 0)
+            .get("stale_inputs")
+            .is_none()
+    );
     w.run(&["restore", "draft", "1", "2"], "", 0);
     let restored = w.run(&["read", "draft"], "", 0);
     assert_eq!(restored["revision"], 3);
     assert_eq!(restored["text"], original["text"]);
+    assert_eq!(restored["stale_inputs"], stale["stale_inputs"]);
     w.run(&["restore", "draft", "2", "3"], "", 0);
-    assert_eq!(w.run(&["read", "draft"], "", 0)["text"], revised);
+    let current = w.run(&["read", "draft"], "", 0);
+    assert_eq!(current["text"], revised);
+    assert!(current.get("stale_inputs").is_none());
     assert_eq!(w.run(&["read", "decision"], "", 0)["text"], update);
     assert_eq!(
         w.run(&["read", "todo"], "", 0)["text"],

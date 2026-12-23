@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Agent connections still live in tests. Next, [flag a saved draft when its evidence changes](#next-change).
+**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Agent connections still live in tests. Next, [list drafts that need attention](#next-change).
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -46,9 +46,9 @@ We ran the same six offline CLI and [supplier handoff](tests/handoff.rs) tests o
 
 A test-only pause made each interruption repeatable. The file edit race is a property of the prototype. Git could handle it with more coordination. The private checkout avoided the overwrite but gave up direct editing of one live folder and required handling branch conflicts. That cost buys little for one owner.
 
-We also restored a SQLite backup and local Git bundles into fresh directories, recovered earlier revisions and rebuilt disposable FTS5 indexes from current notes. These checks used external test tools. Backup and search commands are still future work. We removed both Git prototypes and kept a [rollback and retry test](tests/cli.rs) that injects a failure after insertion.
+We also restored a SQLite backup and local Git bundles into fresh directories, recovered earlier revisions and rebuilt disposable FTS5 indexes from current notes. These checks used external test tools. The CLI now searches current notes directly. Backup remains future work. We removed both Git prototypes and kept a [rollback and retry test](tests/cli.rs) that injects a failure after insertion.
 
-The storage decision leaves one product question open. A decision can change **after** a valid draft was saved. Surfacing that stale draft requires remembering which evidence it used.
+The same transaction now stores the direct inputs named on each save. A read checks the text and its inputs in one SQLite snapshot. Restore copies the original input revisions along with the text.
 
 ## 4. Remove routine approval work
 
@@ -134,7 +134,7 @@ Stay in one Rust package until a real dependency or testing problem justifies a 
 3. Repeat with the owner moving delivery to the 30th after the second participant read the decision. Verify that BRN flags or declines the outdated draft even though its own text was untouched. Keep an unrelated note editable.
 4. Reopen and verify the owner's newer decision survived. Restore an earlier draft as a new revision. Confirm the later version remains available and nothing was sent.
 
-Without an input check the old draft saved successfully. Now the caller can name the revisions a save relies on. SQLite checks the target and those inputs in one transaction. This leaves an existing draft alone when evidence changes. Detecting a previously saved draft that has since gone stale remains a separate problem.
+The [handoff](tests/handoff.rs) checks both ways a draft can become outdated. An edit before save blocks the write. An edit after save leaves the draft intact and adds a warning on the next read. The owner sees which revisions changed. The scoped investigation tool gets only a stale flag so it cannot reveal private input names.
 
 ## Four-client experiment
 
@@ -161,6 +161,6 @@ Bash combined several opens in one call. Letting the structured read accept mult
 
 ## Next change
 
-Start the daily terminal workflow by closing the gap between a successful save and the next session. Save a draft with `--if-current decision 1`, change the decision and reopen the draft. Show which input changed and preserve the draft text. An unrelated change should have no effect.
+Make the first attention list available from the terminal. The owner should be able to find outdated drafts at the start of a session without remembering their keys.
 
-Keep the existing save path. Remember the named inputs for each saved revision, and test a fresh draft, a stale draft, an updated draft and a restore across process restarts. Keep the owner in control of rewriting the text.
+List current notes with changed inputs, using the same evidence as `read`. Derive the list from saved revisions. Check an empty list, multiple affected notes, a rewrite and a restore across restarts. Leave the text alone until the owner requests an edit.

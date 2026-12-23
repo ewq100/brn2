@@ -38,21 +38,38 @@ Search returns matching keys and revisions in key order. It looks for a
 literal substring in each current key and body, ignoring case. Use `read`
 to open a result. The owner CLI searches the entire workspace.
 
-If a draft relies on another note, include its observed revision in the save.
-For example, the restored delivery note above is at revision 3.
-
-```sh
-printf 'We confirm 22 November' | cargo run -q --frozen -- --data-dir "$demo" save draft 0 --if-current delivery 3
-```
-
-Repeat `--if-current KEY REV` for each input. A missing or changed input
-rejects the whole save. Read the changed note and reconsider the draft before
-retrying. The check applies at save time only. BRN does not track those links
-afterward or recheck them when you explicitly restore an old revision.
-
 Commands print one JSON result to stdout. Failures print JSON to stderr and
 exit with 1 for storage, 2 for invalid input, 3 for a stale edit or 4 for a
 missing note or revision.
+
+## Check a saved draft
+
+The restored delivery note above is at revision 3. Record that input when
+saving the draft, then change the delivery date and reopen the draft.
+
+```sh
+printf 'We confirm 22 November' | cargo run -q --frozen -- --data-dir "$demo" save draft 0 --if-current delivery 3
+printf 'Delivery on 30 November' | cargo run -q --frozen -- --data-dir "$demo" save delivery 3
+cargo run -q --frozen -- --data-dir "$demo" read draft
+```
+
+The read succeeds. The draft still says 22 November. The warning shows that
+the delivery note moved from revision 3 to 4.
+
+```json
+{"key":"draft","revision":1,"stale_inputs":[{"current":4,"key":"delivery","used":3}],"text":"We confirm 22 November"}
+```
+
+Repeat `--if-current KEY REV` for each input. A missing or changed input
+rejects the whole save. If an input changes **after** the save, `read`
+includes `stale_inputs` until you update the draft. Review the changed
+note and save the draft with the inputs you used this time.
+
+Each revision tracks only the direct inputs named on that save. Saving
+without inputs starts an independent revision. Restoring a draft copies
+the original text and input revisions, so a warning can return. Older
+workspaces open automatically. Revisions saved before tracking began have
+no recorded inputs.
 
 ## Verify a change
 

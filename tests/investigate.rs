@@ -94,7 +94,16 @@ impl Library {
                 let mut notes = Vec::new();
                 for key in keys {
                     let key = key.as_str().unwrap();
-                    let note = self.w.run(&["read", key], "", 0);
+                    let mut note = self.w.run(&["read", key], "", 0);
+                    // The owner's warning can name inputs outside the agent's scope.
+                    if note
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("stale_inputs")
+                        .is_some()
+                    {
+                        note["stale"] = json!(true);
+                    }
                     // A second read must not silently advance a dependency.
                     self.opened
                         .entry(key.to_owned())
@@ -150,12 +159,13 @@ impl Library {
             self.w.run(&args, draft, status)
         };
         save("1", 0);
-        let saved = self.w.run(&["read", "draft"], "", 0);
+        let mut saved = self.w.run(&["read", "draft"], "", 0);
         assert_eq!(saved["text"], draft);
         assert_eq!(saved["revision"], 2);
         let edit = "Owner moved delivery to 30 November.";
         self.w.run(&["save", "decision", "1"], edit, 0);
         assert_eq!(save("2", 3)["error"], "stale");
+        saved["stale_inputs"] = json!([{"key":"decision","used":1,"current":2}]);
         assert_eq!(self.w.run(&["read", "draft"], "", 0), saved);
         assert_eq!(self.w.run(&["read", "decision"], "", 0)["text"], edit);
     }
@@ -188,6 +198,21 @@ fn scope_covers_search_and_direct_reads() {
         json!({"error":"unavailable"})
     );
     assert!(lib.opened.is_empty());
+}
+
+#[test]
+fn scoped_read_does_not_expose_private_input_names() {
+    let mut lib = Library::new();
+    lib.w.run(
+        &["save", "report", "2", "--if-current", "private", "1"],
+        "Visible",
+        0,
+    );
+    lib.w.run(&["save", "private", "1"], "Changed", 0);
+    let reply = lib.call("read", &json!({"keys":["report"]}));
+    assert_eq!(reply["notes"][0]["text"], "Visible");
+    assert_eq!(reply["notes"][0]["stale"], true);
+    assert!(!reply.to_string().contains("private"));
 }
 
 #[test]

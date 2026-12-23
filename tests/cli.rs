@@ -132,6 +132,94 @@ fn every_input_must_exist_at_the_expected_revision() {
 }
 
 #[test]
+fn each_revision_tracks_only_its_named_inputs() {
+    let w = Workspace::new();
+    let read = || w.run(&["read", "draft"], "", 0);
+    w.run(&["save", "draft", "0"], "Placeholder", 0);
+    w.run(&["save", "report", "0"], "Confirmed", 0);
+    w.run(&["save", "decision", "0"], "Keep", 0);
+    w.run(
+        &[
+            "save",
+            "draft",
+            "1",
+            "--if-current",
+            "report",
+            "1",
+            "--if-current",
+            "decision",
+            "1",
+            "--if-current",
+            "report",
+            "1",
+            "--if-current",
+            "draft",
+            "1",
+        ],
+        "Reply",
+        0,
+    );
+    assert!(read().get("stale_inputs").is_none());
+    w.run(&["save", "report", "1"], "Delayed", 0);
+    w.run(&["save", "report", "2"], "Delayed again", 0);
+    w.run(&["save", "decision", "1"], "Change", 0);
+    assert_eq!(
+        read()["stale_inputs"],
+        json!([
+            {"key":"decision","used":1,"current":2},
+            {"key":"report","used":1,"current":3}
+        ])
+    );
+    w.run(
+        &["save", "draft", "2", "--if-current", "report", "3"],
+        "Rewritten",
+        0,
+    );
+    w.run(&["save", "decision", "2"], "Unrelated now", 0);
+    assert!(read().get("stale_inputs").is_none());
+    w.run(&["save", "draft", "3"], "Independent", 0);
+    w.run(&["save", "report", "3"], "Corrected", 0);
+    assert!(read().get("stale_inputs").is_none());
+    w.run(&["restore", "draft", "3", "4"], "", 0);
+    assert_eq!(
+        read()["stale_inputs"],
+        json!([{"key":"report","used":3,"current":4}])
+    );
+}
+
+#[test]
+fn failing_to_store_an_input_rolls_back_the_draft() {
+    let w = Workspace::new();
+    w.run(&["save", "decision", "0"], "Keep", 0);
+    rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_input AFTER INSERT ON revision_inputs
+             BEGIN SELECT RAISE(FAIL, 'interrupted input'); END;",
+        )
+        .unwrap();
+    let error = w.run(
+        &["save", "draft", "0", "--if-current", "decision", "1"],
+        "Reply",
+        1,
+    );
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("interrupted input")
+    );
+    w.run(&["read", "draft"], "", 4);
+    w.run(&["save", "draft", "0"], "Independent", 0);
+    w.run(&["save", "decision", "1"], "Changed", 0);
+    assert!(
+        w.run(&["read", "draft"], "", 0)
+            .get("stale_inputs")
+            .is_none()
+    );
+}
+
+#[test]
 fn search_lists_only_current_keys_and_revisions() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "Old ETD", 0);
