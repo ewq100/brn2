@@ -60,10 +60,10 @@ def exercise(binary, sample, root):
         assert brn("search", "22 November")["matches"][0]["key"] == "email-Order-pdf-1"
         show(b"I", b"Order")
         show(b"\x1b", b"email-Order")
-        note = root / "Plan one.txt"
+        note = root / "Plan one (1).txt"
         note.write_text("Emergency stock 41")
         show(b"i", b"Paste a path")
-        escaped = str(note).replace(" ", "\\ ").encode()
+        escaped = str(note).replace("(", "\\(").replace(")", "\\)").replace(" ", "\\ ").encode()
         show(b"\x1b[200~" + escaped + b"\x1b[201~\r", b"Plan one")
         assert brn("search", "Emergency stock 41")["matches"]
         print("Watched email, searchable attachment and pasted path passed.")

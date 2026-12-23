@@ -134,3 +134,28 @@ fn inbox_accepts_older_email_names_and_skips_hidden_files() {
         1
     );
 }
+
+#[test]
+fn shell_explains_when_a_source_further_back_has_changed() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "Old", 0);
+    w.run(
+        &["save", "brief", "0", "--if-current", "report", "1"],
+        "Overview",
+        0,
+    );
+    w.run(
+        &["save", "reply", "0", "--if-current", "brief", "1"],
+        "Reply",
+        0,
+    );
+    w.run(&["save", "report", "1"], "Changed", 0);
+    let output = session(&w, "review reply\nquit\n", "exit 0");
+    assert!(!output.contains("1 → 1"), "{output}");
+    assert!(output.contains("sources of brief changed"), "{output}");
+    assert!(
+        output.contains("Review report before relying on brief"),
+        "{output}"
+    );
+    assert_eq!(w.run(&["read", "reply"], "", 0)["revision"], 1);
+}

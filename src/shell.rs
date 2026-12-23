@@ -38,7 +38,13 @@ fn home(db: &mut Notes) -> Result<(), Failure> {
     for ((key, _), inputs) in attention {
         let changes: Vec<_> = inputs
             .iter()
-            .map(|i| format!("{} · {} → {}", printable(&i.key), i.used, i.current))
+            .map(|i| {
+                if i.used == i.current {
+                    format!("sources of {} changed", printable(&i.key))
+                } else {
+                    format!("{} · {} → {}", printable(&i.key), i.used, i.current)
+                }
+            })
             .collect();
         println!("  {}    {}", printable(&key), changes.join(", "));
     }
@@ -78,6 +84,13 @@ pub(super) fn edit(
     if review || source.is_some() {
         for i in &inputs {
             let evidence = db.read(&i.key, Some(i.current)).map_err(storage)?;
+            for input in evidence.inputs.iter().filter(|input| input.stale) {
+                println!(
+                    "Review {} before relying on {}.",
+                    printable(&input.key),
+                    printable(&i.key)
+                );
+            }
             println!(
                 "\n{} · {}\n{}",
                 printable(&i.key),

@@ -2,18 +2,34 @@ use super::{App, Failure, Page, PathBuf};
 use crate::inbox::Batch;
 use std::fmt::Write;
 
+// Terminal can wrap a path in quotes or escape spaces and punctuation.
+// Decode the one path. Never evaluate shell syntax or expand variables.
+fn dropped_path(text: &str) -> String {
+    for quote in ['\'', '"'] {
+        if let Some(path) = text.strip_prefix(quote).and_then(|s| s.strip_suffix(quote)) {
+            return path.to_owned();
+        }
+    }
+    let mut chars = text.chars().peekable();
+    let mut path = String::new();
+    while let Some(c) = chars.next() {
+        if c == '\\'
+            && let Some(next) = chars.next_if(|p| *p == ' ' || p.is_ascii_punctuation())
+        {
+            path.push(next);
+            continue;
+        }
+        path.push(c);
+    }
+    path
+}
+
 impl App<'_> {
     pub(super) fn queue_import(&mut self, text: &str) -> Result<(), Failure> {
         let path = if text.is_empty() {
             self.inbox.clone()
         } else {
-            // Terminal drag-and-drop quotes spaces. Never pass the result to a shell.
-            let unquoted = text
-                .strip_prefix('\'')
-                .and_then(|s| s.strip_suffix('\''))
-                .or_else(|| text.strip_prefix('"').and_then(|s| s.strip_suffix('"')))
-                .unwrap_or(text)
-                .replace("\\ ", " ");
+            let unquoted = dropped_path(text);
             if let Some(rest) = unquoted.strip_prefix("~/") {
                 PathBuf::from(std::env::var_os("HOME").ok_or_else(crate::usage)?).join(rest)
             } else {
