@@ -159,3 +159,58 @@ fn export_is_explicit_and_never_overwrites_a_file() {
         "Later"
     );
 }
+
+#[test]
+fn an_indirect_change_follows_the_chain_without_leaking_hidden_names() {
+    let w = Workspace::new();
+    w.run(&["save", "hidden-supplier", "0"], "22 November", 0);
+    for (key, source) in [
+        ("report", "hidden-supplier"),
+        ("brief", "report"),
+        ("reply", "brief"),
+    ] {
+        w.run(
+            &["save", key, "0", "--if-current", source, "1"],
+            "22 November",
+            0,
+        );
+    }
+    w.run(&["save", "hidden-supplier", "1"], "30 November", 0);
+    let reply = w.run(&["read", "reply"], "", 0);
+    assert_eq!(
+        reply["stale_inputs"],
+        json!([{"key":"brief","used":1,"current":1,"stale_source":true}])
+    );
+    assert!(!reply.to_string().contains("hidden-supplier"));
+    let attention = w.run(&["attention"], "", 0);
+    assert_eq!(attention["attention"].as_array().unwrap().len(), 3);
+    w.run(&["backup", "copy"], "", 0);
+    let new = Workspace::new();
+    new.run(
+        &["recover", w.dir.path().join("copy").to_str().unwrap()],
+        "",
+        0,
+    );
+    assert_eq!(new.run(&["read", "reply"], "", 0), reply);
+    for (key, source) in [
+        ("report", "hidden-supplier"),
+        ("brief", "report"),
+        ("reply", "brief"),
+    ] {
+        new.run(
+            &["save", key, "1", "--if-current", source, "2"],
+            "30 November",
+            0,
+        );
+    }
+    assert_eq!(new.run(&["attention"], "", 0)["attention"], json!([]));
+    new.run(&["restore", "brief", "1", "2"], "", 0);
+    assert_eq!(
+        new.run(&["read", "brief"], "", 0)["stale_inputs"][0]["stale_source"],
+        serde_json::Value::Null
+    );
+    assert_eq!(
+        new.run(&["read", "reply"], "", 0)["stale_inputs"][0]["current"],
+        3
+    );
+}

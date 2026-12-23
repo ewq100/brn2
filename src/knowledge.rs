@@ -98,6 +98,16 @@ impl Article {
             Err(e) => return Err(storage(e)),
         };
 
+        // Avoid spending a turn on a source that already needs review.
+        for (source, note) in sources.iter().zip(db.snapshot(sources).map_err(storage)?) {
+            if note.inputs.iter().any(|i| i.stale) {
+                return Err((
+                    3,
+                    "stale",
+                    format!("Update the sources of {source:?} before writing an article."),
+                ));
+            }
+        }
         // Include the exact checked text. A second read could send a concurrent owner edit.
         let prompt = format!(
             "Write or update a Markdown article. Open every selected source. Distinguish requests, decisions and current conflicts. \

@@ -162,3 +162,25 @@ fn reject_invalid_articles_without_writing() {
     }
     w.run(&["read", "delivery"], "", 4);
 }
+
+#[test]
+fn no_article_from_an_outdated_source_even_if_only_its_parent_changed() {
+    let w = Workspace::new();
+    w.run(&["save", "excluded", "0"], "22 November", 0);
+    w.run(
+        &["save", "report", "0", "--if-current", "excluded", "1"],
+        "22 November",
+        0,
+    );
+    let failure = run(&w, FIRST, 3, Some(("excluded", "1")));
+    assert!(!failure.to_string().contains("excluded"));
+    w.run(&["read", "delivery"], "", 4);
+    // The second attempt must stop before launching a provider.
+    let result = w.run(
+        &["article", "codex", "delivery", "report"],
+        "Confirm the date",
+        3,
+    );
+    assert!(!result.to_string().contains("excluded"));
+    assert!(result["message"].as_str().unwrap().contains("report"));
+}

@@ -68,10 +68,11 @@ pub(super) fn edit(
             key: key.to_owned(),
             used: rev,
             current: rev,
+            stale: false,
             pages: Vec::new(),
         });
     }
-    if !review && inputs.iter().any(|i| i.used != i.current) {
+    if !review && inputs.iter().any(|i| i.stale) {
         return Err((3, "stale", format!("Evidence changed. Use review {key}.")));
     }
     if review || source.is_some() {
@@ -232,6 +233,8 @@ fn execute(
                         i.used,
                         i.current
                     );
+                } else if i.stale {
+                    println!("Review the sources of {}", printable(&i.key));
                 } else if cmd == "sources" {
                     println!("{} · {}", printable(&i.key), i.used);
                 }

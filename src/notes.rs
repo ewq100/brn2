@@ -64,6 +64,7 @@ pub struct Input {
     pub key: String,
     pub used: i64,
     pub current: i64,
+    pub stale: bool,
     pub pages: Vec<u32>,
 }
 
@@ -131,7 +132,18 @@ impl Notes {
         ) STRICT;
         CREATE TEMP VIEW inputs AS
             SELECT key, revision, input_key, input_revision AS used,
-                   (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current
+                   (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current,
+                   EXISTS (
+                       WITH RECURSIVE evidence(k,r) AS (
+                           SELECT i.input_key, i.input_revision
+                           UNION
+                           SELECT link.input_key, link.input_revision
+                           FROM evidence JOIN revision_inputs link
+                               ON link.key = k AND link.revision = r
+                       )
+                       SELECT 1 FROM evidence JOIN revisions newer
+                           ON newer.key = k AND newer.revision > r
+                   ) AS stale
             FROM revision_inputs i;",
         )?;
         // The last file we observed can differ from the note the owner restored.
@@ -192,7 +204,7 @@ impl Notes {
             .ok_or(Error::Missing)?;
         let mut inputs: Vec<Input> = tx
             .prepare(
-                "SELECT input_key, used, current FROM inputs
+                "SELECT input_key, used, current, stale FROM inputs
                  WHERE key = ?1 AND revision = ?2 ORDER BY input_key",
             )?
             .query_map(params![key, revision], input)?
@@ -258,15 +270,15 @@ impl Notes {
 
     pub fn attention(&self) -> Result<Attention, Error> {
         let mut stmt = self.0.prepare(
-            "SELECT input_key, used, current, key, revision FROM inputs
+            "SELECT input_key, used, current, stale, key, revision FROM inputs
              JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
-             USING (key, revision) WHERE current > used ORDER BY input_key",
+             USING (key, revision) WHERE stale ORDER BY input_key",
         )?;
         let mut result = Attention::new();
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             result
-                .entry((row.get(3)?, row.get(4)?))
+                .entry((row.get(4)?, row.get(5)?))
                 .or_default()
                 .push(input(row)?);
         }
@@ -378,6 +390,17 @@ impl Notes {
                 |row| row.get(0),
             )?;
             if expected != current {
+                return Err(Error::Stale(note.to_owned()));
+            }
+            // An unchanged brief can still depend on a superseded PDF. Recheck
+            // every selected input inside the write lock, including its ancestry.
+            #[cfg(target_os = "macos")]
+            if matches!(kind, Kind::Article(_))
+                && note != key
+                && tx
+                    .prepare_cached("SELECT 1 FROM inputs WHERE key=?1 AND revision=?2 AND stale")?
+                    .exists(params![note, expected])?
+            {
                 return Err(Error::Stale(note.to_owned()));
             }
         }
@@ -503,6 +526,7 @@ fn input(row: &rusqlite::Row<'_>) -> rusqlite::Result<Input> {
         key: row.get(0)?,
         used: row.get(1)?,
         current: row.get(2)?,
+        stale: row.get(3)?,
         pages: Vec::new(),
     })
 }

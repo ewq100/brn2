@@ -175,13 +175,13 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             format!("History  /  {key}")
         } else {
             for i in &note.inputs {
-                if i.used != i.current {
-                    lines.push_line(
+                if i.stale {
+                    let warning = if i.used == i.current {
+                        format!("▌ Evidence behind {} changed", label(&i.key))
+                    } else {
                         format!("▌ {} changed   v{} → v{}", label(&i.key), i.used, i.current)
-                            .fg(GOLD)
-                            .bg(WARM)
-                            .bold(),
-                    );
+                    };
+                    lines.push_line(warning.fg(GOLD).bg(WARM).bold());
                 }
             }
             if !lines.lines.is_empty() {
@@ -387,13 +387,19 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     }
     for input in &note.inputs {
         let key = label(&input.key);
-        if !input.pages.is_empty() {
+        if !app.full_sources && !input.pages.is_empty() {
             lines.push_line(
                 format!(
                     "Viewed {key}  ·  v{}  ·  pages {:?}",
                     input.used, input.pages
                 )
                 .fg(SKY),
+            );
+        }
+        if input.stale && input.used == input.current {
+            lines.push_line(
+                format!("Evidence behind {key} changed. Open {key} and review its sources first.")
+                    .fg(GOLD),
             );
         }
         if !app.full_sources && input.used == input.current {

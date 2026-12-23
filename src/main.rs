@@ -97,6 +97,9 @@ fn input_json(input: &notes::Input) -> Value {
     if !input.pages.is_empty() {
         result["pages"] = json!(input.pages);
     }
+    if input.stale && input.used == input.current {
+        result["stale_source"] = json!(true);
+    }
     result
 }
 
@@ -121,7 +124,7 @@ fn note_json(key: &str, note: notes::Note) -> Value {
     let changed: Vec<_> = note
         .inputs
         .iter()
-        .filter(|i| i.current > i.used)
+        .filter(|i| i.stale)
         .map(input_json)
         .collect();
     if !changed.is_empty() {

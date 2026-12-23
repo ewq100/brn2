@@ -763,7 +763,7 @@ impl<'a> App<'a> {
     fn changed(&self) -> bool {
         self.note
             .as_ref()
-            .is_some_and(|n| n.inputs.iter().any(|i| i.used != i.current))
+            .is_some_and(|n| n.inputs.iter().any(|i| i.stale))
     }
 
     fn show(&mut self, page: Page) {
