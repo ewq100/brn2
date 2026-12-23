@@ -38,9 +38,31 @@ Search returns matching keys and revisions in key order. It looks for a
 literal substring in each current key and body, ignoring case. Use `read`
 to open a result. The owner CLI searches the entire workspace.
 
-Commands print one JSON result to stdout. Failures print JSON to stderr and
+Outside the interactive prompt, commands print one JSON result to stdout. Failures print JSON to stderr and
 exit with 1 for storage, 2 for invalid input, 3 for a stale edit or 4 for a
 missing note or revision.
+
+## Work interactively
+
+```sh
+cargo run --frozen -- --data-dir "$demo" shell
+```
+
+The prompt opens on the brief, attention and recent work. Type `help` for
+commands. Try `edit brief` for your current plan, `import report /path/to/report.md`
+and `draft reply report` to open a new reply with that source. Use `read reply`
+or `search delivery` to pick up work again.
+
+Set `EDITOR` to a single executable that waits until you finish, such as
+`nano`. The default is `vi`. Saving changed text commits it on editor exit.
+Use `review reply` to see changed evidence and revise the reply. Unchanged
+text leaves the alert open. `undo` restores the previous revision of the last
+update in the session. It cannot remove a new note or overwrite a later edit.
+On interruption or conflict, look for `brn2-edit-*.md` in the workspace.
+These working copies stay outside SQLite backups.
+
+To write a separate text file, run `export KEY NEW_FILE [REV]` with the
+usual `--data-dir DIR` prefix. BRN refuses to replace an existing file.
 
 ## Resume work
 

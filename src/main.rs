@@ -1,14 +1,22 @@
 mod backup;
 mod notes;
+mod shell;
 
 use notes::{Edit, Notes};
 use serde_json::{Value, json};
-use std::{env, io, path::Path, process::ExitCode};
+use std::{
+    env,
+    io::{self, Write},
+    path::Path,
+    process::ExitCode,
+};
 
 const HELP: &str = "BRN 2 • local note experiment
 
+  brn2 --data-dir DIR shell
   brn2 --data-dir DIR resume
   brn2 --data-dir DIR import KEY FILE
+  brn2 --data-dir DIR export KEY NEW_FILE [REV]
   brn2 --data-dir DIR backup DEST_DIR
   brn2 --data-dir DIR recover BACKUP_DIR
   brn2 --data-dir DIR search TEXT
@@ -85,7 +93,7 @@ fn input_error(e: io::Error) -> Failure {
     (2, "input", e.to_string())
 }
 
-fn import(db: &mut Notes, key: &str, file: &Path) -> Result<Value, Failure> {
+fn import(db: &mut Notes, key: &str, file: &Path) -> Result<(i64, bool), Failure> {
     let path = file.canonicalize().map_err(input_error)?;
     let source = path.to_str().ok_or_else(usage)?;
     if !path.is_file() {
@@ -109,14 +117,14 @@ fn import(db: &mut Notes, key: &str, file: &Path) -> Result<Value, Failure> {
     }
     let base = previous.as_ref().map_or(0, |n| n.revision);
     if previous.is_some_and(|n| n.text == body) {
-        return Ok(json!({"key":key, "revision":base,"changed":false}));
+        return Ok((base, false));
     }
     let edit = Edit::Save {
         body,
         file: Some(source.to_owned()),
     };
     let rev = db.edit(key, base, edit, &[]).map_err(storage)?;
-    Ok(json!({"key":key, "revision":rev,"changed":true}))
+    Ok((rev, true))
 }
 
 fn run(args: &[String]) -> Result<Value, Failure> {
@@ -163,7 +171,24 @@ fn run(args: &[String]) -> Result<Value, Failure> {
         ("search", []) => {
             return Ok(json!({"matches":summary(open()?.search(key).map_err(storage)?)}));
         }
-        ("import", [file]) => return import(&mut open()?, key, Path::new(file)),
+        ("import", [file]) => {
+            let (revision, changed) = import(&mut open()?, key, Path::new(file))?;
+            return Ok(json!({"key":key,"revision":revision,"changed":changed}));
+        }
+        ("export", [file, rest @ ..]) if rest.len() <= 1 && !file.is_empty() => {
+            let at = rest.first().map(|s| revision(s)).transpose()?;
+            let note = open()?.read(key, at).map_err(storage)?;
+            let dir = Path::new(file)
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let io_failure = |e: io::Error| (1, "storage", e.to_string());
+            let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(io_failure)?;
+            tmp.write_all(note.text.as_bytes()).map_err(io_failure)?;
+            tmp.persist_noclobber(file)
+                .map_err(|e| io_failure(e.error))?;
+            return Ok(json!({"key":key,"revision":note.revision,"file":file}));
+        }
         ("read" | "sources", [] | [_]) => {
             let at = rest.first().map(|s| revision(s)).transpose()?;
             let note = open()?.read(key, at).map_err(storage)?;
@@ -203,6 +228,13 @@ fn main() -> ExitCode {
         if args == ["--help"] || args.is_empty() {
             println!("{HELP}");
             return Ok(None);
+        }
+        if let [flag, dir, cmd] = args.as_slice()
+            && flag == "--data-dir"
+            && !dir.is_empty()
+            && cmd == "shell"
+        {
+            return shell::start(Path::new(dir)).map(|()| None);
         }
         run(&args).map(Some)
     });

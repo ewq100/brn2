@@ -140,3 +140,21 @@ fn bad_sources_leave_the_workspace_usable() {
     assert_eq!(empty["recent"], json!([]));
     assert_eq!(empty["attention"], json!([]));
 }
+
+#[test]
+fn export_is_explicit_and_never_overwrites_a_file() {
+    let w = Workspace::new();
+    w.run(&["save", "entry", "0"], "Õun 🍎\n", 0);
+    w.run(&["save", "entry", "1"], "Later", 0);
+    w.run(&["export", "entry", "copy.md", "1"], "", 0);
+    w.run(&["export", "entry", "copy.md"], "", 1);
+    assert_eq!(
+        std::fs::read_to_string(w.dir.path().join("copy.md")).unwrap(),
+        "Õun 🍎\n"
+    );
+    w.run(&["export", "entry", "latest.txt"], "", 0);
+    assert_eq!(
+        std::fs::read_to_string(w.dir.path().join("latest.txt")).unwrap(),
+        "Later"
+    );
+}

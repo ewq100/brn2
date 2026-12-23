@@ -163,6 +163,8 @@ Bash combined several opens in one call. Letting the structured read accept mult
 
 The [daily journey](tests/daily.rs) imports a report, ignores an identical copy and flags affected work when the source changes. The owner can inspect the original evidence, recover a backup into a clean workspace and keep working after the original file disappears.
 
+The [interactive prompt](README.md#work-interactively) opens on the brief, attention and recent work. An editor writes to a working copy. A changed input or competing edit blocks the save and leaves the copy available. Export creates a new file explicitly.
+
 ## Next change
 
-Give the owner a terminal prompt that opens on the brief and attention list. Let them read, search and edit notes without managing revision numbers. Verify that an interrupted or conflicting edit leaves the owner's work recoverable.
+Open that same supplier workspace in a native Mac document view. Make it easy to compare the original evidence with its replacement and revise the draft. Reopen the result in Terminal and check that a competing edit preserves both versions.
