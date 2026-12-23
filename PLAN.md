@@ -167,6 +167,14 @@ The [interactive prompt](README.md#work-interactively) opens on the brief, atten
 
 The [native Mac prototype](README.md#try-the-mac-prototype) opens the same folder and calls the bundled CLI. We compared the supplier evidence, revised the date in the Mac app and confirmed the saved revision and cleared attention list from Terminal. The [Mac test](mac/Check.swift) also checks recovery and a competing terminal edit.
 
+### Search before adding longer documents
+
+Keep literal search for now. On 5,000 synthetic supplier notes of about 10 KiB each, the release CLI took 148–155 ms per search (six queries, median of five fresh processes each). The fixture included order codes, dates, punctuation and Estonian names.
+
+We compared ordered keys and revisions on 26 literal queries against two temporary contentless FTS5 indexes in SQLite 3.50.4. Both indexed lowercased keys and bodies and used quoted phrases. The default `unicode61` tokenizer differed on 12 queries. It missed `22 Nov` in “22 November” and matched `Oslo-Tartu` against “Oslo–Tartu”. A case-sensitive trigram index agreed on every query of at least three characters. It missed four shorter queries including `22` and `OÜ`. It also added 84 MiB to a 59 MiB database after optimization, compared with 8 MiB for `unicode61`.
+
+If larger imports make search slow in daily use, try trigrams for longer queries and keep the scan for short ones. Check real document sizes, update costs and backup time before keeping an index.
+
 ## Next change
 
 Verify the capture format before connecting an email inbox. Use one fictional message with a small PDF passed through the intended Mac shortcut. Check the message body, embedded attachment bytes and any separately exported files. Keep the inbox copy untouched. Use synthetic fixtures for automated tests.
