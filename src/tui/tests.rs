@@ -14,7 +14,7 @@ fn draw(app: &mut App, width: u16, height: u16) -> String {
 
 fn press(app: &mut App, keys: &[KeyCode]) {
     for &code in keys {
-        assert!(app.handle(KeyEvent::from(code), 24).unwrap().is_none());
+        assert!(app.handle(KeyEvent::from(code), 80, 24).unwrap().is_none());
     }
 }
 
@@ -113,4 +113,156 @@ fn a_stopped_article_never_saves_a_late_answer() {
         }
         assert_eq!(app.db.read("A", None).is_err(), stop);
     }
+}
+
+#[test]
+fn find_reveals_wrapped_matches_and_explains_escape() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let text = format!(
+        "{}Gate 7 north\n{}GATE 7 west",
+        "early\n".repeat(50),
+        "other ".repeat(120)
+    );
+    save(&mut app.db, "Order", 0, &text, &[]);
+    press(&mut app, &[Char('/')]);
+    for c in "gate 7".chars() {
+        press(&mut app, &[Char(c)]);
+    }
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 80, 18).contains("Gate 7 north"));
+    press(&mut app, &[Char(']'), Enter]);
+    let screen = draw(&mut app, 58, 14);
+    assert!(screen.contains("GATE 7 west") && screen.contains("Esc Back"));
+    press(&mut app, &[Esc]);
+    assert!(draw(&mut app, 80, 18).contains("Clear search"));
+    press(&mut app, &[Char('[')]);
+    assert!(draw(&mut app, 80, 18).contains("Gate 7 north"));
+    press(&mut app, &[Esc]);
+    assert!(app.query.is_none());
+}
+
+#[test]
+fn comparison_leads_with_edits_and_keeps_full_evidence_available() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let before = format!("Introduction\n{}Gate 7\n", "unchanged\n".repeat(100));
+    save(&mut app.db, "Report", 0, &before, &[]);
+    save(&mut app.db, "Reply", 0, "Draft", &[("Report", 1)]);
+    save(&mut app.db, "Report", 1, &before.replace("7", "8"), &[]);
+    press(&mut app, &[Char('R'), Char('s')]);
+    let diff = draw(&mut app, 80, 20);
+    assert!(diff.contains("Line 102"));
+    assert!(diff.contains("− Gate 7") && diff.contains("+ Gate 8"));
+    press(&mut app, &[Char('f')]);
+    assert!(draw(&mut app, 80, 20).contains("Introduction"));
+}
+
+fn control(app: &mut App, key: char) {
+    app.handle(KeyEvent::new(Char(key), KeyModifiers::CONTROL), 80, 24)
+        .unwrap();
+}
+
+#[test]
+fn capture_resumes_rejects_a_collision_and_reopens_with_multiline_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    press(&mut app, &[Char('c')]);
+    app.paste("Trip\r\n\tTallinn\r\nGate 8");
+    press(&mut app, &[Backspace, Char('7'), Esc]);
+    assert!(draw(&mut app, 80, 20).contains("Resume"));
+    assert!(!app.can_quit());
+    assert!(draw(&mut app, 80, 20).contains("Quit again"));
+    // A separate writer takes the name while this capture is paused.
+    let mut other = Notes::open(dir.path()).unwrap();
+    save(&mut other, "Trip", 0, "Original", &[]);
+    press(&mut app, &[Char('c')]);
+    control(&mut app, 's');
+    assert!(draw(&mut app, 42, 10).contains("Name taken"));
+    press(&mut app, &[Up, Up, End, Char('2')]);
+    control(&mut app, 's');
+    assert_eq!(app.key(), Some("Trip2"));
+    drop(app);
+    let mut reopened = Notes::open(dir.path()).unwrap();
+    assert_eq!(reopened.read("Trip", None).unwrap().text, "Original");
+    assert_eq!(
+        reopened.read("Trip2", None).unwrap().text,
+        "\tTallinn\nGate 7"
+    );
+}
+
+#[test]
+fn compose_edit_paste_and_resize_without_sending() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "Gate 7", &[]);
+    press(&mut app, &[Char('R'), Char('a')]);
+    app.paste("A🙂e\u{301}?");
+    press(&mut app, &[Left, Backspace, Backspace, Char('B'), End]);
+    control(&mut app, 'n');
+    app.paste("Two\r\nThree");
+    press(&mut app, &[Tab]);
+    assert_eq!(app.input.text, "AB?\nTwo\nThree");
+    assert!(draw(&mut app, 42, 10).contains("Three"));
+    let wide = draw(&mut app, 100, 24);
+    assert!(wide.contains("Ask kiro") && wide.contains("AB?") && wide.contains("Three"));
+    press(&mut app, &[Esc, Char('a')]);
+    assert_eq!(app.input.text, "AB?\nTwo\nThree");
+    press(&mut app, &[Esc, Char('c')]);
+    app.paste("Discard\nthis");
+    control(&mut app, 'd');
+    assert!(app.unsaved_capture());
+    assert!(draw(&mut app, 60, 16).contains("again to discard"));
+    press(&mut app, &[Char('!')]);
+    control(&mut app, 'd');
+    assert!(app.unsaved_capture());
+    control(&mut app, 'd');
+    assert!(app.prompt.is_none() && app.can_quit());
+    assert!(app.pending.is_none() && app.draft.text.is_empty());
+    assert!(matches!(
+        app.db.read("Discard", None),
+        Err(notes::Error::Missing)
+    ));
+}
+
+#[test]
+fn unicode_matches_keep_original_byte_boundaries_and_display_style() {
+    let text = "İ ÖÖ école e\u{301}";
+    let ranges = search::ranges(text, "ö");
+    assert_eq!(
+        ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(),
+        ["Ö", "Ö"]
+    );
+    assert_eq!(&text[search::ranges(text, "i")[0].clone()], "İ");
+    assert_eq!(&text[search::ranges(text, "e")[1].clone()], "e\u{301}");
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, text, &[]);
+    press(&mut app, &[Char('/'), Char('ö'), Enter]);
+    let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
+    let frame = term.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    let matches: Vec<_> = frame
+        .buffer
+        .content()
+        .iter()
+        .filter(|c| c.symbol() == "Ö")
+        .collect();
+    assert_eq!(matches.len(), 2);
+    assert_ne!(matches[0].bg, matches[1].bg);
+}
+
+#[test]
+fn cursor_moves_across_soft_wraps_and_exact_width_newlines() {
+    let mut input = Input::default();
+    input.insert("abcd\nef");
+    assert_eq!(input.rows(4), (vec![0..4, 5..7], 1, 2));
+    input.edit(Up, 4);
+    assert_eq!(input.rows(4).1, 0);
+    let mut input = Input::default();
+    input.insert("界ab1234xy");
+    input.edit(Up, 4);
+    input.edit(Up, 4);
+    assert_eq!(input.rows(4).2, 2);
+    input.insert("!");
+    assert_eq!(input.text, "界!ab1234xy");
 }

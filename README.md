@@ -14,21 +14,36 @@ Run `./demo` from the repository. It builds BRN, opens a disposable supplier
 workspace and prints the command to reopen it when you quit. To use your own
 existing directory, run `cargo run --locked -- --data-dir DIR tui`.
 
-The reply still offers 22 November. Press **s** to see the newer date beside
-the evidence used to write the draft. Press **r** to review and revise it in
-your editor. The demo uses `nano` unless `EDITOR` is set.
+The reply still offers 22 November. Press **s** to see which lines changed
+in the evidence. Press **f** for the complete sources, including the original
+request. Press **r** to review and revise the reply in your editor. The demo
+uses `nano` unless `EDITOR` is set.
+
+For a quick note, press **c**, type a name on the first line, press **Enter**
+and write or paste the body. **Ctrl+S** saves a new note. If the name is
+taken, edit the first line and save again. **Esc** pauses the capture in
+memory until you resume it with **c** or quit. Press **Ctrl+D** twice to
+discard a draft. Quitting with an unsaved capture also takes two presses.
 
 | Keys | Action |
 | --- | --- |
 | ↑ ↓ or j k | Browse notes. Enter switches to scrolling the document. |
-| / | Search keys and text. Submit an empty search for all notes. |
+| / | Search keys and text. An empty search lists all notes. |
+| [ and ] | Jump between highlighted matches in the selected note. |
+| c | Capture or resume a note inside BRN. |
 | n, e, r, u | Create, edit, review changed inputs, undo the last revision. |
-| s, R | Compare source revisions, reload the workspace. |
+| s, f, R | Compare sources, toggle full text when evidence changed, reload. |
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |
 | a, w | Ask a read-only question or write a cited article on macOS. |
 | Tab | Switch Codex and Kiro in the agent prompt. Enter sends. |
+| Ctrl+N | Add a line to the agent prompt. Paste preserves line breaks. |
+| PgUp, PgDn | Scroll the selected evidence list while composing. |
 | x, g | Stop the active turn, return to its answer. |
 | Esc, ?, q | Back, help, quit. |
+
+**Esc** pauses an unsent question or article prompt for this session. BRN
+keeps the most recent paused prompt. Open it again with the same selection
+and, for an article, the same article name.
 
 Agent requests are independent. Check the selection before sending. To try
 a handoff, mark Request and Delivery, press **w**, name the article Status

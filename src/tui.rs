@@ -1,6 +1,9 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
+mod input;
+mod search;
 mod view;
 use crate::{Edit, Failure, Notes, input_error, notes, shell, storage};
+use input::Input;
 use ratatui::crossterm::{
     event::{
         self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode::*, KeyEvent,
@@ -33,8 +36,21 @@ enum Page {
 enum Prompt {
     Search,
     Create,
+    Capture,
     Article,
     Ask,
+}
+
+struct Question {
+    scope: Vec<String>,
+    article: Option<String>,
+    input: Input,
+}
+
+#[derive(PartialEq)]
+enum Warning {
+    Discard,
+    Quit,
 }
 
 type Turn = Result<serde_json::Value, Failure>;
@@ -51,7 +67,15 @@ struct App<'a> {
     reading: bool,
     scroll: u16,
     prompt: Option<Prompt>,
-    input: String,
+    input: Input,
+    draft: Input,
+    question: Option<Question>,
+    warning: Option<Warning>,
+    hit: usize,
+    hits: usize,
+    follow_hit: bool,
+    full_sources: bool,
+    sources: ratatui::text::Text<'static>,
     notice: String,
     undo: Option<(String, i64)>,
     marked: BTreeSet<String>,
@@ -78,7 +102,15 @@ impl<'a> App<'a> {
             reading: false,
             scroll: 0,
             prompt: None,
-            input: String::new(),
+            input: Input::default(),
+            draft: Input::default(),
+            question: None,
+            warning: None,
+            hit: 0,
+            hits: 0,
+            follow_hit: true,
+            full_sources: false,
+            sources: Default::default(),
             notice: String::new(),
             undo: None,
             marked: BTreeSet::new(),
@@ -138,6 +170,10 @@ impl<'a> App<'a> {
         self.page = Page::Note;
         self.scroll = 0;
         self.reading = false;
+        self.hit = 0;
+        self.hits = 0;
+        self.follow_hit = true;
+        self.sources = Default::default();
         self.note = None;
         if let Some(key) = self.keys.get(self.index) {
             self.note = Some(self.db.read(key, None).map_err(storage)?);
@@ -250,27 +286,119 @@ impl<'a> App<'a> {
     }
 
     fn prompt(&mut self, mode: Prompt) {
-        self.input.clear();
+        self.input = match mode {
+            Prompt::Capture => std::mem::take(&mut self.draft),
+            Prompt::Ask => {
+                let scope = self.scope();
+                self.question
+                    .take_if(|q| q.scope == scope && q.article == self.article_key)
+                    .map(|q| q.input)
+                    .unwrap_or_default()
+            }
+            _ => Input::default(),
+        };
         self.prompt = Some(mode);
-        self.scroll = 0;
+        if mode == Prompt::Ask {
+            self.scroll = 0;
+        }
     }
 
-    fn handle(&mut self, key: KeyEvent, height: u16) -> Result<Option<(String, bool)>, Failure> {
+    fn paste(&mut self, text: &str) {
+        self.warning = None;
+        self.notice.clear();
+        let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
+        text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
+        if !matches!(self.prompt, Some(Prompt::Ask | Prompt::Capture)) {
+            text = text.replace(['\n', '\t'], " ");
+        }
+        self.input.insert(&text);
+    }
+
+    fn unsaved_capture(&self) -> bool {
+        !self.draft.text.is_empty()
+            || (self.prompt == Some(Prompt::Capture) && !self.input.text.is_empty())
+    }
+
+    fn can_quit(&mut self) -> bool {
+        if !self.unsaved_capture() || self.warning == Some(Warning::Quit) {
+            return true;
+        }
+        self.warning = Some(Warning::Quit);
+        self.notice = "Unsaved capture. Quit again to discard.".into();
+        false
+    }
+
+    fn capture(&mut self) -> Result<(), Failure> {
+        let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
+        let name = name.trim().to_owned();
+        if name.is_empty() || body.trim().is_empty() {
+            self.notice = "Enter a name, then text on line 2.".into();
+            return Ok(());
+        }
+        let edit = Edit::Save {
+            body: body.to_owned(),
+            file: None,
+        };
+        match self.db.edit(&name, 0, edit, &[]) {
+            Ok(rev) => {
+                self.prompt = None;
+                self.query = None;
+                self.input = Input::default();
+                self.after_edit(name, Ok(Some(rev)))?;
+            }
+            Err(notes::Error::Stale(_)) => {
+                self.notice = "Name taken. Edit line 1 to rename.".into()
+            }
+            Err(e) => return Err(storage(e)),
+        }
+        Ok(())
+    }
+
+    fn handle(
+        &mut self,
+        key: KeyEvent,
+        width: u16,
+        height: u16,
+    ) -> Result<Option<(String, bool)>, Failure> {
+        let warning = self.warning.take();
         self.notice.clear();
         if let Some(prompt) = self.prompt {
+            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
             match key.code {
                 Esc => {
+                    if prompt == Prompt::Capture {
+                        self.draft = std::mem::take(&mut self.input);
+                        if !self.draft.text.is_empty() {
+                            self.notice = "c  Resume unsaved capture".into();
+                        }
+                    } else if prompt == Prompt::Ask && !self.input.text.is_empty() {
+                        self.question = Some(Question {
+                            scope: self.scope(),
+                            article: self.article_key.clone(),
+                            input: std::mem::take(&mut self.input),
+                        });
+                        self.notice = "Paused for this selection".into();
+                    }
                     self.prompt = None;
                     self.article_key = None;
                 }
-                Down | PageDown if prompt == Prompt::Ask => {
-                    self.scroll = self.scroll.saturating_add(1)
+                Char('s') if ctrl && prompt == Prompt::Capture => self.capture()?,
+                Char('d') if ctrl && matches!(prompt, Prompt::Capture | Prompt::Ask) => {
+                    if self.input.text.is_empty() || warning == Some(Warning::Discard) {
+                        self.prompt = None;
+                        self.article_key = None;
+                        self.input = Input::default();
+                        self.notice = "Draft discarded".into();
+                    } else {
+                        self.warning = Some(Warning::Discard);
+                        self.notice = "Press Ctrl+D again to discard".into();
+                    }
                 }
-                Up | PageUp if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_sub(1),
-                Char(c) => self.input.push(c),
-                Backspace => {
-                    self.input.pop();
-                }
+                Enter if prompt == Prompt::Capture => self.input.insert("\n"),
+                Char('n') if ctrl && prompt == Prompt::Ask => self.input.insert("\n"),
+                Char(_) if ctrl => {}
+                PageDown if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_add(1),
+                PageUp if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_sub(1),
                 Tab if prompt == Prompt::Ask => {
                     self.agent = if self.agent == "codex" {
                         "kiro"
@@ -279,7 +407,7 @@ impl<'a> App<'a> {
                     }
                 }
                 Enter => {
-                    let text = self.input.trim().to_owned();
+                    let text = self.input.text.trim().to_owned();
                     if text.is_empty() && prompt != Prompt::Search {
                         return Ok(None);
                     }
@@ -299,14 +427,21 @@ impl<'a> App<'a> {
                             self.prompt(Prompt::Ask);
                         }
                         Prompt::Ask => self.ask(text)?,
+                        Prompt::Capture => unreachable!(),
                     }
                 }
-                _ => {}
+                code => self.input.edit(code, (width - 4).into()),
             }
             return Ok(None);
         }
         let current = self.key().map(str::to_owned);
+        if matches!(key.code, PageUp | PageDown)
+            || (self.reading && matches!(key.code, Home | End | Up | Down | Char('j' | 'k')))
+        {
+            self.follow_hit = false;
+        }
         match key.code {
+            Esc if self.page == Page::Note && self.reading => self.reading = false,
             Esc if self.reading || self.page != Page::Note => self.select(self.index)?,
             Esc if self.query.is_some() => {
                 self.query = None;
@@ -331,6 +466,21 @@ impl<'a> App<'a> {
             End => self.select(usize::MAX)?,
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,
             Enter | Tab => self.reading = !self.reading,
+            Char('[' | ']') if self.page == Page::Note && self.hits > 0 => {
+                let step = if key.code == Char(']') {
+                    1
+                } else {
+                    self.hits - 1
+                };
+                self.hit = (self.hit + step) % self.hits;
+                self.follow_hit = true;
+            }
+            Char('f') if self.page == Page::Sources && self.changed() => {
+                self.full_sources = !self.full_sources;
+                self.sources = view::sources(self);
+                self.scroll = 0;
+            }
+            Char('c') => self.prompt(Prompt::Capture),
             Char('/') => self.prompt(Prompt::Search),
             Char('n') => self.prompt(Prompt::Create),
             Char('R') => self.reload(current.as_deref())?,
@@ -372,11 +522,23 @@ impl<'a> App<'a> {
             }
             Char('w') if !self.scope().is_empty() => self.prompt(Prompt::Article),
             Char('g') if !self.answer.is_empty() => self.show(Page::Answer),
-            Char('s') if self.note.is_some() => self.show(Page::Sources),
+            Char('s') if self.note.is_some() => {
+                self.show(Page::Sources);
+                if self.page == Page::Sources {
+                    self.full_sources = !self.changed();
+                    self.sources = view::sources(self);
+                }
+            }
             Char('?') => self.show(Page::Help),
             _ => {}
         }
         Ok(None)
+    }
+
+    fn changed(&self) -> bool {
+        self.note
+            .as_ref()
+            .is_some_and(|n| n.inputs.iter().any(|i| i.used != i.current))
     }
 
     fn show(&mut self, page: Page) {
@@ -454,22 +616,22 @@ fn run(app: &mut App) -> std::io::Result<()> {
                 if (key.code == Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
                     || (key.code == Char('q') && app.prompt.is_none())
                 {
-                    return Ok(());
+                    if app.can_quit() {
+                        return Ok(());
+                    }
+                    continue;
                 }
                 let size = terminal.size()?;
                 if size.width < 42 || size.height < 10 {
-                    app.prompt = None;
                     continue;
                 }
-                match app.handle(key, size.height) {
+                match app.handle(key, size.width, size.height) {
                     Ok(Some((name, review))) => app.edit(&mut terminal, name, review)?,
                     Ok(None) => {}
                     Err((_, _, message)) => app.notice = message,
                 }
             }
-            Event::Paste(text) if app.prompt.is_some() => {
-                app.input.push_str(&text.replace(['\n', '\r'], " "))
-            }
+            Event::Paste(text) if app.prompt.is_some() => app.paste(&text),
             _ => {}
         }
     }
