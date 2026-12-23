@@ -7,11 +7,13 @@ use std::{env, io, path::Path, process::ExitCode};
 const HELP: &str = "BRN 2 • local note experiment
 
   brn2 --data-dir DIR read KEY
-  brn2 --data-dir DIR save KEY BASE         (reads UTF-8 text from stdin)
+  brn2 --data-dir DIR save KEY BASE [--if-current INPUT REV]...
   brn2 --data-dir DIR restore KEY FROM BASE
 
 Use an existing, disposable directory. BASE is the revision you read, or 0 for
-a new note. A restore copies FROM into a new revision. Run read after a conflict.";
+a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
+existing note the text depends on. A restore copies FROM into a new revision.
+Read changed notes again before retrying.";
 
 type Failure = (u8, &'static str, String);
 
@@ -26,7 +28,7 @@ fn revision(s: &str) -> Result<i64, Failure> {
 fn storage(err: notes::Error) -> Failure {
     match err {
         notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
-        notes::Error::Stale => (3, "stale", "Read the note again before editing.".into()),
+        notes::Error::Stale(key) => (3, "stale", format!("Read {key:?} again before editing.")),
         notes::Error::Storage(e) => (1, "storage", e.to_string()),
     }
 }
@@ -39,20 +41,31 @@ fn run(args: &[String]) -> Result<Value, Failure> {
         return Err(usage());
     }
     let open = || Notes::open(Path::new(dir)).map_err(storage);
+    let mut inputs = Vec::new();
     let (base, edit) = match (command.as_str(), rest) {
         ("read", []) => {
             let (revision, text) = open()?.read(key).map_err(storage)?;
             return Ok(json!({"key":key,"revision":revision,"text":text}));
         }
-        ("save", [base]) => {
+        ("save", [base, conditions @ ..]) => {
             let base = revision(base)?;
+            for condition in conditions.chunks(3) {
+                let [flag, input, rev] = condition else {
+                    return Err(usage());
+                };
+                let observed = revision(rev)?;
+                if flag != "--if-current" || input.trim().is_empty() || observed == 0 {
+                    return Err(usage());
+                }
+                inputs.push((input.as_str(), observed));
+            }
             let body = io::read_to_string(io::stdin()).map_err(|e| (2, "input", e.to_string()))?;
             (base, Edit::Save(body))
         }
         ("restore", [from, base]) => (revision(base)?, Edit::Restore(revision(from)?)),
         _ => return Err(usage()),
     };
-    let revision = open()?.edit(key, base, edit).map_err(storage)?;
+    let revision = open()?.edit(key, base, edit, &inputs).map_err(storage)?;
     Ok(json!({"key":key,"revision":revision}))
 }
 

@@ -5,7 +5,7 @@ use std::path::Path;
 #[derive(Debug)]
 pub enum Error {
     Missing,
-    Stale,
+    Stale(String),
     Storage(rusqlite::Error),
 }
 
@@ -44,18 +44,26 @@ impl Notes {
         ).optional()?.ok_or(Error::Missing)
     }
 
-    pub fn edit(&mut self, key: &str, base: i64, edit: Edit) -> Result<i64, Error> {
-        // Acquire the writer slot before comparing the observed revision.
+    pub fn edit(
+        &mut self,
+        key: &str,
+        base: i64,
+        edit: Edit,
+        inputs: &[(&str, i64)],
+    ) -> Result<i64, Error> {
+        // Check the target and its inputs under the same writer lock as the insert.
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current: i64 = tx.query_row(
-            "SELECT coalesce(max(revision), 0) FROM revisions WHERE key = ?1",
-            [key],
-            |row| row.get(0),
-        )?;
-        if base != current {
-            return Err(Error::Stale);
+        for (note, expected) in std::iter::once((key, base)).chain(inputs.iter().copied()) {
+            let current: i64 = tx.query_row(
+                "SELECT coalesce(max(revision), 0) FROM revisions WHERE key = ?1",
+                [note],
+                |row| row.get(0),
+            )?;
+            if expected != current {
+                return Err(Error::Stale(note.to_owned()));
+            }
         }
         let text = match edit {
             Edit::Save(body) => body,
@@ -68,9 +76,9 @@ impl Notes {
                 .optional()?
                 .ok_or(Error::Missing)?,
         };
-        let next = current
+        let next = base
             .checked_add(1)
-            .ok_or(rusqlite::Error::IntegralValueOutOfRange(0, current))?;
+            .ok_or(rusqlite::Error::IntegralValueOutOfRange(0, base))?;
         tx.execute(
             "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
             params![key, next, text],

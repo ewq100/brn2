@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) already saves, reads and restores notes in SQLite. [The tests](tests/cli.rs) exercise separate processes, two workspaces and stale writes to a single note. No agent runs yet. Start with the [scripted handoff](#next-change) before connecting an account. Everything beyond this starting point is a proposal.
+**Where to resume.** [The CLI](README.md#run-it) saves, reads and restores notes in SQLite. [The supplier handoff](README.md#replay-the-supplier-handoff) works with scripted participants and as an opt-in Codex to Kiro experiment. The test drives the official CLIs. In-app provider connections are still ahead. Next, [compare storage](#next-change).
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -127,13 +127,17 @@ Stay in one Rust package until a real dependency or testing problem justifies a 
 - Keep provider simulations deterministic and account-free. Exercise real clients separately with synthetic tasks. Record which behavior was simulated and which was observed. Keep credentials, raw traces and personal notes out of the public repository.
 - When a defect escapes, add the smallest example that catches it. If two approaches work equally well, keep the easier one to understand and delete the other.
 
-## Next change
+## First experiment
 
-**Prove a handoff without a subscription.** Start by extending the delivery-date example in `tests/cli.rs`. Two scripted turns and real CLI processes are enough. Skip a provider framework for this step.
+[The supplier journey](tests/handoff.rs) uses the same workspace operations for scripted and live participants.
 
 1. Save a fictional report confirming the 22nd and a later request for the 15th. Record the owner's decision to keep the 22nd with its reason and source references.
 2. End the first process. Have a second scripted participant build an unsent reply using only the reopened workspace. Verify the date, evidence, reason and open commitment.
 3. Repeat with the owner moving delivery to the 30th after the second participant read the decision. Verify that BRN flags or declines the outdated draft even though its own text was untouched. Keep an unrelated note editable.
 4. Reopen and verify the owner's newer decision survived. Restore an earlier draft as a new revision. Confirm the later version remains available and nothing was sent.
 
-The test should first demonstrate the missing check on changed evidence. Keep the fix local to this case. Once it passes, try the same handoff through Codex and Kiro and compare the saved outcomes.
+Without an input check the old draft saved successfully. Now the caller can name the revisions a save relies on. SQLite checks the target and those inputs in one transaction. This leaves an existing draft alone when evidence changes. Detecting a previously saved draft that has since gone stale remains a separate problem.
+
+## Next change
+
+Run the same scripted journey against a disposable Markdown and Git prototype. Include a direct file edit between the read and save. Check the recovery cases in stage 2 and apply the [storage decision rule](#3-choose-how-knowledge-is-stored). Keep one implementation after the comparison.

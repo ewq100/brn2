@@ -1,50 +1,8 @@
-//! Every call launches the shipped binary, so no in-memory state survives a command.
+mod common;
+
+use common::Workspace;
 use serde_json::{Value, json};
-use std::io::Write;
-use std::process::{Command, Stdio};
-use tempfile::TempDir;
-
-struct Workspace(TempDir);
-
-impl Workspace {
-    fn new() -> Self {
-        Self(tempfile::tempdir().unwrap())
-    }
-
-    fn run(&self, args: &[&str], input: &str, status: i32) -> Value {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_brn2"))
-            .env_clear()
-            .current_dir(self.0.path())
-            .args(["--data-dir", "."])
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(input.as_bytes())
-            .unwrap();
-        let out = child.wait_with_output().unwrap();
-        eprintln!(
-            "brn2 {args:?} -> {} {}{}",
-            out.status,
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        assert_eq!(out.status.code(), Some(status), "{args:?}");
-        let (payload, empty) = if status == 0 {
-            (&out.stdout, &out.stderr)
-        } else {
-            (&out.stderr, &out.stdout)
-        };
-        assert!(empty.is_empty());
-        serde_json::from_slice(payload).expect("one JSON result")
-    }
-}
+use std::process::Command;
 
 #[test]
 fn late_edit_cannot_erase_the_new_delivery_date() {
@@ -113,4 +71,33 @@ fn no_implicit_workspace() {
         "usage"
     );
     assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn every_input_must_exist_at_the_expected_revision() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "Old", 0);
+    w.run(&["save", "report", "1"], "Corrected", 0);
+    w.run(&["save", "request", "0"], "Please confirm", 0);
+    for (input, rev, status) in [("report", "1", 3), ("missing", "1", 3), ("report", "0", 2)] {
+        let reply = w.run(
+            &[
+                "save",
+                "answer",
+                "0",
+                "--if-current",
+                "request",
+                "1",
+                "--if-current",
+                input,
+                rev,
+            ],
+            "Unverified",
+            status,
+        );
+        if status == 3 {
+            assert!(reply["message"].as_str().unwrap().contains(input));
+        }
+    }
+    w.run(&["read", "answer"], "", 4);
 }

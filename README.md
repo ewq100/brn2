@@ -5,7 +5,7 @@ to resume work with a different AI agent and still know what you decided, why,
 and what needs your attention.
 
 Today the executable saves, reads and restores local text notes. Use disposable
-data. There are no provider connections yet.
+data. The optional handoff test runs two live clients. The app itself stays local.
 
 ## Run it
 
@@ -30,9 +30,19 @@ cargo run -q --frozen -- --data-dir "$demo" read delivery
 ```
 
 The last read returns the 22nd at revision 3. Revision 2 remains recoverable.
-The last argument to a write is the revision you last saw, with zero for a
-new note. This low-level interface lets a script detect a late edit without
-asking the owner to approve each change.
+The base revision is the one you last saw, with zero for a new note.
+
+If a draft relies on another note, include its observed revision in the save.
+For example, the restored delivery note above is at revision 3.
+
+```sh
+printf 'We confirm 22 November' | cargo run -q --frozen -- --data-dir "$demo" save draft 0 --if-current delivery 3
+```
+
+Repeat `--if-current KEY REV` for each input. A missing or changed input
+rejects the whole save. Read the changed note and reconsider the draft before
+retrying. The check applies at save time only. BRN does not track those links
+afterward or recheck them when you explicitly restore an old revision.
 
 Commands print one JSON result to stdout. Failures print JSON to stderr and
 exit with 1 for storage, 2 for invalid input, 3 for a stale edit or 4 for a
@@ -50,11 +60,29 @@ cargo test --frozen --test cli late_edit -- --nocapture
 The same [check](check) runs locally and in [CI](.github/workflows/check.yml).
 [AGENTS.md](AGENTS.md) is the short guide for coding agents.
 
-## Next experiment
+## Replay the supplier handoff
 
-[Read the full BRN 2 plan](PLAN.md) or [start the scripted handoff](PLAN.md#next-change).
-The next test changes a delivery decision while an agent drafts a reply. The
-existing check only catches edits to the note being saved.
+The [handoff test](tests/handoff.rs) opens the workspace in a new process for
+each command. One participant records the owner's decision. The next drafts
+a reply using only that saved note. A changed decision blocks a late follow-up.
+The test checks the updated date and reason, restores both draft versions and
+verifies the reply remains open. Nothing is sent to a supplier.
+
+```sh
+cargo test --frozen --test handoff scripted -- --nocapture
+```
+
+For the live version, sign in with Codex and Kiro CLI first. This opt-in test
+sends synthetic prompts to the two services and uses subscription quota.
+It requests one Codex `gpt-6.3-astra` decision and two Kiro
+`claude-opus-5.5` drafts. The test passes text between local CLI processes.
+Keep it separate from automated checks.
+
+```sh
+cargo test --frozen --test handoff codex_to_kiro -- --ignored --nocapture
+```
+
+See the [full plan](PLAN.md) and [next experiment](PLAN.md#next-change).
 
 ## Design notes
 
