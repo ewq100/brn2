@@ -16,7 +16,19 @@ fn write_article(w: &Workspace, answer: &str, status: i32) -> Value {
 
 // Drive the real CLI and simulate only the external App Server process.
 fn run(w: &Workspace, answer: &str, status: i32, late_edit: Option<(&str, &str)>) -> Value {
+    from_sources(w, &["report"], answer, status, late_edit)
+}
+
+fn from_sources(
+    w: &Workspace,
+    keys: &[&str],
+    answer: &str,
+    status: i32,
+    late_edit: Option<(&str, &str)>,
+) -> Value {
     let dir = tempfile::tempdir().unwrap();
+    let read = json!({"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":keys}}});
+    std::fs::write(dir.path().join("read"), format!("{read}\n")).unwrap();
     let shim = dir.path().join("codex");
     std::fs::write(
         &shim,
@@ -30,7 +42,7 @@ echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
 read -r thread
 echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
 read -r turn
-echo '{"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":["report"]}}}'
+/bin/cat "$HOME/read"
 read -r result
 printf '%s\n' "$turn" > "$HOME/turn"
 while [ -f "$HOME/pause" ]; do /bin/sleep 0.01; done
@@ -52,7 +64,8 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         .env("HOME", dir.path())
         .env("PATH", dir.path())
         .current_dir(w.dir.path())
-        .args(["--data-dir", ".", "article", "codex", "delivery", "report"])
+        .args(["--data-dir", ".", "article", "codex", "delivery"])
+        .args(keys)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .stdout(Stdio::piped())
@@ -73,6 +86,10 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
     }
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(status), "{output:?}");
+    if answer == "UNCHANGED" {
+        let turn = std::fs::read_to_string(dir.path().join("turn")).unwrap();
+        assert!(turn.contains("updated citations even if the facts are unchanged"));
+    }
     if answer == NEXT {
         let turn = std::fs::read_to_string(dir.path().join("turn")).unwrap();
         assert!(turn.contains("Confirmed for 22 November"));
@@ -183,4 +200,183 @@ fn no_article_from_an_outdated_source_even_if_only_its_parent_changed() {
     );
     assert!(!result.to_string().contains("excluded"));
     assert!(result["message"].as_str().unwrap().contains("report"));
+}
+
+#[test]
+fn a_real_citation_does_not_make_a_wrong_confirmation_true() {
+    let w = Workspace::new();
+    w.run(
+        &["save", "report", "0"],
+        "Delivery confirmed for 22 November.",
+        0,
+    );
+    let error = write_article(
+        &w,
+        "# Delivery\n\nDelivery confirmed for 15 November [[report@1]].",
+        5,
+    );
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.contains("report@1") && message.contains("15 November"),
+        "{message}"
+    );
+    w.run(&["read", "delivery"], "", 4);
+}
+
+#[test]
+fn check_the_cited_revision_despite_mail_headers_and_order_numbers() {
+    let w = Workspace::new();
+    let file = w.dir.path().join("schedule.eml");
+    let import = |date: &str| {
+        std::fs::write(&file, format!(
+            "From: Desk <desk@example.invalid>\r\nDate: Sun, 15 Nov 2026 10:00:00 +0000\r\nSubject: Order AX-715\r\n\r\nOrder 715, 48 units. Requested 15 November. Delivery confirmed for {date} November.\r\n"
+        )).unwrap();
+        w.run(&["import", "report", "schedule.eml"], "", 0);
+    };
+    import("22");
+    let source = w.run(&["read", "report"], "", 0);
+    assert!(
+        source["text"]
+            .as_str()
+            .unwrap()
+            .contains("Date: 2026-11-15")
+    );
+    write_article(&w, "# Delivery\nConfirmed 15 November [[report@1]].", 5);
+    write_article(&w, FIRST, 0);
+    import("30");
+    write_article(&w, "# Delivery\nConfirmed 22 November [[report@2]].", 5);
+    let unchanged = w.run(&["read", "delivery"], "", 0);
+    assert_eq!(unchanged["revision"], 1);
+    assert_eq!(unchanged["text"], FIRST);
+    assert_eq!(unchanged["stale_inputs"][0]["current"], 2);
+    write_article(&w, "# Delivery\nConfirmed 30 November [[report@2]].", 0);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+}
+
+#[test]
+fn distinguish_a_request_from_a_confirmation_at_the_point_of_citation() {
+    let w = Workspace::new();
+    w.run(
+        &["save", "request", "0"],
+        "We request delivery on 15 November.",
+        0,
+    );
+    w.run(&["save", "report", "0"], "I confirm 22 November.", 0);
+    let write = |text, status| from_sources(&w, &["report", "request"], text, status, None);
+    write(
+        "# Delivery\nConfirmed 15 November [[request@1]]. Other evidence [[report@1]].",
+        5,
+    );
+    write(
+        "# Delivery\nConfirmed 15 November [[report@1]] [[request@1]].",
+        5,
+    );
+    write(
+        "# Delivery\nRequested 15 November [[request@1]]. Confirmed 22 November [[report@1]].",
+        0,
+    );
+    write(
+        "# Delivery\nConfirmed 22 November [[request@1]] [[report@1]].",
+        0,
+    );
+    w.run(
+        &["save", "report", "1"],
+        "Owner correction: accept the requested date of 15 November.",
+        0,
+    );
+    write(
+        "# Delivery\nConfirmed 15 November [[request@1]] [[report@2]].",
+        0,
+    );
+    w.run(&["save", "request", "1"], "Confirmed 22 November.", 0);
+    w.run(&["save", "report", "2"], "Corrected date: 30 November.", 0);
+    write(
+        "# Delivery\nConfirmed 30 November [[request@2]], [[report@3]].",
+        0,
+    );
+    write(
+        "# Delivery\nConfirmed 22 November [[report@3]]. See also [[request@2]].",
+        5,
+    );
+}
+
+#[test]
+fn allow_qualifications_calculations_translations_and_owner_corrections() {
+    let w = Workspace::new();
+    w.run(
+        &["save", "report", "0"],
+        "Tentative 6 March. Confirmed for 13 March. 3 crates of 12.",
+        0,
+    );
+    write_article(&w, "# Arrival\nConfirmed March 6 [[report@1]].", 5);
+    for line in [
+        "Confirmed 6 March [[report@1]]?",
+        "Confirmed 6 March [[report@1]] is still disputed.",
+        "6 March remains tentative [[report@1]].",
+        "Total 36 items [[report@1]].",
+        "Kinnitatud 13. märtsiks [[report@1]].",
+    ] {
+        write_article(&w, &format!("# Arrival\n{line}"), 0);
+    }
+    w.run(
+        &["save", "report", "1"],
+        "Confirmed for 13 March. Owner correction: switch to March 6.",
+        0,
+    );
+    write_article(&w, "# Arrival\nConfirmed 6 March [[report@2]].", 0);
+}
+
+#[test]
+fn unchanged_keeps_the_old_evidence_and_warns_until_citations_are_refreshed() {
+    let w = Workspace::new();
+    w.run(
+        &["save", "report", "0"],
+        "Delivery confirmed for 22 November.",
+        0,
+    );
+    write_article(&w, FIRST, 0);
+    let fresh = write_article(&w, "UNCHANGED", 0);
+    assert_eq!(fresh["revision"], 1);
+    assert!(fresh.get("warnings").is_none());
+
+    w.run(
+        &["save", "report", "1"],
+        "Delivery confirmed for 22 November. Spare pallet added.",
+        0,
+    );
+    let stale = write_article(&w, "UNCHANGED", 0);
+    assert_eq!(stale["changed"], false);
+    assert_eq!(stale["revision"], 1);
+    let saved = w.run(&["read", "delivery"], "", 0);
+    assert_eq!(saved["revision"], 1);
+    assert_eq!(saved["text"], FIRST);
+    assert_eq!(saved["stale_inputs"][0]["current"], 2);
+    let warning = stale["warnings"][0].as_str().unwrap_or_default();
+    assert!(
+        warning.contains("report@1") && warning.contains("review"),
+        "{stale}"
+    );
+
+    let refreshed = FIRST.replace("report@1", "report@2");
+    assert_eq!(write_article(&w, &refreshed, 0)["revision"], 2);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+    assert_eq!(w.run(&["read", "delivery", "1"], "", 0)["text"], FIRST);
+}
+
+#[test]
+fn unchanged_rechecks_the_article_and_its_sources_after_the_turn() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "22 November", 0);
+    write_article(&w, FIRST, 0);
+    let stale = run(&w, "UNCHANGED", 0, Some(("report", "1")));
+    assert!(
+        stale["warnings"][0]
+            .as_str()
+            .is_some_and(|s| s.contains("report@1"))
+    );
+    run(&w, "UNCHANGED", 3, Some(("delivery", "1")));
+    assert_eq!(
+        w.run(&["read", "delivery"], "", 0)["text"],
+        "Newer owner writing"
+    );
 }

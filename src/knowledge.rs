@@ -1,14 +1,19 @@
 //! Generate one article. Only BRN can pick the target, base revision and dependencies.
 use crate::{Failure, Notes, investigation, notes, storage, usage};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 fn invalid(message: &str) -> Failure {
     (5, "agent", format!("{message} No article saved."))
 }
 
-fn validate(body: &str, inputs: &[(&str, i64)]) -> Result<(), Failure> {
+fn validate(
+    db: &mut Notes,
+    mut body: &str,
+    inputs: &[(&str, i64)],
+    pages: &[(String, u32)],
+) -> Result<(), Failure> {
     if !body.starts_with("# ")
         || !body
             .split_once('\n')
@@ -19,18 +24,140 @@ fn validate(body: &str, inputs: &[(&str, i64)]) -> Result<(), Failure> {
             "Expected a Markdown article starting with a title.",
         ));
     }
-    let expected: BTreeSet<_> = inputs.iter().map(|(k, r)| format!("{k}@{r}")).collect();
+    let expected: BTreeMap<_, _> = inputs
+        .iter()
+        .map(|&(k, r)| (format!("{k}@{r}"), (k, r)))
+        .collect();
     let mut cited = BTreeSet::new();
-    for tail in body.split("[[").skip(1) {
-        let (reference, _) = tail
-            .split_once("]]")
-            .ok_or_else(|| invalid("Incomplete citation."))?;
-        cited.insert(reference.to_owned());
+    let mismatch = || invalid("Citations must match the opened source revisions.");
+    // Adjacent citations may support a claim together. A citation in a
+    // different sentence cannot establish this date.
+    'claims: while let Some((before, mut tail)) = body.split_once("[[") {
+        let mut refs = vec![];
+        loop {
+            let (reference, after) = tail
+                .split_once("]]")
+                .ok_or_else(|| invalid("Incomplete citation."))?;
+            if !expected.contains_key(reference) {
+                return Err(mismatch());
+            }
+            cited.insert(reference);
+            refs.push(reference);
+            body = after;
+            let Some(next) = after
+                .trim_start_matches([' ', ',', '\t'])
+                .strip_prefix("[[")
+            else {
+                break;
+            };
+            tail = next;
+        }
+        let clause = before
+            .trim_end()
+            .trim_end_matches('.')
+            .rsplit(['.', ';', '\n'])
+            .next()
+            .unwrap_or_default();
+        let rest = body.trim_start_matches([' ', '\t']);
+        if (rest.is_empty() || rest.starts_with(['.', ';', '\n']))
+            && let Some(DateStatement::Confirmed(day, month)) = stated_date(clause)
+        {
+            for &reference in &refs {
+                let (key, revision) = expected[reference];
+                // A rendered PDF page may establish facts missing from its text.
+                if pages.iter().any(|(source, _)| source == key)
+                    || !conflicts(
+                        &db.read(key, Some(revision)).map_err(storage)?.text,
+                        day,
+                        month,
+                    )
+                {
+                    continue 'claims;
+                }
+            }
+            return Err(invalid(&format!(
+                "Check {day} {month} against {}. The cited dates do not confirm it. Separate requested and confirmed dates.",
+                refs.join(", ")
+            )));
+        }
     }
-    if expected != cited {
-        return Err(invalid("Citations must match the opened source revisions."));
+    if expected.len() != cited.len() {
+        return Err(mismatch());
     }
     Ok(())
+}
+
+// Compare only standalone English day/month statements. A question, a
+// calculation or a narrative that mentions several dates is not a field.
+enum DateStatement {
+    Confirmed(u8, &'static str),
+    Provisional(u8, &'static str),
+}
+
+fn stated_date(clause: &str) -> Option<DateStatement> {
+    if !clause.bytes().any(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let clean = clause.replace(['*', ':'], " ").to_ascii_lowercase();
+    let words: Vec<_> = clean
+        .trim_start_matches([' ', '-', '•'])
+        .split_whitespace()
+        .collect();
+    let [lead @ .., first, last] = words.as_slice() else {
+        return None;
+    };
+    let (day, month) = first
+        .parse::<u8>()
+        .map(|n| (n, last))
+        .or_else(|_| last.parse::<u8>().map(|n| (n, first)))
+        .ok()?;
+    const MONTHS: &str =
+        "January February March April May June July August September October November December";
+    let month = MONTHS
+        .split_whitespace()
+        .find(|m| m.eq_ignore_ascii_case(month))?;
+    if !(1..=31).contains(&day) {
+        return None;
+    }
+    match lead.strip_suffix(&["for"]).unwrap_or(lead) {
+        ["confirmed"]
+        | ["confirmed", "date" | "delivery"]
+        | ["delivery", "confirmed"]
+        | ["delivery", "is", "confirmed"]
+        | ["i" | "we", "confirm"]
+        | ["corrected", "date" | "commitment"] => Some(DateStatement::Confirmed(day, month)),
+        ["requested" | "unconfirmed" | "tentative" | "proposed"]
+        | ["not", "confirmed"]
+        | ["requested", "date" | "delivery"]
+        | ["we" | "i", "request"]
+        | ["we" | "i", "request", "delivery"]
+        | ["we" | "i", "request", "delivery", "on"] => Some(DateStatement::Provisional(day, month)),
+        _ => None,
+    }
+}
+
+fn conflicts(text: &str, day: u8, month: &str) -> bool {
+    let mut conflict = false;
+    for clause in text.split(['.', ';', '\n']) {
+        match stated_date(clause) {
+            Some(DateStatement::Confirmed(d, m)) if (d, m) == (day, month) => return false,
+            Some(DateStatement::Confirmed(..)) => conflict = true,
+            Some(DateStatement::Provisional(d, m)) => conflict |= (d, m) == (day, month),
+            // A correction in other wording may establish the date. Don't
+            // infer disagreement from an unfamiliar source format alone.
+            None if clause
+                .split(|c: char| !c.is_ascii_digit())
+                .any(|n| n.parse() == Ok(day))
+                && clause
+                    .split(|c: char| !c.is_alphabetic())
+                    .any(|w| w.eq_ignore_ascii_case(month)) =>
+            {
+                return false;
+            }
+            None => {}
+        }
+    }
+    conflict
 }
 
 pub fn article(
@@ -110,10 +237,11 @@ impl Article {
         }
         // Include the exact checked text. A second read could send a concurrent owner edit.
         let prompt = format!(
-            "Write or update a Markdown article. Open every selected source. Distinguish requests, decisions and current conflicts. \
+            "Write or update a Markdown article. Open every selected source. Distinguish requests, decisions and current conflicts. Cite the decision for each confirmed date. \
             Give the current facts. Omit superseded values, prior suggestions and change history unless the owner explicitly asks for them. \
             Cite each source next to its claims using exactly [[key@revision]]. Include page numbers outside those brackets when available. \
-            Return only Markdown. Begin with a descriptive H1 heading. Omit code fences. If no useful change is supported, return exactly UNCHANGED.\n\
+            Return only Markdown. Begin with a descriptive H1 heading. Omit code fences. When a source revision changes, recheck its claims and return the full article with updated citations even if the facts are unchanged. \
+            Return exactly UNCHANGED only if neither the article nor its citations need updating.\n\
             Previous article (context only): {}\nOwner request: {instruction}",
             json!(previous)
         );
@@ -147,26 +275,52 @@ impl Article {
                     .ok_or_else(|| invalid("Some selected sources were not opened."))?;
                 inputs.push((source.as_str(), observed));
             }
-            validate(body, &inputs)?;
+            let mut pages = Vec::new();
+            for p in result["pages"].as_array().into_iter().flatten() {
+                let Some((source, _)) = inputs
+                    .iter()
+                    .find(|(k, r)| p["key"] == *k && p["revision"] == *r)
+                else {
+                    return Err(invalid("Page source was not opened."));
+                };
+                let page = p["page"]
+                    .as_u64()
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n > 0)
+                    .ok_or_else(|| invalid("Invalid page reference."))?;
+                pages.push((source.to_string(), page));
+            }
+            validate(db, body, &inputs, &pages)?;
             if previous != body {
-                let mut pages = Vec::new();
-                for p in result["pages"].as_array().into_iter().flatten() {
-                    let Some((source, _)) = inputs
-                        .iter()
-                        .find(|(k, r)| p["key"] == *k && p["revision"] == *r)
-                    else {
-                        return Err(invalid("Page source was not opened."));
-                    };
-                    let page = p["page"]
-                        .as_u64()
-                        .and_then(|n| u32::try_from(n).ok())
-                        .filter(|n| *n > 0)
-                        .ok_or_else(|| invalid("Invalid page reference."))?;
-                    pages.push((source.to_string(), page));
-                }
                 revision = db
                     .save_article(&key, base, body.to_owned(), &inputs, pages)
                     .map_err(storage)?;
+            }
+        }
+        // No write means no transaction checked the target or its dependencies.
+        // Report the saved article's actual state, even after a late edit.
+        if revision == base {
+            let inputs = match db.read(&key, None) {
+                Ok(note) if note.revision == base => note.inputs,
+                Ok(_) => return Err(storage(notes::Error::Stale(key))),
+                Err(notes::Error::Missing) if base == 0 => Vec::new(),
+                Err(e) => return Err(storage(e)),
+            };
+            let stale: Vec<_> = inputs
+                .iter()
+                .filter(|i| i.stale)
+                .map(|i| format!("{}@{}", i.key, i.used))
+                .collect();
+            if !stale.is_empty() {
+                let warning = format!(
+                    "Article still needs review. Recheck {} and refresh the citations.",
+                    stale.join(", ")
+                );
+                if let Some(warnings) = result["warnings"].as_array_mut() {
+                    warnings.push(json!(warning));
+                } else {
+                    result["warnings"] = json!([warning]);
+                }
             }
         }
         result["key"] = json!(key);
@@ -183,7 +337,7 @@ fn article_keeps_only_the_pages_seen_by_the_tool_after_restore() {
     db.save_pdf(
         "report",
         0,
-        "Gate on scanned page".into(),
+        "Confirmed for 22 November. Gate on scanned page".into(),
         None,
         &[],
         notes::Pdf {
@@ -198,7 +352,7 @@ fn article_keeps_only_the_pages_seen_by_the_tool_after_restore() {
         .save(
             &mut db,
             json!({
-                "answer":"# Delivery\nGate 7 [[report@1]], page 2. See text on page 1.",
+                "answer":"# Delivery\nConfirmed for 30 November [[report@1]]. See page 2 for gate 7. See text on page 1.",
                 "opened":[{"key":"report","revision":1}],
                 "pages":[{"key":"report","revision":1,"page":2}]
             }),
