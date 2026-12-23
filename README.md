@@ -214,9 +214,15 @@ OCR. `pdftoppm` renders individual page images on demand.
 - `render PDF_KEY PAGE NEW_PNG [REV]` renders a page of that specific revision.
 - `page EMAIL_KEY NUMBER PAGE NEW_PNG [REV]` works directly from the email.
 - `extract EMAIL_KEY NUMBER NEW_KEY` makes a separate, manually named snapshot.
-- `process KEY` retries extraction from the stored email or standalone PDF.
+- `process` retries unfinished work from saved originals. The TUI does this
+  once at startup, including for mail imported before automatic extraction.
+  Edited and restored notes are skipped.
+- `process KEY` explicitly retries one stored email or standalone PDF.
 
-Automatic refresh updates untouched PDF notes. A removed or unreadable
+Automatic refresh updates untouched PDF notes. An unchanged scan leaves
+annotations alone. If a changed file collides with an edited note, BRN
+reports the conflict on that import and automatic retries leave it alone.
+A removed or unreadable
 replacement retires the prior text from current search. Its original remains
 available by revision. BRN preserves local edits and restored reports. Check
 `warnings` for conflicts or missing tools and use `extract` with a fresh key

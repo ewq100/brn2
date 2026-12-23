@@ -86,6 +86,13 @@ fn import_file(
     let is_email = extension.eq_ignore_ascii_case("eml");
     let body = if is_email {
         let bytes = std::fs::read(&path).map_err(input_error)?;
+        if scanning
+            && let Some(note) = &previous
+            && note.hash == Some(sha2::Sha256::digest(&bytes).into())
+            && db.mail_complete(key, note.revision).map_err(storage)?
+        {
+            return Ok((note.revision, false));
+        }
         let text = email::render(&bytes)?;
         source.original = Some(bytes);
         text

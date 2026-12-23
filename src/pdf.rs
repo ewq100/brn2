@@ -208,7 +208,6 @@ pub fn standalone(
     }
     let (body, pages, missing) = match text(bytes, cancel) {
         Ok((body, pages, missing)) => (format!("PDF text. {CHECK}{body}"), pages, missing),
-        Err(err) if cancel.load(Ordering::Acquire) => return Err(err),
         Err((_, _, message)) => {
             result
                 .warnings
@@ -238,8 +237,37 @@ pub fn standalone(
 }
 
 pub fn process(db: &mut Notes, key: &str) -> Result<Processing, Failure> {
-    let cancel = &AtomicBool::new(false);
     let note = db.read(key, None).map_err(storage)?;
+    retry(db, key, note, &AtomicBool::new(false))
+}
+
+pub fn unfinished(db: &mut Notes, cancel: &AtomicBool) -> Result<Processing, Failure> {
+    let mut batch = Processing::default();
+    for (key, revision) in db.pending_originals().map_err(storage)? {
+        if cancel.load(Ordering::Acquire) {
+            break;
+        }
+        let note = db.read(&key, None).map_err(storage)?;
+        if note.revision != revision {
+            continue;
+        }
+        match retry(db, &key, note, cancel) {
+            Ok(result) => {
+                batch.documents.extend(result.documents);
+                batch.warnings.extend(result.warnings);
+            }
+            Err((_, _, message)) => batch.warnings.push(format!("{key}: {message}")),
+        }
+    }
+    Ok(batch)
+}
+
+fn retry(
+    db: &mut Notes,
+    key: &str,
+    note: Note,
+    cancel: &AtomicBool,
+) -> Result<Processing, Failure> {
     let raw = original(db, &note)?;
     let mut result = Processing::default();
     if note.pdf.is_some() {
@@ -265,6 +293,7 @@ pub fn process_email(
 ) -> Result<Processing, Failure> {
     let mut result = Processing::default();
     let mut pending = db.managed_attachments(key).map_err(storage)?;
+    let mut complete = true;
     for number in email::pdf_numbers(raw)? {
         let target = format!("{key}-pdf-{number}");
         let part = Attachment {
@@ -282,7 +311,12 @@ pub fn process_email(
                 pending.retain(|n| *n != number);
             }
             Err(err) if cancel.load(Ordering::Acquire) => return Err(err),
-            Err((_, _, message)) => result.warnings.push(format!("{target}: {message}")),
+            Err((_, kind, message)) => {
+                // Retrying cannot resolve a deliberate local edit. Report it
+                // once and leave the choice of a new key to the owner.
+                complete &= kind == "stale";
+                result.warnings.push(format!("{target}: {message}"));
+            }
         }
     }
     // A changed message may remove or break a PDF. Retire its old projection
@@ -320,6 +354,9 @@ pub fn process_email(
                 .documents
                 .push(json!({"key":target,"revision":revision,"changed":true,"pages":0}));
         }
+    }
+    if complete {
+        db.mark_mail_complete(key, revision).map_err(storage)?;
     }
     Ok(result)
 }

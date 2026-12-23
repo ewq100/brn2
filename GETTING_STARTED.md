@@ -60,9 +60,11 @@ top-level PDF, EML and Teams captures after they settle. Hidden files,
 symlinks and subfolders are skipped. The files stay where you put them.
 Use **i** to import individual text and Markdown files, too.
 
-When BRN is closed, no watcher runs. Use `brn2 inbox` for one scan. If PDF
-processing failed, run `brn2 doctor`, correct the tool setup, and run
-`brn2 process email-order` to retry the sample from the stored original.
+When BRN is closed, no watcher runs. Use `brn2 inbox` for one scan. On each
+launch the terminal retries unfinished PDFs and checks older imported mail
+from the library, even when the inbox is empty. If processing failed, run
+`brn2 doctor`, correct the tool setup, and run `brn2 process` to retry
+unfinished documents or `brn2 process email-order` for just the sample.
 Scanned pages need visual inspection. There is no OCR index.
 
 ## Protect your work

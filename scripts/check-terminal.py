@@ -31,8 +31,11 @@ def exercise(binary, sample, root):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 99, 0, 0))
-    app = subprocess.Popen([binary], stdin=slave, stdout=slave, stderr=slave,
-                           env=env, cwd=root, start_new_session=True)
+    def launch():
+        return subprocess.Popen([binary], stdin=slave, stdout=slave, stderr=slave,
+                                env=env, cwd=root, start_new_session=True)
+
+    app = launch()
     screen = bytearray()
 
     def wait_for(reason, condition):
@@ -69,7 +72,7 @@ def exercise(binary, sample, root):
         tool = tools / "pdftotext"
         tool.write_text('#!/bin/sh\necho $$ > "$HOME/started"\nexec /bin/sleep 45\n')
         tool.chmod(0o700)
-        stalled = inbox / "Interrupted.eml"
+        stalled = inbox / "Stall.eml"
         shutil.copyfile(sample, stalled)
         started = root / "started"
         wait_for("Processor did not start", lambda: started.exists() and started.stat().st_size)
@@ -85,10 +88,14 @@ def exercise(binary, sample, root):
             raise RuntimeError("Extractor is still running after quit")
         tool.unlink()
         stalled.unlink()
-        result = brn("process", "email-Interrupted")
-        assert result["documents"][0]["pages"] == 2, result
-        assert brn("process", "email-Interrupted")["documents"][0]["changed"] is False
-        print("Quit cancelled extraction, restored the terminal and preserved a retryable original.")
+        app = launch()
+        show(b"", b"email-Stall-pdf-1")
+        restored = brn("read", "email-Stall-pdf-1")
+        assert restored["pdf"]["pages"] == 2 and restored["revision"] == 1
+        os.write(master, b"q")
+        assert app.wait(timeout=3) == 0 and termios.tcgetattr(slave) == before
+        assert brn("process") == {}
+        print("Quit cancelled extraction and restored the terminal. Relaunch completed the PDF offline.")
     finally:
         if app.poll() is None:
             os.killpg(app.pid, signal.SIGKILL)

@@ -81,6 +81,18 @@ impl Watch {
         let worker = std::thread::Builder::new()
             .name("brn-inbox".into())
             .spawn(move || {
+                // Retry from the private library once per launch, even if the
+                // inbox was emptied before a previous extraction finished.
+                let retry = crate::pdf::unfinished(&mut db, &cancel);
+                if !retry
+                    .as_ref()
+                    .is_ok_and(|p| p.documents.is_empty() && p.warnings.is_empty())
+                {
+                    let _ = send.send(retry.map(|processing| Batch {
+                        processing,
+                        ..Batch::default()
+                    }));
+                }
                 let mut changes = Changes::default();
                 let mut previous_error = None;
                 loop {
@@ -92,6 +104,7 @@ impl Watch {
                     if cancel.load(Ordering::Acquire) {
                         break;
                     }
+                    let automatic = request.is_none();
                     let result = if let Some(path) = request {
                         selected(path)
                     } else {
@@ -111,6 +124,21 @@ impl Watch {
                         }
                     };
                     let result = result.map(|files| capture(&mut db, files, &cancel));
+                    // A scan with no changes should not clear a useful retry report.
+                    if automatic
+                        && result.as_ref().is_ok_and(|batch| {
+                            batch.imported.is_empty()
+                                && batch.failed.is_empty()
+                                && batch.processing.warnings.is_empty()
+                                && !batch
+                                    .processing
+                                    .documents
+                                    .iter()
+                                    .any(|d| d["changed"] == true)
+                        })
+                    {
+                        continue;
+                    }
                     if send.send(result).is_err() {
                         break;
                     }

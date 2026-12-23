@@ -39,7 +39,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 article AGENT KEY SOURCE...  (macOS, instructions from stdin)
   brn2 inbox [CAPTURE_DIR]
   brn2 import KEY FILE  (text, EML or PDF)
-  brn2 process KEY  (retry PDFs from the saved original)
+  brn2 process [KEY]  (retry unfinished documents or one stored original)
   brn2 export KEY NEW_FILE [REV]
   brn2 original KEY NEW_FILE [REV]
   brn2 attachment KEY NUMBER NEW_FILE [REV]
@@ -156,6 +156,12 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         ("article", [agent, key, sources @ ..]) if !sources.is_empty() => {
             let instruction = io::read_to_string(io::stdin()).map_err(input_error)?;
             return knowledge::article(dir, agent, key, sources, &instruction);
+        }
+        ("process", []) => {
+            return Ok(
+                pdf::unfinished(&mut open()?, &std::sync::atomic::AtomicBool::new(false))?
+                    .report(json!({})),
+            );
         }
         ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
         ("resume", []) => {

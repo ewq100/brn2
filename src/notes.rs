@@ -122,6 +122,11 @@ impl Notes {
             PRIMARY KEY (key, revision),
             FOREIGN KEY (key, revision) REFERENCES imports
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS processed_mail (
+            key TEXT NOT NULL, revision INTEGER NOT NULL,
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES mail_sources
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS pdf_documents (
             key TEXT NOT NULL, revision INTEGER NOT NULL,
             attachment INTEGER CHECK(attachment > 0),
@@ -230,6 +235,39 @@ impl Notes {
             hash,
             pdf,
         })
+    }
+
+    // The absence of a completion record includes mail imported by older
+    // builds and work interrupted after saving the original. Never replay an
+    // owner edit or restore. Standalone PDFs already record success in pages.
+    pub fn pending_originals(&self) -> Result<Vec<(String, i64)>, Error> {
+        let mut stmt = self.0.prepare(
+            "SELECT i.key, i.revision FROM last_import i
+             JOIN mail_sources USING (key,revision)
+             LEFT JOIN processed_mail done USING (key,revision)
+             LEFT JOIN pdf_documents pdf USING (key,revision)
+             WHERE done.key IS NULL AND coalesce(pdf.pages,0) = 0
+             AND i.revision = (SELECT max(revision) FROM revisions WHERE key=i.key)
+             ORDER BY i.key",
+        )?;
+        Ok(stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub fn mail_complete(&self, key: &str, revision: i64) -> Result<bool, Error> {
+        Ok(self
+            .0
+            .prepare_cached("SELECT 1 FROM processed_mail WHERE key=?1 AND revision=?2")?
+            .exists(params![key, revision])?)
+    }
+
+    pub fn mark_mail_complete(&self, key: &str, revision: i64) -> Result<(), Error> {
+        self.0.execute(
+            "INSERT OR IGNORE INTO processed_mail VALUES (?1,?2)",
+            params![key, revision],
+        )?;
+        Ok(())
     }
 
     pub fn managed_attachments(&self, source: &str) -> Result<Vec<usize>, Error> {

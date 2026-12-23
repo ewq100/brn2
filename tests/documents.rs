@@ -64,7 +64,9 @@ fn automatic_pdf_is_searchable_and_a_repeat_does_no_work() {
         w.run(&["search", "22 November"], "", 0)["matches"],
         json!([{"key":doc,"revision":1}])
     );
-    assert_eq!(run(&w, &scan)["unchanged"], 1);
+    let unchanged = run(&w, &scan);
+    assert_eq!(unchanged["unchanged"], 1);
+    assert!(unchanged.get("documents").is_none());
     assert_eq!(fs::read_to_string(dir.join("runs")).unwrap(), "extracted\n");
     assert_eq!(w.run(&["read", doc], "", 0)["pdf"]["pages"], 2);
     assert_eq!(w.run(&["read", doc], "", 0)["pdf"]["attachment"], 1);
@@ -195,6 +197,12 @@ fn refresh_then_withdrawal_updates_dependents_and_preserves_old_pages() {
     assert_eq!(w.run(&["read", doc], "", 0)["revision"], 5);
     run(&w, &["render", doc, "1", "restored.png"]);
     w.run(&["save", doc, "5"], "Owner annotation", 0);
+    // Unchanged captures stay quiet. A genuinely different source must
+    // surface the conflict, leave the annotation intact and stop retrying it.
+    let unchanged = run(&w, &scan);
+    assert_eq!(unchanged["unchanged"], 1);
+    assert!(unchanged.get("warnings").is_none());
+    fs::write(&file, ORDER.replace("15 November", "17 November")).unwrap();
     let scan_result = run(&w, &scan);
     assert!(
         scan_result["warnings"][0]
@@ -203,6 +211,7 @@ fn refresh_then_withdrawal_updates_dependents_and_preserves_old_pages() {
             .contains("owner edits")
     );
     assert_eq!(w.run(&["read", doc], "", 0)["text"], "Owner annotation");
+    assert!(run(&w, &["process"]).get("warnings").is_none());
     w.run(&["render", doc, "1", "annotated.png"], "", 2);
 }
 
@@ -414,4 +423,41 @@ fn nested_mail_appends_its_pdf_after_all_outer_attachments() {
             .starts_with(b"%PDF-")
     );
     run(&w, &["render", "packet-pdf-3", "2", "page.png"]);
+}
+
+#[test]
+fn retry_all_uses_stored_originals_and_skips_successes_and_owner_edits() {
+    let w = Workspace::new();
+    let dir = w.dir.path();
+    fs::write(dir.join("order.eml"), ORDER).unwrap();
+    fs::write(dir.join("notes.pdf"), "%PDF-sample").unwrap();
+    for key in ["a", "edited"] {
+        run(&w, &["import", key, "order.eml"]);
+    }
+    run(&w, &["import", "b", "notes.pdf"]);
+    w.run(&["save", "edited", "1"], "Private annotation", 0);
+    fs::remove_file(dir.join("order.eml")).unwrap();
+    fs::remove_file(dir.join("notes.pdf")).unwrap();
+    assert_eq!(
+        run(&w, &["process"])["warnings"].as_array().unwrap().len(),
+        2
+    );
+    tools(&w);
+    let result = run(&w, &["process"]);
+    let docs = result["documents"].as_array().unwrap();
+    assert_eq!(docs.len(), 2, "{result}");
+    assert_eq!(docs[0]["key"], "a-pdf-1");
+    assert_eq!(docs[1]["key"], "b");
+    assert_eq!(w.run(&["read", "a-pdf-1"], "", 0)["pdf"]["pages"], 2);
+    assert_eq!(w.run(&["read", "b"], "", 0)["revision"], 2);
+    w.run(&["read", "edited-pdf-1"], "", 4);
+    assert_eq!(
+        w.run(&["read", "edited"], "", 0)["text"],
+        "Private annotation"
+    );
+    assert!(run(&w, &["process"]).get("documents").is_none());
+    assert_eq!(
+        fs::read_to_string(dir.join("runs")).unwrap(),
+        "extracted\nextracted\n"
+    );
 }
