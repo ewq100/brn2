@@ -206,8 +206,16 @@ Ask for the requested and confirmed dates, total units, cost with arithmetic, ch
 
 On the indexed report both agents initially opened pages 1, 13, 37 and 49. With that instruction Codex opened just the checkbox on 37 and scan on 49. Kiro also checked the table on 13. Both got 75 units, 879.50, Rail and delivery gate 12B, distinguishing it from visitor gate 4. Codex reported 39,813 tokens before the instruction and 16,400 after. Kiro reported 0.796 and 0.699 credits respectively. These units are provider-specific.
 
-Each combination ran once per report, 24 live turns in total. Times include client startup and any agent-run extraction. BRN's one-time import and extraction took 41–70 ms separately. The cases share a task and two share a layout. Treat timings as observations. The page and shell tools were temporary prototypes. The released agent interface still reads text only.
+Each combination ran once per report, 24 live turns in total. Times include client startup and any agent-run extraction. BRN's one-time import and extraction took 41–70 ms separately. The cases share a task and two share a layout. Treat timings as observations. The experiment used temporary page and shell tools.
+
+### Mac terminal release candidate
+
+The [terminal workflow](GETTING_STARTED.md) now processes standalone PDFs, email attachments and forwarded attachments locally. The watched inbox runs while the TUI is open. An interrupted extraction resumes from the stored original on the next launch. Repeated scans protect local edits and restored revisions.
+
+On an explicit question or article request, the client can request page images from a selected, opened PDF. BRN records the actual revisions and pages. Press **v** in an answer or saved article's sources to inspect those pages. A source change also flags dependent work further down the chain. The [live results](tests/eval/RESULTS.md) include a two-way article handoff and a visual check with both clients. Keep Codex as the default. Check claims against the evidence before relying on them.
+
+Run [the release check](check-release) on a Mac. It exercises setup, automatic capture, an interrupted processor, a restart, updates, backup and recovery in temporary libraries. The 100-home exercise uses one machine. It cannot measure usability across a hundred people.
 
 ## Next change
 
-Expose the existing page renderer to Codex and Kiro for a selected PDF attachment. Start with `ask`, use the text-first instruction and show which attachment revision and pages the agent saw. Check that the selected revision survives a later import and that an unselected attachment stays inaccessible. Replay the sample with both clients, then try a forwarded thread and an unfamiliar scan. Carry the page references into saved articles and test that a changed source flags the draft after restart. Keep the Mac app deferred.
+Try the [first-run guide](GETTING_STARTED.md) on a second Mac with a separate user library. Check a fresh installation, the Send to BRN folder, a new scanned document, a changed attachment and a restore without the original folder. For a public prebuilt download, sign and notarize the universal binary with an Apple Developer ID and test the downloaded archive. Keep the separate GUI deferred.
