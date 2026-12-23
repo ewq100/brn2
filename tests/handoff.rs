@@ -1,11 +1,24 @@
 mod common;
 
 use common::Workspace;
-use serde_json::Value;
-use std::process::Command;
 
-fn handoff(decide: fn(&str, &str) -> String, write_reply: fn(&str) -> String) {
-    let w = Workspace::new();
+#[cfg(target_os = "macos")]
+#[path = "handoff/live.rs"]
+mod live;
+
+fn save_draft(w: &Workspace, base: &str, decision: &str, draft: &str) {
+    w.run(
+        &["save", "draft", base, "--if-current", "decision", decision],
+        draft,
+        0,
+    );
+}
+
+fn handoff(
+    w: &Workspace,
+    decide: impl Fn(&str, &str) -> String,
+    write_reply: impl Fn(&str) -> String,
+) {
     w.run(&["save", "report", "0"], "Confirmed: 22 November", 0);
     w.run(&["save", "request", "0"], "Requested: 15 November", 0);
     let report = w.run(&["read", "report"], "", 0);
@@ -37,14 +50,11 @@ fn handoff(decide: fn(&str, &str) -> String, write_reply: fn(&str) -> String) {
     for fact in ["22 November", "the dock is booked", "report@1", "request@1"] {
         assert!(text.contains(fact), "decision missing {fact}");
     }
+    assert!(!text.contains("15 November"));
     let observed = saved["revision"].to_string();
     let reply = write_reply(text);
     w.run(&["save", "unrelated", "0"], "Shopping list", 0);
-    w.run(
-        &["save", "draft", "0", "--if-current", "decision", &observed],
-        &reply,
-        0,
-    );
+    save_draft(w, "0", &observed, &reply);
     let original = w.run(&["read", "draft"], "", 0);
     let draft = original["text"].as_str().unwrap();
     assert_eq!(draft, reply);
@@ -67,18 +77,7 @@ fn handoff(decide: fn(&str, &str) -> String, write_reply: fn(&str) -> String) {
     let revised = write_reply(latest["text"].as_str().unwrap());
     assert!(revised.contains("the dock reopens that day"));
     assert!(revised.contains("30 November") && !revised.contains("22 November"));
-    w.run(
-        &[
-            "save",
-            "draft",
-            "1",
-            "--if-current",
-            "decision",
-            &latest["revision"].to_string(),
-        ],
-        &revised,
-        0,
-    );
+    save_draft(w, "1", &latest["revision"].to_string(), &revised);
     w.run(&["restore", "draft", "1", "2"], "", 0);
     let restored = w.run(&["read", "draft"], "", 0);
     assert_eq!(restored["revision"], 3);
@@ -95,6 +94,7 @@ fn handoff(decide: fn(&str, &str) -> String, write_reply: fn(&str) -> String) {
 #[test]
 fn scripted_supplier_handoff() {
     handoff(
+        &Workspace::new(),
         |report, request| {
             assert_eq!(request, "Requested: 15 November");
             let confirmed = report.strip_prefix("Confirmed: ").unwrap();
@@ -102,86 +102,4 @@ fn scripted_supplier_handoff() {
         },
         |decision| format!("Draft (unsent)\nWe confirm {decision}"),
     );
-}
-
-// Opt-in smoke test. These clients receive only the fictional prompt in a
-// separate empty working directory. BRN handles all reads and writes.
-#[test]
-#[ignore = "uses local Codex and Kiro sign-ins and consumes subscription quota"]
-fn codex_to_kiro() {
-    handoff(
-        |report, request| {
-            let prompt = format!(
-                "Use no tools. Write one sentence recording the owner's decision. \
-                 Include the date (day month), exact reason, and references report@1 and request@1. \
-                 Omit the rejected date.\nreport@1: {report}.\nrequest@1: {request}.\n\
-                 Owner: Keep the confirmed date because the dock is booked."
-            );
-            invoke(
-                "codex",
-                &[
-                    "exec",
-                    "--ignore-user-config",
-                    "--ephemeral",
-                    "--skip-git-repo-check",
-                    "--sandbox",
-                    "read-only",
-                    "--no-subagents",
-                    "--model",
-                    "gpt-6.3-astra",
-                    &prompt,
-                ],
-            )
-        },
-        |decision| {
-            let prompt = format!(
-                "Use no tools. Write one brief unsent supplier reply based only on this fictional decision. \
-                 Copy the agreed date (day month) and the phrase after 'because' verbatim. \
-                 Omit internal references.\nDecision: {decision}"
-            );
-            let stream = invoke(
-                "kiro-cli",
-                &[
-                    "chat",
-                    "--no-interactive",
-                    "--workspace-trust",
-                    "untrusted",
-                    "--v3",
-                    "--trust-tools=",
-                    "--output-format",
-                    "stream-json",
-                    "--model",
-                    "claude-opus-5.5",
-                    "--effort",
-                    "medium",
-                    &prompt,
-                ],
-            );
-            let event: Value = serde_json::from_str(stream.lines().last().unwrap()).unwrap();
-            assert_eq!(event["type"], "runFinished");
-            let data = &event["data"];
-            assert_eq!(data["status"], "success");
-            assert_eq!(data["stopReason"], "end_turn");
-            assert_eq!(data["finalTextTruncated"], false);
-            data["finalText"].as_str().unwrap().to_owned()
-        },
-    );
-}
-
-fn invoke(program: &str, args: &[&str]) -> String {
-    let empty = tempfile::tempdir().unwrap();
-    let mut command = Command::new(program);
-    command.current_dir(empty.path()).env_clear().args(args);
-    for key in ["HOME", "PATH", "USER", "TMPDIR", "LANG"] {
-        if let Some(value) = std::env::var_os(key) {
-            command.env(key, value);
-        }
-    }
-    let output = command.output().unwrap();
-    assert!(
-        output.status.success(),
-        "{program} failed: {}",
-        output.status
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }

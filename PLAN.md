@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) saves, reads and restores notes in SQLite. [The supplier handoff](README.md#replay-the-supplier-handoff) works with scripted participants and as an opt-in Codex to Kiro experiment. The test drives the official CLIs. In-app provider connections are still ahead. [SQLite is the storage choice](#3-storage-decision). Next, [extend the handoff to Copilot and Antigravity](#next-change).
+**Where to resume.** [The CLI](README.md#run-it) saves, reads and restores notes in [SQLite](#3-storage-decision). The [supplier handoff](README.md#replay-the-supplier-handoff) works with scripted participants and four official agent clients in opt-in tests. In-app provider connections are still ahead. Next, [give an agent a small library to investigate](#next-change).
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -136,8 +136,14 @@ Stay in one Rust package until a real dependency or testing problem justifies a 
 
 Without an input check the old draft saved successfully. Now the caller can name the revisions a save relies on. SQLite checks the target and those inputs in one transaction. This leaves an existing draft alone when evidence changes. Detecting a previously saved draft that has since gone stale remains a separate problem.
 
+## Four-client experiment
+
+We ran [the live handoff](tests/handoff/live.rs) from Codex to Kiro and from Copilot to Antigravity, then reversed both pairs. Each client recorded a decision, wrote a draft and revised it after the date changed. BRN reopened the results in fresh processes. Each client reported the requested model, declined an unavailable model and stopped during a separate turn without changing the saved draft.
+
+This establishes a baseline for fictional prompts. The test supplies the evidence. A macOS rule blocks direct access to the test workspace, with separate read and write probes. It leaves the rest of the Mac outside that rule. Stop kills the local client process group. We have yet to test native protocol cancellation, agent-selected evidence, tool permissions or a real personal library. Keep the experiment on synthetic data.
+
 ## Next change
 
-Extend the [opt-in supplier handoff](tests/handoff.rs) to GitHub Copilot and Google Antigravity through their official local clients. Start with one fictional decision and one draft per client. Keep the scripted version account-free.
+Start stage 4 with a small, frozen set of fictional notes. Put the confirmed date, a newer request, a superseded report and an unrelated private note in it. Ask which date the owner committed to and why. This time give the participant a way to find the evidence instead of including the answer in the prompt.
 
-For each route, check the selected model, what the agent can read, a declined request and Stop during a turn. Verify a fresh process sees the saved result after success and no late changes after Stop. Keep sign-in failures explicit. Reuse the same checks across the four agents where their protocols allow it.
+Build the structured search and read baseline first. Use a scripted participant and the existing CLI save path. Check the answer and source revisions, try to open the excluded note, and verify a changed decision still blocks a stale draft. Then try the same task with a live agent before comparing scoped SQL and isolated Bash. Keep only the simplest approach that works.

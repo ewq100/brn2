@@ -6,7 +6,7 @@ and what needs your attention.
 
 The CLI saves, reads and restores local text notes. [SQLite stores notes and
 history](PLAN.md#3-storage-decision). Use disposable data. The optional handoff
-test runs two live clients. The app itself stays local.
+tests pair four local agent clients. The app itself stays local.
 
 ## Run it
 
@@ -73,15 +73,35 @@ verifies the reply remains open. Nothing is sent to a supplier.
 cargo test --frozen --test handoff scripted -- --nocapture
 ```
 
-For the live version, sign in with Codex and Kiro CLI first. This opt-in test
-sends synthetic prompts to the two services and uses subscription quota.
-It requests one Codex `gpt-6.3-astra` decision and two Kiro
-`claude-opus-5.5` drafts. The test passes text between local CLI processes.
-Keep it separate from automated checks.
+On macOS, the [live tests](tests/handoff/live.rs) use the official clients
+and their existing sign-ins. They send fictional prompts and consume subscription
+quota. Run a single handoff or the full set of four.
 
 ```sh
 cargo test --frozen --test handoff codex_to_kiro -- --ignored --nocapture
+cargo test --frozen --test handoff copilot_to_antigravity -- --ignored --nocapture
+cargo test --frozen --test handoff -- --ignored --test-threads=1
 ```
+
+| Client | Requested model | Where the test checks it |
+| --- | --- | --- |
+| `codex` | `gpt-6.3-astra` | CLI banner |
+| `kiro-cli` | `claude-opus-5.5` | Latest model selection in session updates |
+| `copilot` | `gpt-5.6-sol` | Assistant message |
+| `agy` | `gemini-helium-low` | Session initialization |
+
+Each pairing records one decision and writes two drafts. The first client
+also gets an unavailable model request and a turn interrupted by Stop.
+The test kills the local process group on a turn event, waits for exit and
+reopens the draft to check its text and revision. It cannot verify when a
+remote service stops processing or billing.
+
+Each client starts in an empty directory. A macOS sandbox rule blocks direct
+reads and writes to the temporary BRN workspace. BRN passes the selected text
+in the prompt. The clients can still load personal settings and use resources
+outside that directory. Keep these tests synthetic. If a client reports
+`SignInRequired`, sign in through that official CLI. The test never retries
+with another model or client.
 
 See the [full plan](PLAN.md) and [next experiment](PLAN.md#next-change).
 
