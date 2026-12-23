@@ -1,10 +1,14 @@
 use super::*;
+use crate::tui::links;
 use ratatui::widgets::{BorderType, Clear};
 
 fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &str, &str)]) {
     let footer = area.bottom() == frame.area().bottom();
     let mut x = area.x;
     for &(key, name, action) in items {
+        if key == Char('l') && app.reader_note().is_none() {
+            continue;
+        }
         let width = (Span::raw(name).width() + Span::raw(action).width() + 1) as u16;
         if x + width > area.right() {
             continue;
@@ -116,6 +120,27 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 .wrap(Wrap { trim: false }),
             area,
         );
+    } else if app.page == Page::Linked {
+        let origin = app
+            .trail
+            .iter()
+            .rev()
+            .nth(1)
+            .map(|v| v.link.key.as_str())
+            .or_else(|| app.key())
+            .unwrap_or_default();
+        let back = format!("Back to {}", label(origin));
+        let back = if Span::raw(&back).width() + 14 > area.width.into() {
+            "Back"
+        } else {
+            &back
+        };
+        shortcuts(
+            frame,
+            app,
+            area,
+            &[(Char('l'), "l", "Links"), (Esc, "Esc", back)],
+        );
     } else if app.page == Page::History {
         shortcuts(
             frame,
@@ -202,7 +227,20 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         }
         shortcuts(frame, app, area, &items);
     }
-    if app.reading {
+    if app.page == Page::Linked {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[
+                (Down, "↓", "Scroll"),
+                (Char('1'), "1", "Start"),
+                (Char('m'), "m", "Markdown"),
+                (Char('@'), "@", "Open"),
+                (Char('q'), "q", "Quit"),
+            ],
+        );
+    } else if app.reading {
         shortcuts(
             frame,
             app,
@@ -210,6 +248,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             &[
                 (Down, "↓", "Scroll"),
                 (Esc, "Esc", "Back"),
+                (Char('l'), "l", "Links"),
                 (Char('b'), "b", "Sidebar"),
                 (Char('?'), "?", "Help"),
                 (Char('q'), "q", "Quit"),
@@ -222,6 +261,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             footer,
             &[
                 (Esc, "Esc", "Clear search"),
+                (Char('l'), "l", "Links"),
                 (Char('/'), "/", "Find"),
                 (Enter, "Enter", "Read"),
                 (Char('?'), "?", "Help"),
@@ -236,6 +276,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             &[
                 (Char('@'), "@", "Open"),
                 (Char('/'), "/", "Search"),
+                (Char('l'), "l", "Links"),
                 (Char('?'), "?", "Help"),
                 (Char('q'), "q", "Quit"),
                 (Enter, "Enter", "Read"),
@@ -260,15 +301,27 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Commands => "Commands",
         Kind::Open => "Open note",
         Kind::Evidence => "Toggle evidence",
+        Kind::Links(_) => "Links & backlinks",
     };
     let count = picker.matches.len();
+    let empty_links = matches!(&picker.kind, Kind::Links(links) if links.is_empty());
+    let hint = if count == 0 {
+        " Esc Back ".fg(MUTED)
+    } else if picker
+        .link_at(picker.selected)
+        .is_some_and(|link| !links::available(link))
+    {
+        " Unavailable   ↑↓ Move   Esc Back ".fg(GOLD)
+    } else {
+        " ↑↓ Move   Enter Select   Esc Back ".fg(MUTED)
+    };
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(SKY)
         .bg(RAIL)
         .title(format!(" {caption} ").bold().fg(SKY))
         .title(Line::from(format!(" {count} ").fg(MUTED)).right_aligned())
-        .title_bottom(" ↑↓ Move   Enter Select   Esc Back ".fg(MUTED));
+        .title_bottom(hint);
     frame.render_widget(Clear, popup);
     frame.render_widget(block, popup);
     let inner = inset(popup, 2, 1);
@@ -289,7 +342,16 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     );
     let visible = (inner.height - 2) as usize;
     let offset = (picker.selected + 1).saturating_sub(visible);
-    if count == 0 {
+    if empty_links {
+        frame.render_widget(
+            Line::from("No links or backlinks yet".fg(INK)),
+            row(inner, 2),
+        );
+        frame.render_widget(
+            Line::from("Use [[key]] or [[key@2]]".fg(MUTED)),
+            row(inner, 3),
+        );
+    } else if count == 0 {
         frame.render_widget(Line::from("  No matches".fg(MUTED)), row(inner, 2));
     }
     let scope = app.scope();
@@ -300,7 +362,40 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         if selected {
             frame.render_widget(Block::default().bg(FOCUS), rect);
         }
-        let icon = if picker.kind == Kind::Evidence && scope.contains(name) {
+        app.targets.push((rect, Target::Choice(index)));
+        if let Some(link) = picker.link_at(index) {
+            let (direction, color) = if link.incoming {
+                ("← Backlink", LILAC)
+            } else {
+                ("→ Link", SKY)
+            };
+            let (status, ink) = if link.revision == 0 {
+                ("Unavailable".to_owned(), GOLD)
+            } else if !links::available(link) {
+                (format!("v{} unavailable", link.revision), GOLD)
+            } else if link.revision < link.current {
+                (format!("v{} of {}", link.revision, link.current), MUTED)
+            } else {
+                (format!("v{}", link.revision), MINT)
+            };
+            let [left, right] =
+                Layout::horizontal([Min(1), Length(status.len() as u16 + 1)]).areas(rect);
+            frame.render_widget(
+                Line::from(vec![
+                    if selected {
+                        "› ".fg(SKY).bold()
+                    } else {
+                        "  ".into()
+                    },
+                    format!("{direction}  ").fg(color),
+                    label(name).fg(INK),
+                ]),
+                left,
+            );
+            frame.render_widget(Line::from(status.fg(ink)).right_aligned(), right);
+            continue;
+        }
+        let icon = if matches!(picker.kind, Kind::Evidence) && scope.contains(name) {
             "◆ "
         } else if selected {
             "› "
@@ -316,6 +411,5 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             Layout::horizontal([Min(1), Length(hotkey.len() as u16 + 1)]).areas(rect);
         frame.render_widget(Line::from(vec![icon.fg(SKY), label(name).fg(INK)]), title);
         frame.render_widget(Line::from(hotkey.fg(SKY)).right_aligned(), right);
-        app.targets.push((rect, Target::Choice(index)));
     }
 }

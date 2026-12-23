@@ -51,6 +51,12 @@ Press **c** to capture your own note and **Ctrl+S** to save. **:** lists
 commands, **?** shows shortcuts, and **q** quits. A paused capture lives
 in memory until you save or quit.
 
+Try writing `[[email-order]]` in a note. Press lowercase **l** on the
+saved note, then **Enter** to follow the link. Press **l** again to see
+which notes refer back to the email, including the PDF. **Esc** returns
+one step. A citation like `[[email-order@1]]` opens that exact version.
+Following links leaves your agent selection alone.
+
 ## Collect new documents
 
 Press **I** to see your watched folder and the latest import report.

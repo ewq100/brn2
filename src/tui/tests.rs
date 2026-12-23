@@ -340,7 +340,13 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
     save(&mut app.db, "Order", 0, &"Line\n".repeat(90), &[]);
-    save(&mut app.db, "Reply", 0, "Draft", &[("Order", 1)]);
+    save(
+        &mut app.db,
+        "Reply",
+        0,
+        "Draft for [[Order@1]]",
+        &[("Order", 1)],
+    );
     press(&mut app, &[Char('R')]);
     let click = |app: &mut App, label: &str, kind| {
         let screen = draw(app, 80, 24);
@@ -356,6 +362,14 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
         }
     };
     let left = MouseEventKind::Down(MouseButton::Left);
+    click(&mut app, "l Links", left);
+    click(&mut app, "→ Link  Order", left);
+    assert!(draw(&mut app, 80, 24).contains("Link  /  Order"));
+    click(&mut app, "l Links", left);
+    click(&mut app, "← Backlink  Reply", left);
+    assert_eq!(app.trail.len(), 2);
+    click(&mut app, "1 Start", left);
+    assert!(app.trail.is_empty() && app.page == Page::Note);
     click(&mut app, "2 Sources", left);
     assert!(app.page == Page::Sources);
     click(&mut app, "Current   Order", MouseEventKind::ScrollDown);
@@ -587,4 +601,103 @@ fn a_background_change_cannot_replace_the_marked_evidence_at_send() {
     press(&mut app, &[Esc, Char('R'), Char('a')]);
     assert!(draw(&mut app, 95, 24).contains("Report  ·  v2"));
     assert_eq!(app.input.text, "Find dates");
+}
+
+#[test]
+fn follow_citation_and_backlink_then_restore_the_search_and_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Report", 0, "Confirmed 22 November", &[]);
+    save(&mut app.db, "Report", 1, "Moved to 30 November", &[]);
+    save(&mut app.db, "Request", 0, "New date? [[Report]]", &[]);
+    let draft = format!(
+        "{}Proposed reply [[Report@1]] and [[Report]]",
+        "Detail\n".repeat(40)
+    );
+    save(&mut app.db, "Draft", 0, &draft, &[]);
+    press(&mut app, &[Char('R'), Down, Char(' '), Char('/')]);
+    app.paste("proposed");
+    press(&mut app, &[Enter, Enter, End]);
+    let original = draw(&mut app, 80, 20);
+    assert!(original.contains("Proposed reply"));
+    let selection = app.selected();
+    assert_eq!(app.scope(), ["Request"]);
+    control(&mut app, 'p');
+    app.paste("backlinks");
+    assert!(draw(&mut app, 80, 20).contains("Browse links and backlinks"));
+    press(&mut app, &[Enter]);
+    let links = draw(&mut app, 80, 20);
+    assert!(links.contains("→ Link  Report") && links.contains("v1 of 2"));
+    press(&mut app, &[Enter]);
+    let old = draw(&mut app, 80, 20);
+    assert!(old.contains("Confirmed 22 November") && !old.contains("Moved to 30"));
+    press(&mut app, &[Char(' '), Char('a'), Char('w'), Char('e')]);
+    assert!(app.prompt.is_none() && app.pending.is_none());
+    assert_eq!(app.selected(), selection);
+    press(&mut app, &[Char('l')]);
+    let back = draw(&mut app, 80, 20);
+    assert!(back.contains("← Backlink  Draft") && !back.contains("Request"));
+    press(&mut app, &[Enter, End]);
+    assert!(draw(&mut app, 80, 20).contains("Proposed reply"));
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 80, 20), old);
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 80, 20), original);
+    assert_eq!(app.selected(), selection);
+    press(&mut app, &[Esc, Esc, Down]);
+    assert_eq!(app.key(), Some("Request"));
+}
+
+#[test]
+fn compact_link_picker_filters_missing_targets_and_honors_the_displayed_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "Original terms", &[]);
+    save(
+        &mut app.db,
+        "Card",
+        0,
+        "[[Missing]] [[Order@7]] [[Order]]",
+        &[],
+    );
+    press(&mut app, &[Char('R')]);
+    assert!(draw(&mut app, 42, 10).contains("l Links"));
+    press(&mut app, &[Char('l'), Enter]);
+    let missing = draw(&mut app, 42, 10);
+    assert!(missing.contains("Missing") && missing.contains("Unavailable"));
+    app.paste("ord");
+    press(&mut app, &[Enter]);
+    let unavailable = draw(&mut app, 42, 10);
+    assert!(unavailable.contains("v7 unavailable") && !unavailable.contains("Original terms"));
+    // The unversioned row already resolved to v1. A newer save must not change the jump.
+    save(&mut app.db, "Order", 1, "Changed terms", &[]);
+    press(&mut app, &[Down, Enter]);
+    let exact = draw(&mut app, 42, 10);
+    assert!(exact.contains("Original terms") && exact.contains("Esc Back"));
+    assert_eq!(app.scope(), ["Card"]);
+    assert!(app.marked.is_empty());
+    press(&mut app, &[Backspace, Char('l'), Up, Enter]);
+    assert!(draw(&mut app, 42, 10).contains("Changed terms"));
+    press(&mut app, &[Esc, Char('l'), Esc]);
+    assert!(app.trail.is_empty() && app.picker.is_none() && !app.reading);
+}
+
+#[test]
+fn history_links_come_from_the_displayed_text_and_empty_picker_is_dismissible() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Old", 0, "Archived offer", &[]);
+    save(&mut app.db, "Plan", 0, "See [[Old]]", &[]);
+    save(&mut app.db, "Plan", 1, "No longer relevant", &[]);
+    press(&mut app, &[Char('R'), Char('l'), Enter]);
+    let empty = draw(&mut app, 42, 10);
+    assert!(empty.contains("No links or backlinks") && empty.contains("[[key@2]]"));
+    press(&mut app, &[Esc, Char('3')]);
+    let history = draw(&mut app, 60, 14);
+    press(&mut app, &[Char('l'), Enter]);
+    assert!(draw(&mut app, 60, 14).contains("Archived offer"));
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 60, 14), history);
+    press(&mut app, &[Char(']')]);
+    assert!(draw(&mut app, 60, 14).contains("No longer relevant"));
 }

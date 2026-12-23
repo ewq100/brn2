@@ -1,6 +1,7 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
 mod imports;
 mod input;
+mod links;
 mod picker;
 #[cfg(target_os = "macos")]
 mod preview;
@@ -35,6 +36,7 @@ enum Page {
     Note,
     Sources,
     History,
+    Linked,
     Inbox,
     Answer,
     Help,
@@ -83,6 +85,7 @@ struct App<'a> {
     reading: bool,
     picker: Option<Picker>,
     history: Option<notes::Note>,
+    trail: Vec<links::Visit>,
     sidebar: bool,
     markdown: bool,
     light: bool,
@@ -134,6 +137,7 @@ impl<'a> App<'a> {
             reading: false,
             picker: None,
             history: None,
+            trail: vec![],
             sidebar: true,
             markdown: true,
             light: false,
@@ -222,6 +226,7 @@ impl<'a> App<'a> {
         self.follow_hit = true;
         self.sources = Default::default();
         self.history = None;
+        self.trail.clear();
         self.note = None;
         if let Some(key) = self.keys.get(self.index) {
             self.note = Some(self.db.read(key, None).map_err(storage)?);
@@ -493,6 +498,14 @@ impl<'a> App<'a> {
         let picker = self.picker.take().unwrap();
         match picker.kind {
             Kind::Commands => return Ok(shortcut.map(Char)),
+            Kind::Links(ref entries) => {
+                let link = &entries[picker.matches[picker.selected]];
+                if links::available(link) {
+                    self.follow(link.clone())?;
+                } else {
+                    self.picker = Some(picker);
+                }
+            }
             Kind::Open => {
                 if !self.keys.contains(&name) {
                     self.keys = picker.keys();
@@ -692,7 +705,18 @@ impl<'a> App<'a> {
             Char('@') => {
                 self.picker = Some(Picker::notes(Kind::Open, self.db.keys().map_err(storage)?))
             }
+            Char('l') => self.open_links()?,
+            Esc | Backspace if self.page == Page::Linked => self.return_from_link(),
+            Char('1') if self.page == Page::Linked => {
+                self.trail.truncate(1);
+                self.return_from_link();
+            }
             Char('1') if self.note.is_some() => self.show(Page::Note),
+            // A linked revision is a local reading view over the original selection.
+            Char(c) if self.page == Page::Linked && !links::reader_key(c) => {
+                self.notice = "Read only · Esc to return".into();
+            }
+            Enter | Tab if self.page == Page::Linked => self.return_from_link(),
             Char('2') if self.note.is_some() && self.page != Page::Sources => {
                 self.open_sources();
             }
@@ -759,7 +783,7 @@ impl<'a> App<'a> {
             Char('v')
                 if matches!(
                     self.page,
-                    Page::Note | Page::History | Page::Sources | Page::Answer
+                    Page::Note | Page::History | Page::Sources | Page::Answer | Page::Linked
                 ) =>
             {
                 self.preview_pdf(preview::open)?;

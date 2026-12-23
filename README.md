@@ -41,6 +41,11 @@ result with the arrow keys and press **Enter**. **@** opens the same picker
 for note names, including notes outside Recent. Try `dlvry` to open Delivery.
 **/** searches the full text.
 
+Open `brief` with **@** and press lowercase **l** to browse the links.
+Press **Enter** for Delivery v1 (22 November), **Esc** to return, then **l**,
+**↓**, **Enter** for the latest delivery (30 November). From Request, the
+PDF note links back to the email, so it appears under **Backlink**.
+
 Click a note, a tab or an action in the bottom bar. The wheel moves through
 notes over the library and scrolls the document over the reader. Use **M**
 to turn mouse capture off for terminal text selection. Press **t** for the
@@ -62,6 +67,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | ↑ ↓ or j k | Browse notes. Enter switches to scrolling the document. |
 | 1, 2, 3 | Show the current note, sources or read-only history. |
 | h | Toggle history. Use [ for older revisions and ] for newer ones. |
+| l | Browse links and backlinks. Type to filter, Enter to follow and Esc to return one step. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
 | / | Search keys and text. An empty search lists all notes. |
 | [ and ] | Jump between highlighted matches in the selected note. |
@@ -123,6 +129,22 @@ The base revision is the one you last saw, with zero for a new note.
 Search returns matching keys and revisions in key order. It looks for a
 literal substring in each current key and body, ignoring case. Use `read`
 to open a result. The owner CLI searches the entire workspace.
+
+Write `[[delivery]]` to follow the latest version or `[[delivery@1]]` to
+refer to the first revision. Names are exact and case sensitive. Only the
+last `@` followed by a positive number denotes a revision. For a key ending
+in a number like `trip@2026`, write `[[trip@2026@1]]` for its first revision.
+
+`brn2 links KEY [REV]` lists each distinct destination in reading order.
+The `revision` is the version to open and `current` is the latest available.
+A missing note has `current` zero. A missing version never redirects to a
+different one. Backlinks list current notes referring to the exact version
+you opened. If an old article cites `[[delivery@1]]`, view the backlinks
+on delivery v1 to find it. The interactive shell also accepts `links KEY`.
+
+Browsing is read-only. Adding a link to a note does not add a tracked
+dependency, mark evidence or extend an agent's access. Use `sources` to
+inspect the actual inputs to a saved draft.
 
 Outside the interactive prompt, commands print one JSON result to stdout. Failures print JSON to stderr and
 exit with 1 for storage, 2 for invalid input, 3 for a stale edit or 4 for a

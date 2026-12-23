@@ -52,6 +52,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 attention
   brn2 read KEY [REV]
   brn2 sources KEY [REV]
+  brn2 links KEY [REV]  (follow references and list backlinks)
   brn2 save KEY BASE [--if-current INPUT REV]...
   brn2 restore KEY FROM BASE
 
@@ -271,6 +272,21 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             tmp.persist_noclobber(file)
                 .map_err(|e| io_failure(e.error))?;
             return Ok(json!({"key":key,"revision":note.revision,"file":file}));
+        }
+        ("links", [] | [_]) => {
+            let at = rest.first().map(|s| revision(s)).transpose()?;
+            let mut links = Vec::new();
+            let mut backlinks = Vec::new();
+            for link in open()?.links(key, at).map_err(storage)? {
+                if link.incoming {
+                    backlinks.push(json!({"key":link.key,"revision":link.revision}));
+                } else {
+                    links.push(
+                        json!({"key":link.key,"revision":link.revision,"current":link.current}),
+                    );
+                }
+            }
+            return Ok(json!({"key":key,"links":links,"backlinks":backlinks}));
         }
         ("read" | "sources", [] | [_]) => {
             let at = rest.first().map(|s| revision(s)).transpose()?;

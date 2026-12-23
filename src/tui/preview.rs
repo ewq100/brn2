@@ -155,10 +155,10 @@ impl App<'_> {
             );
             return Ok(());
         }
-        let note = if self.page == Page::History {
-            self.history.as_ref()
-        } else {
-            self.note.as_ref()
+        let note = match self.page {
+            Page::History => self.history.as_ref(),
+            Page::Linked => self.trail.last().map(|visit| &visit.note),
+            _ => self.note.as_ref(),
         };
         let Some(note) = note.filter(|note| note.pdf.is_some()) else {
             self.notice = "Choose a PDF note to open in Preview.".into();

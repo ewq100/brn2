@@ -36,6 +36,7 @@ def exercise(index):
         first = brn("inbox")
         key = "email-Order-pdf-1"
         assert first["documents"][0]["key"] == key and first["documents"][0]["pages"] == 2
+        assert brn("links", "email-Order")["backlinks"] == [{"key": key, "revision": 1}]
         assert brn("inbox")["unchanged"] == 1
         assert brn("search", "22 November")["matches"] == [{"key": key, "revision": 1}]
         assert brn("search", f"Customer {(index + 1):03}")["matches"] == []
@@ -54,6 +55,12 @@ def exercise(index):
         brn(*restored, "original", "email-Order", "Message.eml", "1")
         assert (root / "Message.eml").read_bytes() == raw
         assert "19 November" in brn(*restored, "read", "email-Order")["text"]
+        assert brn(*restored, "links", key, "1")["links"] == [
+            {"key": "email-Order", "revision": 1, "current": 2}
+        ]
+        assert brn(*restored, "links", "email-Order")["backlinks"] == [
+            {"key": key, "revision": 2}
+        ]
         brn(*restored, "render", key, "2", "Scan.png", "1")
         assert (root / "Scan.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 

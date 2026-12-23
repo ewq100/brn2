@@ -3,6 +3,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
+mod links;
+
 #[derive(Debug)]
 pub enum Error {
     Missing,
@@ -66,6 +68,14 @@ pub struct Input {
     pub current: i64,
     pub stale: bool,
     pub pages: Vec<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Link {
+    pub key: String,
+    pub revision: i64,
+    pub current: i64,
+    pub incoming: bool,
 }
 
 pub type Attention = BTreeMap<(String, i64), Vec<Input>>;

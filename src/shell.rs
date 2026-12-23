@@ -7,6 +7,7 @@ use std::process::Command;
 const HELP: &str = "home                 brief, attention and recent notes
 read KEY             open a note
 search TEXT          find current notes
+links KEY            list references and backlinks
 sources KEY          show sources used and their current revisions
 edit KEY             create or edit in $EDITOR
 draft KEY SOURCE     write a new note based on a source
@@ -221,6 +222,22 @@ fn execute(
             }
             for (key, _) in hits {
                 println!("  {}", printable(&key));
+            }
+        }
+        "links" => {
+            let links = db.links(arg, None).map_err(storage)?;
+            if links.is_empty() {
+                println!("No links or backlinks.");
+            }
+            for link in links {
+                let direction = if link.incoming { "From" } else { "To  " };
+                let version = match link.revision {
+                    0 => "missing".to_owned(),
+                    r if r > link.current => format!("v{r} missing"),
+                    r if r < link.current => format!("v{r} (current v{})", link.current),
+                    r => format!("v{r}"),
+                };
+                println!("{direction} {} · {version}", printable(&link.key));
             }
         }
         "read" | "sources" => {

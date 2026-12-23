@@ -1,11 +1,11 @@
-use super::{App, Input, Page};
+use super::{App, Input, Page, notes::Link};
 use ratatui::crossterm::event::KeyCode::{self, *};
 
-#[derive(PartialEq, Copy, Clone)]
 pub(super) enum Kind {
     Commands,
     Open,
     Evidence,
+    Links(Vec<Link>),
 }
 
 pub(super) struct Picker {
@@ -27,19 +27,21 @@ impl Picker {
             ('n', "New note in editor"),
         ];
         if app.note.is_some() {
-            if cfg!(target_os = "macos")
-                && matches!(app.page, Page::Note | Page::History)
-                && app
-                    .history
-                    .as_ref()
-                    .filter(|_| app.page == Page::History)
-                    .or(app.note.as_ref())
-                    .is_some_and(|n| n.pdf.is_some())
-            {
+            if matches!(app.page, Page::Note | Page::History | Page::Linked) {
+                items.push(('l', "Browse links and backlinks"));
+            }
+            if cfg!(target_os = "macos") && app.reader_note().is_some_and(|n| n.pdf.is_some()) {
                 items.push(('v', "View PDF in Preview"));
             }
             items.extend([
-                ('1', "Read current note"),
+                (
+                    '1',
+                    if app.page == Page::Linked {
+                        "Return to starting note"
+                    } else {
+                        "Read current note"
+                    },
+                ),
                 ('s', "Compare sources"),
                 ('h', "Revision history"),
                 (' ', "Mark or unmark evidence"),
@@ -74,6 +76,9 @@ impl Picker {
             ('R', "Reload workspace"),
             ('?', "Keyboard shortcuts"),
         ]);
+        if app.page == Page::Linked {
+            items.retain(|(key, _)| super::links::reader_key(*key));
+        }
         Self::new(
             Kind::Commands,
             items
@@ -81,6 +86,18 @@ impl Picker {
                 .map(|(key, name)| (name.to_owned(), Some(key)))
                 .collect(),
         )
+    }
+
+    pub fn links(links: Vec<Link>) -> Self {
+        let entries = links.iter().map(|link| (link.key.clone(), None)).collect();
+        Self::new(Kind::Links(links), entries)
+    }
+
+    pub fn link_at(&self, row: usize) -> Option<&Link> {
+        match &self.kind {
+            Kind::Links(links) => links.get(*self.matches.get(row)?),
+            _ => None,
+        }
     }
 
     pub fn notes(kind: Kind, keys: Vec<String>) -> Self {

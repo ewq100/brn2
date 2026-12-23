@@ -114,8 +114,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     ])
     .areas(area);
     header_line(frame, app, header);
-    let hide =
-        !app.sidebar || (area.width < 65 && (app.reading || app.prompt == Some(Prompt::Ask)));
+    let hide = app.page == Page::Linked
+        || !app.sidebar
+        || (area.width < 65 && (app.reading || app.prompt == Some(Prompt::Ask)));
     let doc = if hide {
         center
     } else {

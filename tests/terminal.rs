@@ -37,6 +37,19 @@ fn session(w: &Workspace, commands: &str, script: &str) -> String {
 }
 
 #[test]
+fn shell_distinguishes_backlinks_old_citations_and_missing_notes() {
+    let w = Workspace::new();
+    w.run(&["save", "Report", "0"], "November", 0);
+    w.run(&["save", "Report", "1"], "December", 0);
+    w.run(&["save", "Work note", "0"], "[[Report@1]] [[Unsent]]", 0);
+    w.run(&["save", "Brief", "0"], "Open [[Work note]]", 0);
+    let output = session(&w, "links Work note\nquit\n", "");
+    assert!(output.contains("To   Report · v1 (current v2)"), "{output}");
+    assert!(output.contains("To   Unsent · missing"), "{output}");
+    assert!(output.contains("From Brief · v1"), "{output}");
+}
+
+#[test]
 fn start_with_the_brief_then_edit_review_and_undo() {
     let w = Workspace::new();
     w.run(&["save", "brief", "0"], "Call supplier", 0);

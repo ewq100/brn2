@@ -10,6 +10,7 @@ t               Switch light / dark theme
 M               Toggle mouse for native selection
 m               Toggle Markdown preview
 1  2  3         Note, sources, revision history
+l               Links and backlinks · Esc returns
 h               Browse history · [ older · ] newer
 ↑ ↓   j k       Browse notes
 Enter   Tab     Switch focus between list and document
@@ -91,6 +92,11 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             app.targets.push((rect, Target::Key(Char(key))));
             x += width + 1;
         }
+        if app.reader_note().is_some() && x + 9 <= inner.right() {
+            let rect = Rect::new(x, inner.y, 9, 1);
+            frame.render_widget(Line::from(vec![" l ".fg(SKY), "Links ".fg(MUTED)]), rect);
+            app.targets.push((rect, Target::Key(Char('l'))));
+        }
         let pad = if area.height >= 13 { 2 } else { 1 };
         inner.y += pad;
         inner.height -= pad;
@@ -124,6 +130,15 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             );
             format!("Ask {}", app.agent)
         }
+    } else if let Some(visit) = app.trail.last() {
+        let link = &visit.link;
+        let direction = if link.incoming { "Backlink" } else { "Link" };
+        subtitle = format!("v{} of {}  ·  Read only", link.revision, link.current);
+        lines = markdown(&body(&visit.note.text), app.markdown);
+        if lines.lines.is_empty() {
+            lines.push_line("Empty note".fg(MUTED));
+        }
+        format!("{direction}  /  {}", label(&link.key))
     } else if app.page == Page::Inbox {
         lines.push_line("Watching this folder while BRN is open".fg(SKY).bold());
         lines.push_line(label(&app.inbox.display().to_string()));
