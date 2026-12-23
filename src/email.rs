@@ -1,6 +1,6 @@
 //! Keep MIME bytes out of search and agent context. Export attachments from the original.
 use crate::Failure;
-use mail_parser::{Message, MessageParser};
+use mail_parser::{Message, MessageParser, MessagePart};
 
 fn parse(raw: &[u8]) -> Result<Message<'_>, Failure> {
     MessageParser::new()
@@ -11,6 +11,12 @@ fn parse(raw: &[u8]) -> Result<Message<'_>, Failure> {
             "input",
             "Expected an EML with a sender and date or message ID.".into(),
         ))
+}
+
+// Preserve existing outer attachment numbers. Append the attachments of
+// forwarded messages in document order, without copying private bodies.
+fn attachments<'a>(mail: &'a Message<'_>) -> impl Iterator<Item = MessagePart<'a>> {
+    mail.messages().flat_map(|message| message.attachments())
 }
 
 pub fn render(raw: &[u8]) -> Result<String, Failure> {
@@ -35,11 +41,17 @@ pub fn render(raw: &[u8]) -> Result<String, Failure> {
         || mail
             .text_body()
             .any(|part| part.text_checked().is_some_and(|(_, p)| !p.is_empty()));
-    for (index, part) in mail.attachments().enumerate() {
+    let outer = mail.attachments().len();
+    for (index, part) in attachments(&mail).enumerate() {
         let name = part.attachment_name().unwrap_or("(unnamed)");
         let (_, problems) = part.decoded_checked();
         incomplete |= !problems.is_empty();
-        lines.push(format!("Attachment {}: {name}", index + 1));
+        let label = if index < outer {
+            ""
+        } else {
+            " (inside forwarded email)"
+        };
+        lines.push(format!("Attachment {}: {name}{label}", index + 1));
     }
     if incomplete {
         lines.push("Email extraction incomplete. Check the saved original.".into());
@@ -49,8 +61,7 @@ pub fn render(raw: &[u8]) -> Result<String, Failure> {
 
 pub fn pdf_numbers(raw: &[u8]) -> Result<Vec<usize>, Failure> {
     let mail = parse(raw)?;
-    Ok(mail
-        .attachments()
+    Ok(attachments(&mail)
         .enumerate()
         .filter_map(|(i, part)| {
             let by_name = part
@@ -69,7 +80,7 @@ pub fn attachment(raw: &[u8], number: usize) -> Result<Vec<u8>, Failure> {
     let mail = parse(raw)?;
     let part = number
         .checked_sub(1)
-        .and_then(|i| mail.attachments().nth(i))
+        .and_then(|i| attachments(&mail).nth(i))
         .ok_or((4, "missing", "Attachment does not exist.".into()))?;
     let (bytes, problems) = part.decoded_checked();
     if !problems.is_empty() || !part.flags().is_empty() {

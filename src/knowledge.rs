@@ -100,7 +100,8 @@ impl Article {
 
         // Include the exact checked text. A second read could send a concurrent owner edit.
         let prompt = format!(
-            "Write or update a Markdown article. Open every selected source. Distinguish requests, decisions and conflicts. \
+            "Write or update a Markdown article. Open every selected source. Distinguish requests, decisions and current conflicts. \
+            Give the current facts. Omit superseded values, prior suggestions and change history unless the owner explicitly asks for them. \
             Cite each source next to its claims using exactly [[key@revision]]. Include page numbers outside those brackets when available. \
             Return only Markdown. Begin with a descriptive H1 heading. Omit code fences. If no useful change is supported, return exactly UNCHANGED.\n\
             Previous article (context only): {}\nOwner request: {instruction}",

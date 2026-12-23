@@ -365,3 +365,27 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
     );
     assert!(!result.to_string().contains("base64"));
 }
+
+#[test]
+fn nested_mail_appends_its_pdf_after_all_outer_attachments() {
+    let w = Workspace::new();
+    tools(&w);
+    let wrapped = format!(
+        "From: Dispatch <d@example.invalid>\r\nMessage-ID: <forward@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=outer\r\n\r\n--outer\r\nContent-Type: message/rfc822\r\nContent-Disposition: attachment; filename=forward.eml\r\n\r\n{ORDER}\r\n--outer\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=local.txt\r\n\r\nlocal\r\n--outer--\r\n"
+    );
+    fs::write(w.dir.path().join("package.eml"), wrapped).unwrap();
+    let receipt = run(&w, &["import", "packet", "package.eml"]);
+    assert_eq!(receipt["documents"][0]["key"], "packet-pdf-3", "{receipt}");
+    let email = w.run(&["read", "packet"], "", 0);
+    let body = email["text"].as_str().unwrap();
+    assert!(body.contains("Attachment 2: local.txt"));
+    assert!(body.contains("Attachment 3: Order.pdf"));
+    assert!(!body.contains("15 November"));
+    w.run(&["attachment", "packet", "3", "inner.pdf"], "", 0);
+    assert!(
+        fs::read(w.dir.path().join("inner.pdf"))
+            .unwrap()
+            .starts_with(b"%PDF-")
+    );
+    run(&w, &["render", "packet-pdf-3", "2", "page.png"]);
+}
