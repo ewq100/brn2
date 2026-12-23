@@ -1,8 +1,8 @@
 //! Opt-in checks of the official macOS clients. Only BRN opens the note store.
 use super::{Workspace, handoff};
+use crate::sandbox::isolated;
 use serde_json::Value;
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 use tempfile::NamedTempFile;
 
@@ -162,27 +162,6 @@ fn clients_cannot_open_the_workspace() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("Operation not permitted"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), "other note");
-}
-
-fn isolated(w: &Workspace, program: &str) -> Command {
-    let root = w.dir.path().canonicalize().unwrap();
-    let mut cmd = Command::new("/usr/bin/sandbox-exec");
-    cmd.arg("-D")
-        .arg(format!("ROOT={}", root.display()))
-        .args([
-            "-p",
-            r#"(version 1)(allow default)(deny file-read* file-write* (subpath (param "ROOT")))"#,
-            program,
-        ])
-        .env_clear()
-        .stdin(Stdio::null())
-        .process_group(0);
-    for key in ["HOME", "PATH", "USER", "TMPDIR", "LANG"] {
-        if let Some(value) = std::env::var_os(key) {
-            cmd.env(key, value);
-        }
-    }
-    cmd
 }
 
 impl Agent {

@@ -130,3 +130,30 @@ fn every_input_must_exist_at_the_expected_revision() {
     }
     w.run(&["read", "answer"], "", 4);
 }
+
+#[test]
+fn search_lists_only_current_keys_and_revisions() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "Old ETD", 0);
+    w.run(&["save", "report", "1"], "Põhja dock 25% full", 0);
+    w.run(&["save", "Dock schedule", "0"], "Unrelated body", 0);
+    let search = |query| w.run(&["search", query], "", 0);
+    assert_eq!(
+        search("dock"),
+        json!({"matches":[
+            {"key":"Dock schedule","revision":1}, {"key":"report","revision":2}
+        ]})
+    );
+    assert_eq!(search("etd"), json!({"matches":[]}));
+    assert_eq!(
+        search("PÕHJA"),
+        json!({"matches":[{"key":"report","revision":2}]})
+    );
+    assert_eq!(search("%"), search("PÕHJA"));
+    assert_eq!(w.run(&["search", " "], "", 2)["error"], "usage");
+    w.run(&["restore", "report", "1", "2"], "", 0);
+    assert_eq!(
+        search("ETD"),
+        json!({"matches":[{"key":"report","revision":3}]})
+    );
+}

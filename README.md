@@ -4,7 +4,7 @@ A terminal-first experiment in personal knowledge for **one owner**. The goal is
 to resume work with a different AI agent and still know what you decided, why,
 and what needs your attention.
 
-The CLI saves, reads and restores local text notes. [SQLite stores notes and
+The CLI saves, searches, reads and restores local text notes. [SQLite stores notes and
 history](PLAN.md#3-storage-decision). Use disposable data. The optional handoff
 tests pair four local agent clients. The app itself stays local.
 
@@ -24,6 +24,7 @@ Try a note in a temporary directory. Each command launches a new process.
 ```sh
 demo=$(mktemp -d)
 printf 'Delivery on 22 November' | cargo run -q --frozen -- --data-dir "$demo" save delivery 0
+cargo run -q --frozen -- --data-dir "$demo" search november
 cargo run -q --frozen -- --data-dir "$demo" read delivery
 printf 'Delivery on 29 November' | cargo run -q --frozen -- --data-dir "$demo" save delivery 1
 cargo run -q --frozen -- --data-dir "$demo" restore delivery 1 2
@@ -32,6 +33,10 @@ cargo run -q --frozen -- --data-dir "$demo" read delivery
 
 The last read returns the 22nd at revision 3. Revision 2 remains recoverable.
 The base revision is the one you last saw, with zero for a new note.
+
+Search returns matching keys and revisions in key order. It looks for a
+literal substring in each current key and body, ignoring case. Use `read`
+to open a result. The owner CLI searches the entire workspace.
 
 If a draft relies on another note, include its observed revision in the save.
 For example, the restored delivery note above is at revision 3.
@@ -102,6 +107,27 @@ in the prompt. The clients can still load personal settings and use resources
 outside that directory. Keep these tests synthetic. If a client reports
 `SignInRequired`, sign in through that official CLI. The test never retries
 with another model or client.
+
+## Replay an investigation
+
+The [scripted investigation](tests/investigate.rs) starts with a question about
+a supplier. Search finds possible sources. One read can open several keys.
+The test limits both tools to four fictional notes and probes a private note
+by search and by key. Only the test driver can save. It checks the citations
+against opened revisions, reopens the draft and tries a stale update.
+
+```sh
+cargo test --frozen --test investigate -- --nocapture
+```
+
+On macOS, the [live version](tests/investigate/codex.rs) uses Codex App Server
+with isolated dynamic tools and the local Codex subscription. It asks
+`gpt-6.3-astra` to investigate without giving it any dates. A separate turn
+tests native Stop on the first tool request. Both use subscription quota.
+
+```sh
+cargo test --frozen --test investigate -- --ignored --test-threads=1 --nocapture
+```
 
 See the [full plan](PLAN.md) and [next experiment](PLAN.md#next-change).
 

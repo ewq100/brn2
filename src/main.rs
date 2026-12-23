@@ -6,6 +6,7 @@ use std::{env, io, path::Path, process::ExitCode};
 
 const HELP: &str = "BRN 2 • local note experiment
 
+  brn2 --data-dir DIR search TEXT
   brn2 --data-dir DIR read KEY
   brn2 --data-dir DIR save KEY BASE [--if-current INPUT REV]...
   brn2 --data-dir DIR restore KEY FROM BASE
@@ -13,7 +14,8 @@ const HELP: &str = "BRN 2 • local note experiment
 Use an existing, disposable directory. BASE is the revision you read, or 0 for
 a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
 existing note the text depends on. A restore copies FROM into a new revision.
-Read changed notes again before retrying.";
+Read changed notes again before retrying. Search matches literal text in
+current note keys and bodies, ignoring case.";
 
 type Failure = (u8, &'static str, String);
 
@@ -43,6 +45,15 @@ fn run(args: &[String]) -> Result<Value, Failure> {
     let open = || Notes::open(Path::new(dir)).map_err(storage);
     let mut inputs = Vec::new();
     let (base, edit) = match (command.as_str(), rest) {
+        ("search", []) => {
+            let matches: Vec<_> = open()?
+                .search(key)
+                .map_err(storage)?
+                .into_iter()
+                .map(|(key, revision)| json!({"key":key, "revision":revision}))
+                .collect();
+            return Ok(json!({"matches": matches}));
+        }
         ("read", []) => {
             let (revision, text) = open()?.read(key).map_err(storage)?;
             return Ok(json!({"key":key,"revision":revision,"text":text}));

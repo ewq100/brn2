@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) saves, reads and restores notes in [SQLite](#3-storage-decision). The [supplier handoff](README.md#replay-the-supplier-handoff) works with scripted participants and four official agent clients in opt-in tests. In-app provider connections are still ahead. Next, [give an agent a small library to investigate](#next-change).
+**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Agent connections still live in tests. Next, [flag a saved draft when its evidence changes](#next-change).
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -140,10 +140,27 @@ Without an input check the old draft saved successfully. Now the caller can name
 
 We ran [the live handoff](tests/handoff/live.rs) from Codex to Kiro and from Copilot to Antigravity, then reversed both pairs. Each client recorded a decision, wrote a draft and revised it after the date changed. BRN reopened the results in fresh processes. Each client reported the requested model, declined an unavailable model and stopped during a separate turn without changing the saved draft.
 
-This establishes a baseline for fictional prompts. The test supplies the evidence. A macOS rule blocks direct access to the test workspace, with separate read and write probes. It leaves the rest of the Mac outside that rule. Stop kills the local client process group. We have yet to test native protocol cancellation, agent-selected evidence, tool permissions or a real personal library. Keep the experiment on synthetic data.
+This establishes a baseline for fictional prompts. The test supplies the evidence. A macOS rule blocks direct access to the test workspace, with separate read and write probes. It leaves the rest of the Mac outside that rule. Stop kills the local client process group. The separate investigation below exercises native cancellation and agent-selected evidence with Codex. Keep all clients on synthetic data.
+
+## Investigation experiment
+
+**Keep search and batched reads for supplier questions.** The [fixture](tests/investigate.rs) contains a superseded report, a corrected delivery report, an owner decision, a later supplier request and an excluded personal note matching the same keyword. The [live agent](tests/investigate/codex.rs) gets the question and tool descriptions. It has to find the dates itself.
+
+We tried each approach twice with Codex `gpt-6.3-astra`, the same question and a 12-call limit. All eight runs cited the three correct revisions, distinguished the confirmed 22 November from the requested 15 November and drafted the agreed date with its reason. Reopening verified the saved text. After an owner edit, the same save path rejected a stale update.
+
+| Tools | Calls per run | Reported total tokens | Elapsed seconds |
+| --- | --- | --- | --- |
+| Search and one key per read | 4 / 4 | 2,639 / 2,639 | 14.8 / 13.0 |
+| Scoped SQL and read | 4 / 5 | 3,271 / 4,188 | 13.5 / 16.2 |
+| Isolated Bash | 2 / 2 | 1,541 / 1,549 | 9.3 / 11.2 |
+| Search and multiple keys per read | 2 / 3 | 1,493 / 2,184 | 10.5 / 11.0 |
+
+Bash combined several opens in one call. Letting the structured read accept multiple keys captured much of that benefit with a smaller interface. The temporary shell used a read-only `brn2` function over synthetic notes. SQL queried an in-memory copy of the allowed rows. We removed both prototypes. Two trials on one small task tell us little about large libraries, other agents or aggregation questions. Revisit those tools when a real task warrants it.
+
+[Replay the retained tests](README.md#replay-an-investigation). The driver limits search hits and checks every key before opening a batch. It uses observed revisions for the save. An account-free test probes the private note by key, in a mixed batch and by search. A separate live test interrupts Codex on a tool request and verifies the draft is unchanged after exit.
 
 ## Next change
 
-Start stage 4 with a small, frozen set of fictional notes. Put the confirmed date, a newer request, a superseded report and an unrelated private note in it. Ask which date the owner committed to and why. This time give the participant a way to find the evidence instead of including the answer in the prompt.
+Start the daily terminal workflow by closing the gap between a successful save and the next session. Save a draft with `--if-current decision 1`, change the decision and reopen the draft. Show which input changed and preserve the draft text. An unrelated change should have no effect.
 
-Build the structured search and read baseline first. Use a scripted participant and the existing CLI save path. Check the answer and source revisions, try to open the excluded note, and verify a changed decision still blocks a stale draft. Then try the same task with a live agent before comparing scoped SQL and isolated Bash. Keep only the simplest approach that works.
+Keep the existing save path. Remember the named inputs for each saved revision, and test a fresh draft, a stale draft, an updated draft and a restore across process restarts. Keep the owner in control of rewriting the text.

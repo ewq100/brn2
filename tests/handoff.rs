@@ -1,4 +1,7 @@
 mod common;
+#[cfg(target_os = "macos")]
+#[path = "common/sandbox.rs"]
+mod sandbox;
 
 use common::Workspace;
 

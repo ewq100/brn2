@@ -44,6 +44,26 @@ impl Notes {
         ).optional()?.ok_or(Error::Missing)
     }
 
+    pub fn search(&self, query: &str) -> Result<Vec<(String, i64)>, Error> {
+        let mut stmt = self.0.prepare(
+            "SELECT key, revision, body FROM revisions
+             JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
+             USING (key, revision) ORDER BY key",
+        )?;
+        // SQLite's built-in lower() only handles ASCII.
+        let query = query.to_lowercase();
+        let mut matches = Vec::new();
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(0)?;
+            let body: String = row.get(2)?;
+            if key.to_lowercase().contains(&query) || body.to_lowercase().contains(&query) {
+                matches.push((key, row.get(1)?));
+            }
+        }
+        Ok(matches)
+    }
+
     pub fn edit(
         &mut self,
         key: &str,
