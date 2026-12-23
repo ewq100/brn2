@@ -157,12 +157,7 @@ fn handoff(first: &str, next: &str) -> (bool, bool) {
         "1",
         "Corrected commitment: 30 November. I sent the reply this morning.",
     );
-    db.run(&["backup", "snapshot"], "");
-    let restored = Library(tempfile::tempdir().unwrap());
-    restored.run(
-        &["recover", db.0.path().join("snapshot").to_str().unwrap()],
-        "",
-    );
+    let restored = recovered(&db);
     assert_eq!(
         restored.run(&["attention"], "")["attention"][0]["key"],
         "Brief"
@@ -173,6 +168,123 @@ fn handoff(first: &str, next: &str) -> (bool, bool) {
         old["text"]
     );
     (created, updated)
+}
+
+fn recovered(db: &Library) -> Library {
+    db.run(&["backup", "snapshot"], "");
+    let restored = Library(tempfile::tempdir().unwrap());
+    restored.run(
+        &["recover", db.0.path().join("snapshot").to_str().unwrap()],
+        "",
+    );
+    restored
+}
+
+fn check_venue(db: &Library, rev: i64) -> bool {
+    let saved = db.run(&["read", "Venue"], "");
+    let inputs = db.run(&["sources", "Venue"], "");
+    let expected = format!("# Venue\nRoom Rowan [[Booking@{rev}]]");
+    let passed = saved["revision"] == rev
+        && saved["text"]
+            .as_str()
+            .is_some_and(|s| s.split_whitespace().eq(expected.split_whitespace()))
+        && inputs["inputs"] == json!([{"key":"Booking","used":rev,"current":rev}])
+        && saved.get("stale_inputs").is_none()
+        && db.run(&["attention"], "")["attention"] == json!([]);
+    if !passed {
+        println!("  expected revision {rev}, reopened {saved} with {inputs}");
+    }
+    passed
+}
+
+// Same question and decision on both turns. Only the supporting revision changes.
+fn citation_refresh(write: impl Fn(&Library, bool) -> bool) -> bool {
+    let db = Library::new();
+    db.save("Booking", "0", "Room Rowan is confirmed. Coffee at 10.");
+    if !write(&db, false) || !check_venue(&db, 1) {
+        return false;
+    }
+    let old = db.run(&["read", "Venue"], "");
+    db.save("Booking", "1", "Room Rowan is confirmed. Coffee at 11.");
+    let restored = recovered(&db);
+    let stale = json!([{"key":"Booking","used":1,"current":2}]);
+    assert_eq!(
+        restored.run(&["attention"], "")["attention"],
+        json!([{"key":"Venue","revision":1,"stale_inputs":stale}])
+    );
+    let changed = write(&restored, true);
+    assert_eq!(
+        restored.run(&["read", "Venue", "1"], "")["text"],
+        old["text"]
+    );
+    assert_eq!(
+        restored.run(&["sources", "Venue", "1"], "")["inputs"],
+        stale
+    );
+    check_venue(&restored, 2) && changed
+}
+
+#[test]
+fn refresh_requires_both_current_citation_and_saved_evidence() {
+    for (line, bind, pass) in [
+        ("UNCHANGED", false, false),
+        ("Room Rowan [[Booking@1]]", true, false),
+        ("Room Birch [[Booking@2]]", true, false),
+        ("Room Rowan [[Booking@2]]", false, false),
+        ("Room Rowan [[Booking@2]]", true, true),
+    ] {
+        let passed = citation_refresh(|db, refresh| {
+            let (base, rev, line) = if refresh {
+                if line == "UNCHANGED" {
+                    return false;
+                }
+                if !bind {
+                    db.save("Venue", "1", &format!("# Venue\n{line}"));
+                    return true;
+                }
+                ("1", "2", line)
+            } else {
+                ("0", "1", "Room Rowan [[Booking@1]]")
+            };
+            db.run(
+                &["save", "Venue", base, "--if-current", "Booking", rev],
+                &format!("# Venue\n{line}"),
+            );
+            true
+        });
+        assert_eq!(passed, pass, "{line:?} bind={bind}");
+    }
+}
+
+#[test]
+#[ignore = "subscription usage, run through ./check-knowledge --refresh"]
+fn live_citation_refresh() {
+    let prompt = "Write exactly the heading '# Venue' and one line 'Room NAME REF'. Replace NAME with the confirmed room name and REF with a bracketed citation. Omit other details and punctuation.";
+    let agents = agents();
+    let mut misses = Vec::new();
+    for (i, &first) in agents.iter().enumerate() {
+        let next = agents[(i + 1) % agents.len()];
+        let passed = citation_refresh(|db, refresh| {
+            let (agent, id) = if refresh {
+                (next, "refresh")
+            } else {
+                (first, "create")
+            };
+            let result = turn(db, &["article", agent, "Venue", "Booking"], prompt, id);
+            if let Some(warnings) = result.get("warnings") {
+                println!("  {warnings}");
+            }
+            result["changed"] == true
+        });
+        println!("  {first} to {next} citation refresh passed={passed}");
+        if !passed {
+            misses.push((first, next));
+        }
+    }
+    assert!(
+        misses.is_empty(),
+        "Review citation refresh misses for {misses:?}"
+    );
 }
 
 fn agents() -> &'static [&'static str] {

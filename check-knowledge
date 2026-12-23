@@ -18,6 +18,10 @@ case "$*" in
             cargo test --frozen --bin brn2 -- --ignored preview_reopens_the_pinned_scan
         fi
         exec cargo test --frozen --test pdf -- --ignored extract_and_render_the_original ;;
+    "--refresh codex"|"--refresh kiro"|"--refresh both")
+        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
+        export BRN_EVAL_AGENT="$2"
+        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_citation_refresh ;;
     "--visual codex"|"--visual kiro"|"--visual both")
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         pdftotext -v
@@ -28,5 +32,5 @@ case "$*" in
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         export BRN_EVAL_AGENT="$2" BRN_EVAL_SIZE="${3:-sample}"
         exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture live_questions ;;
-    *) echo "Usage: ./check-knowledge [--offline | --pdf | --visual codex|kiro|both | --live codex|kiro|both [full]]" >&2; exit 2 ;;
+    *) echo "Usage: ./check-knowledge [--offline | --pdf | --visual codex|kiro|both | --refresh codex|kiro|both | --live codex|kiro|both [full]]" >&2; exit 2 ;;
 esac

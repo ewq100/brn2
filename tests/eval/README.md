@@ -9,6 +9,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge` | All offline tests, plus PDF extraction and rendering when Poppler is available | 0 |
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
 | `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
+| `./check-knowledge --refresh both` | Refresh the citation for an unchanged decision in both client directions | 4 |
 | `./check-knowledge --live both` | Two-way handoff and three questions per client | 10 |
 | `./check-knowledge --live both full` | Two-way handoff and all 48 questions per client | 100 |
 
@@ -48,6 +49,13 @@ The ordinary app uses PATH. For this checkout with local Poppler, launch it with
   wording including citations (ignore whitespace), exact direct dependencies,
   revision, prior text and cleared attention. A failed creation can block the
   refresh. Both remain in the denominator.
+* **Citation refresh.** The separate `--refresh` release test leaves the
+  50-task benchmark unchanged. One client writes a room brief. Only the coffee
+  time changes in the booking. After backup and recovery, the brief must need
+  attention. The next client gets the same room question. The reopened brief
+  must keep the room, cite the new booking revision, record that dependency
+  and clear attention. Its first revision must retain the original text and
+  dependency. An `UNCHANGED` reply fails even if it warns about stale evidence.
 * **No partial credit.** Every scheduled task must pass for exit zero. The
   report includes group totals, both halves of each link pair, elapsed time,
   tool calls and available token counts. A missing usage count is unknown.
