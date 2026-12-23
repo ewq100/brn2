@@ -47,13 +47,30 @@ pub fn render(raw: &[u8]) -> Result<String, Failure> {
     Ok(lines.join("\n"))
 }
 
+pub fn pdf_numbers(raw: &[u8]) -> Result<Vec<usize>, Failure> {
+    let mail = parse(raw)?;
+    Ok(mail
+        .attachments()
+        .enumerate()
+        .filter_map(|(i, part)| {
+            let by_name = part
+                .attachment_name()
+                .is_some_and(|s| s.to_ascii_lowercase().ends_with(".pdf"));
+            let by_type = part.content_type().is_some_and(|t| {
+                t.ctype().eq_ignore_ascii_case("application")
+                    && t.subtype().is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
+            });
+            (by_name || by_type).then_some(i + 1)
+        })
+        .collect())
+}
+
 pub fn attachment(raw: &[u8], number: usize) -> Result<Vec<u8>, Failure> {
     let mail = parse(raw)?;
-    let part = mail.attachments().nth(number - 1).ok_or((
-        4,
-        "missing",
-        "Attachment does not exist.".into(),
-    ))?;
+    let part = number
+        .checked_sub(1)
+        .and_then(|i| mail.attachments().nth(i))
+        .ok_or((4, "missing", "Attachment does not exist.".into()))?;
     let (bytes, problems) = part.decoded_checked();
     if !problems.is_empty() || !part.flags().is_empty() {
         return Err((

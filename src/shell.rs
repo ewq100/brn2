@@ -12,7 +12,8 @@ edit KEY             create or edit in $EDITOR
 draft KEY SOURCE     write a new note based on a source
 review KEY           see changed evidence and update the draft in $EDITOR
 inbox PATH           import Send to BRN captures
-import KEY PATH      capture or refresh text or EML
+import KEY PATH      capture or refresh text, EML or PDF
+process KEY          retry PDF extraction from a saved original
 undo                 reverse the last revision made in this session
 quit                 close BRN";
 
@@ -149,6 +150,21 @@ pub fn start(dir: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+fn show_documents(result: crate::pdf::Processing) {
+    for doc in result.documents {
+        if doc["changed"] == true {
+            println!(
+                "PDF {} · {} pages",
+                printable(doc["key"].as_str().unwrap()),
+                doc["pages"]
+            );
+        }
+    }
+    for warning in result.warnings {
+        println!("Warning: {}", printable(&warning));
+    }
+}
+
 fn execute(
     db: &mut Notes,
     dir: &Path,
@@ -171,6 +187,7 @@ fn execute(
         }
         "" => {}
         _ if arg.is_empty() => println!("{HELP}"),
+        "process" => show_documents(crate::pdf::process(db, arg)?),
         "inbox" => {
             let result = crate::inbox::sync(db, Path::new(arg))?;
             for (key, _) in result.imported {
@@ -179,6 +196,7 @@ fn execute(
             for (key, (_, _, message)) in result.failed {
                 println!("Failed {}: {}", printable(&key), printable(&message));
             }
+            show_documents(result.processing);
             println!("Unchanged: {}", result.unchanged);
         }
         "search" => {
@@ -221,7 +239,9 @@ fn execute(
                 (arg, None)
             };
             let changed = if cmd == "import" {
-                let (revision, changed) = crate::inbox::import(db, key, Path::new(extra.unwrap()))?;
+                let (revision, changed, processing) =
+                    crate::inbox::import(db, key, Path::new(extra.unwrap()))?;
+                show_documents(processing);
                 changed.then_some(revision)
             } else {
                 edit(db, dir, key, cmd == "review", extra)?

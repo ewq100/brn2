@@ -41,6 +41,23 @@ pub struct Note {
     pub inputs: Vec<Input>,
     pub file: Option<String>,
     pub hash: Option<[u8; 32]>,
+    pub pdf: Option<Pdf>,
+}
+
+// Only an actual extraction can grant page access. Markdown, filenames and
+// even a matching list of inputs are never interpreted as an attachment link.
+#[derive(Clone, Copy, Debug)]
+pub struct Pdf {
+    pub attachment: Option<usize>,
+    pub pages: usize,
+    pub automatic: bool,
+}
+
+enum Kind {
+    Note,
+    #[cfg(target_os = "macos")]
+    Article,
+    Pdf(Pdf),
 }
 
 pub struct Input {
@@ -78,6 +95,7 @@ impl Notes {
             FOREIGN KEY (key, revision) REFERENCES revisions,
             FOREIGN KEY (input_key, input_revision) REFERENCES revisions
         ) STRICT;
+        CREATE INDEX IF NOT EXISTS inputs_by_source ON revision_inputs(input_key);
         CREATE TABLE IF NOT EXISTS imports (
             key TEXT NOT NULL,
             revision INTEGER NOT NULL,
@@ -95,6 +113,14 @@ impl Notes {
             hash BLOB NOT NULL REFERENCES originals,
             PRIMARY KEY (key, revision),
             FOREIGN KEY (key, revision) REFERENCES imports
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS pdf_documents (
+            key TEXT NOT NULL, revision INTEGER NOT NULL,
+            attachment INTEGER CHECK(attachment > 0),
+            pages INTEGER NOT NULL CHECK(pages >= 0),
+            automatic INTEGER NOT NULL CHECK(automatic IN (0,1)),
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES revisions
         ) STRICT;
         CREATE TEMP VIEW inputs AS
             SELECT key, revision, input_key, input_revision AS used,
@@ -135,13 +161,25 @@ impl Notes {
     }
 
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
-        let (revision, text, file, hash) = tx
+        let (revision, text, file, hash, pdf) = tx
             .query_row(
-                "SELECT revision, body, path, hash FROM revisions LEFT JOIN imports USING (key,revision)
+                "SELECT revision, body, path, hash, attachment, pages, automatic
+                 FROM revisions LEFT JOIN imports USING (key,revision)
                  LEFT JOIN mail_sources USING (key,revision)
+                 LEFT JOIN pdf_documents USING (key,revision)
                  WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
                 params![key, at],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                |row| {
+                    let pdf = match row.get::<_, Option<u32>>(5)? {
+                        None => None,
+                        Some(pages) => Some(Pdf {
+                            attachment: row.get::<_, Option<u32>>(4)?.map(|n| n as usize),
+                            pages: pages as usize,
+                            automatic: row.get(6)?,
+                        }),
+                    };
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, pdf))
+                },
             )
             .optional()?
             .ok_or(Error::Missing)?;
@@ -158,7 +196,20 @@ impl Notes {
             inputs,
             file,
             hash,
+            pdf,
         })
+    }
+
+    pub fn managed_attachments(&self, source: &str) -> Result<Vec<usize>, Error> {
+        let mut stmt = self.0.prepare(
+            "SELECT attachment FROM pdf_documents p
+             JOIN revision_inputs USING (key,revision)
+             WHERE input_key = ?1 AND p.automatic = 1 AND p.attachment IS NOT NULL
+             AND p.revision = (SELECT max(revision) FROM revisions WHERE key = p.key)",
+        )?;
+        Ok(stmt
+            .query_map([source], |r| Ok(r.get::<_, u32>(0)? as usize))?
+            .collect::<Result<_, _>>()?)
     }
 
     pub fn last_import(&mut self, key: &str) -> Result<Option<Note>, Error> {
@@ -247,7 +298,25 @@ impl Notes {
         body: String,
         inputs: &[(&str, i64)],
     ) -> Result<i64, Error> {
-        self.commit(key, base, Edit::Save { body, file: None }, inputs, true)
+        self.commit(
+            key,
+            base,
+            Edit::Save { body, file: None },
+            inputs,
+            Kind::Article,
+        )
+    }
+
+    pub fn save_pdf(
+        &mut self,
+        key: &str,
+        base: i64,
+        body: String,
+        file: Option<Import>,
+        inputs: &[(&str, i64)],
+        pdf: Pdf,
+    ) -> Result<i64, Error> {
+        self.commit(key, base, Edit::Save { body, file }, inputs, Kind::Pdf(pdf))
     }
 
     pub fn edit(
@@ -257,7 +326,7 @@ impl Notes {
         edit: Edit,
         inputs: &[(&str, i64)],
     ) -> Result<i64, Error> {
-        self.commit(key, base, edit, inputs, false)
+        self.commit(key, base, edit, inputs, Kind::Note)
     }
 
     fn commit(
@@ -266,7 +335,7 @@ impl Notes {
         base: i64,
         edit: Edit,
         inputs: &[(&str, i64)],
-        article: bool,
+        kind: Kind,
     ) -> Result<i64, Error> {
         // Check the target and its inputs under the same writer lock as the insert.
         let tx = self
@@ -291,8 +360,24 @@ impl Notes {
                     "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
                     params![key, next, body],
                 )?;
-                if article {
-                    tx.execute("INSERT INTO articles VALUES (?1, ?2)", params![key, next])?;
+                match kind {
+                    Kind::Note => (),
+                    #[cfg(target_os = "macos")]
+                    Kind::Article => {
+                        tx.execute("INSERT INTO articles VALUES (?1, ?2)", params![key, next])?;
+                    }
+                    Kind::Pdf(pdf) => {
+                        tx.execute(
+                            "INSERT INTO pdf_documents VALUES (?1,?2,?3,?4,?5)",
+                            params![
+                                key,
+                                next,
+                                pdf.attachment.map(|n| n as i64),
+                                pdf.pages as i64,
+                                pdf.automatic
+                            ],
+                        )?;
+                    }
                 }
                 if let Some(source) = file {
                     tx.execute(
@@ -353,6 +438,14 @@ impl Notes {
                 tx.execute(
                     "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
                      SELECT key, ?3, input_key, input_revision FROM revision_inputs
+                     WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
+                // A restore is an owner choice. Keep the image link but stop
+                // automatic refresh from silently undoing that choice.
+                tx.execute(
+                    "INSERT INTO pdf_documents
+                     SELECT key, ?3, attachment, pages, 0 FROM pdf_documents
                      WHERE key = ?1 AND revision = ?2",
                     params![key, from, next],
                 )?;

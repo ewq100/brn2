@@ -1,10 +1,16 @@
 //! Explicit imports only. Leave the capture folder and the helper's receipts alone.
-use crate::{Edit, Failure, Notes, email, input_error, notes, storage, usage};
+use crate::{Edit, Failure, Notes, email, input_error, notes, pdf, storage, usage};
 use sha2::Digest;
 use std::path::Path;
 
-pub fn import(db: &mut Notes, key: &str, file: &Path) -> Result<(i64, bool), Failure> {
-    import_file(db, key, file, false)
+pub fn import(
+    db: &mut Notes,
+    key: &str,
+    file: &Path,
+) -> Result<(i64, bool, pdf::Processing), Failure> {
+    let mut processing = pdf::Processing::default();
+    let (revision, changed) = import_file(db, key, file, false, &mut processing)?;
+    Ok((revision, changed, processing))
 }
 
 fn import_file(
@@ -12,6 +18,7 @@ fn import_file(
     key: &str,
     file: &Path,
     scanning: bool,
+    processing: &mut pdf::Processing,
 ) -> Result<(i64, bool), Failure> {
     let path = file.canonicalize().map_err(input_error)?;
     let source = path.to_str().ok_or_else(usage)?;
@@ -60,10 +67,13 @@ fn import_file(
         path: source.to_owned(),
         original: None,
     };
-    let body = if path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("eml"))
-    {
+    let extension = path.extension().unwrap_or_default();
+    if extension.eq_ignore_ascii_case("pdf") {
+        source.original = Some(std::fs::read(&path).map_err(input_error)?);
+        return pdf::standalone(db, key, previous.as_ref(), source, processing);
+    }
+    let is_email = extension.eq_ignore_ascii_case("eml");
+    let body = if is_email {
         let bytes = std::fs::read(&path).map_err(input_error)?;
         let text = email::render(&bytes)?;
         source.original = Some(bytes);
@@ -76,15 +86,25 @@ fn import_file(
         text
     };
     let base = previous.as_ref().map_or(0, |n| n.revision);
-    if previous.is_some_and(|n| n.text == body && n.hash == source.hash()) {
-        return Ok((base, false));
-    }
-    let edit = Edit::Save {
-        body,
-        file: Some(source),
+    let hash = source.hash();
+    let (rev, changed) = if previous.is_some_and(|n| n.text == body && n.hash == hash) {
+        (base, false)
+    } else {
+        let edit = Edit::Save {
+            body,
+            file: Some(source),
+        };
+        (db.edit(key, base, edit, &[]).map_err(storage)?, true)
     };
-    let rev = db.edit(key, base, edit, &[]).map_err(storage)?;
-    Ok((rev, true))
+    // Saving the original comes first. Retrying an interrupted import can
+    // complete missing documents without duplicating successful extractions.
+    if let Some(hash) = hash {
+        let raw = db.original(hash).map_err(storage)?;
+        let mut result = pdf::process_email(db, key, rev, &raw)?;
+        processing.documents.append(&mut result.documents);
+        processing.warnings.append(&mut result.warnings);
+    }
+    Ok((rev, changed))
 }
 
 // The helper appends its stable message digest or Teams capture UUID to the name.
@@ -93,6 +113,9 @@ fn capture_key(name: &str) -> Option<String> {
     let (stem, extension) = name.rsplit_once('.')?;
     if name.starts_with('.') || stem.trim().is_empty() {
         return None;
+    }
+    if extension.eq_ignore_ascii_case("pdf") {
+        return Some(format!("pdf-{stem}"));
     }
     let email = extension.eq_ignore_ascii_case("eml");
     if let Some((client, rest)) = stem.split_once(" - ")
@@ -111,6 +134,7 @@ pub struct Batch {
     pub imported: Vec<(String, i64)>,
     pub unchanged: usize,
     pub failed: Vec<(String, Failure)>,
+    pub processing: pdf::Processing,
 }
 
 pub fn sync(db: &mut Notes, dir: &Path) -> Result<Batch, Failure> {
@@ -126,7 +150,7 @@ pub fn sync(db: &mut Notes, dir: &Path) -> Result<Batch, Failure> {
     files.sort();
     let mut batch = Batch::default();
     for (key, file) in files {
-        match import_file(db, &key, &file, true) {
+        match import_file(db, &key, &file, true, &mut batch.processing) {
             Ok((revision, true)) => batch.imported.push((key, revision)),
             Ok((_, false)) => batch.unchanged += 1,
             Err(error) => batch.failed.push((key, error)),

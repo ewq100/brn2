@@ -33,12 +33,14 @@ const HELP: &str = "BRN 2 • local note experiment
   brn2 --data-dir DIR ask AGENT KEY...  (macOS, question from stdin)
   brn2 --data-dir DIR article AGENT KEY SOURCE...  (macOS, instructions from stdin)
   brn2 --data-dir DIR inbox CAPTURE_DIR
-  brn2 --data-dir DIR import KEY FILE
+  brn2 --data-dir DIR import KEY FILE  (text, EML or PDF)
+  brn2 --data-dir DIR process KEY  (retry PDFs from the saved original)
   brn2 --data-dir DIR export KEY NEW_FILE [REV]
-  brn2 --data-dir DIR original KEY NEW_EML [REV]
+  brn2 --data-dir DIR original KEY NEW_FILE [REV]
   brn2 --data-dir DIR attachment KEY NUMBER NEW_FILE [REV]
   brn2 --data-dir DIR extract KEY NUMBER NEW_KEY
   brn2 --data-dir DIR page KEY NUMBER PAGE NEW_PNG [REV]
+  brn2 --data-dir DIR render PDF_KEY PAGE NEW_PNG [REV]
   brn2 --data-dir DIR backup DEST_DIR
   brn2 --data-dir DIR recover BACKUP_DIR
   brn2 --data-dir DIR search TEXT
@@ -77,7 +79,7 @@ fn positive(number: &str) -> Result<usize, Failure> {
 fn storage(err: notes::Error) -> Failure {
     match err {
         notes::Error::CorruptOriginal => {
-            (1, "storage", "Original email failed its checksum.".into())
+            (1, "storage", "Original file failed its checksum.".into())
         }
         notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
         notes::Error::Stale(key) => (3, "stale", format!("Read {key:?} again before editing.")),
@@ -104,6 +106,9 @@ fn attention(db: &Notes) -> Result<Value, Failure> {
 
 fn note_json(key: &str, note: notes::Note) -> Value {
     let mut result = json!({"key":key, "revision":note.revision, "text":note.text});
+    if let Some(pdf) = note.pdf {
+        result["pdf"] = json!({"attachment":pdf.attachment,"pages":pdf.pages});
+    }
     let changed: Vec<_> = note
         .inputs
         .iter()
@@ -196,18 +201,23 @@ fn run(args: &[String]) -> Result<Value, Failure> {
                 result["message"] =
                     json!("Some captures failed. Correct them and run inbox again.");
             }
-            return Ok(result);
+            return Ok(batch.processing.report(result));
         }
         ("import", [file]) => {
-            let (revision, changed) = inbox::import(&mut open()?, key, Path::new(file))?;
-            return Ok(json!({"key":key,"revision":revision,"changed":changed}));
+            let (revision, changed, processing) =
+                inbox::import(&mut open()?, key, Path::new(file))?;
+            return Ok(processing.report(json!({"key":key,"revision":revision,"changed":changed})));
+        }
+        ("process", []) => {
+            return Ok(pdf::process(&mut open()?, key)?.report(json!({"key":key})));
         }
         ("extract", [number, target]) if !target.trim().is_empty() => {
             return pdf::extract(&mut open()?, key, positive(number)?, target);
         }
-        ("export" | "original" | "attachment" | "page", args) => {
+        ("export" | "original" | "attachment" | "page" | "render", args) => {
             let (number, page, args) = match (command.as_str(), args) {
                 ("page", [n, p, rest @ ..]) => (Some(positive(n)?), Some(positive(p)?), rest),
+                ("render", [p, rest @ ..]) => (None, Some(positive(p)?), rest),
                 ("attachment", [n, rest @ ..]) => (Some(positive(n)?), None, rest),
                 ("export" | "original", args) => (None, None, args),
                 _ => return Err(usage()),
@@ -221,24 +231,21 @@ fn run(args: &[String]) -> Result<Value, Failure> {
             let at = rest.first().map(|s| revision(s)).transpose()?;
             let mut db = open()?;
             let note = db.read(key, at).map_err(storage)?;
+            let cancel = std::sync::atomic::AtomicBool::new(false);
             let data = if command == "export" {
                 note.text.into_bytes()
+            } else if let (None, Some(page)) = (number, page) {
+                pdf::render(&mut db, &note, page, &cancel)?
             } else {
-                let hash = note.hash.ok_or((
-                    4,
-                    "missing",
-                    "No original email at this revision.".into(),
-                ))?;
+                let hash =
+                    note.hash
+                        .ok_or((4, "missing", "No original file at this revision.".into()))?;
                 let raw = db.original(hash).map_err(storage)?;
-                match number {
-                    Some(n) => email::attachment(&raw, n)?,
-                    None => raw,
+                match (number, page) {
+                    (Some(n), Some(p)) => pdf::page(&email::attachment(&raw, n)?, p, &cancel)?,
+                    (Some(n), None) => email::attachment(&raw, n)?,
+                    _ => raw,
                 }
-            };
-            let data = if let Some(page) = page {
-                pdf::page(&data, page)?
-            } else {
-                data
             };
             let dir = Path::new(file)
                 .parent()

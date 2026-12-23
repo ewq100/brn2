@@ -1,39 +1,76 @@
-//! Extract only a deliberately selected attachment. The original stays in SQLite.
-use crate::{Edit, Failure, Notes, email, storage};
+//! Text is a searchable projection. Only a recorded PDF revision can render a
+//! page, always from its own original or its pinned email input.
+use crate::notes::{Error, Import, Note, Pdf};
+use crate::{Failure, Notes, email, storage};
 use serde_json::{Value, json};
-use std::io::Write;
+use std::io::{Read, Seek, Write};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
-fn poppler(tool: &str, args: &[&str], data: &[u8]) -> Result<Vec<u8>, Failure> {
-    let fail = |e: std::io::Error| {
-        (
-            2,
-            "pdf",
-            format!("Cannot run {tool}. Check Poppler on PATH. {e}"),
-        )
-    };
-    // Feed the renderer an anonymous file. Never pass a source-supplied filename.
-    let mut input = tempfile::tempfile().map_err(fail)?;
-    input.write_all(data).map_err(fail)?;
-    std::io::Seek::rewind(&mut input).map_err(fail)?;
-    let result = Command::new(tool)
-        .args(args)
-        .stdin(Stdio::from(input))
-        .output()
-        .map_err(fail)?;
-    if !result.status.success() || result.stdout.is_empty() {
-        return Err((
-            2,
-            "pdf",
-            format!("{tool} failed. Check Poppler, PDF permissions and page number."),
-        ));
-    }
-    Ok(result.stdout)
+fn problem(message: impl Into<String>) -> Failure {
+    (2, "pdf", message.into())
 }
 
-pub fn page(data: &[u8], page: usize) -> Result<Vec<u8>, Failure> {
+// Anonymous input/output files keep paths supplied by a message out of the
+// command and bound memory use even for a broken or unexpectedly large PDF.
+fn poppler(
+    tool: &str,
+    args: &[&str],
+    data: &[u8],
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, Failure> {
+    let fail =
+        |e: std::io::Error| problem(format!("Cannot run {tool}. Check Poppler on PATH. {e}"));
+    let mut input = tempfile::tempfile().map_err(fail)?;
+    input.write_all(data).map_err(fail)?;
+    input.rewind().map_err(fail)?;
+    let mut output = tempfile::tempfile().map_err(fail)?;
+    let mut child = Command::new(tool)
+        .args(args)
+        .stdin(Stdio::from(input))
+        .stdout(Stdio::from(output.try_clone().map_err(fail)?))
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(fail)?;
+    let started = Instant::now();
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    loop {
+        if let Some(status) = child.try_wait().map_err(fail)? {
+            if !status.success() {
+                return Err(problem(format!(
+                    "{tool} failed. Check PDF permissions and page number."
+                )));
+            }
+            break;
+        }
+        if cancel.load(Ordering::Acquire)
+            || started.elapsed() > Duration::from_secs(30)
+            || output.metadata().map_err(fail)?.len() > LIMIT
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(problem(format!(
+                "{tool} cancelled or exceeded 30 seconds or 16 MiB of output."
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let len = output.metadata().map_err(fail)?.len();
+    if len == 0 || len > LIMIT {
+        return Err(problem(format!(
+            "{tool} returned no output or exceeded 16 MiB."
+        )));
+    }
+    output.rewind().map_err(fail)?;
+    let mut data = Vec::with_capacity(len as usize);
+    output.read_to_end(&mut data).map_err(fail)?;
+    Ok(data)
+}
+
+pub fn page(data: &[u8], page: usize, cancel: &AtomicBool) -> Result<Vec<u8>, Failure> {
     let n = page.to_string();
-    poppler(
+    let png = poppler(
         "pdftoppm",
         &[
             "-png",
@@ -47,9 +84,42 @@ pub fn page(data: &[u8], page: usize) -> Result<Vec<u8>, Failure> {
             "-",
         ],
         data,
-    )
+        cancel,
+    )?;
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Err(problem("pdftoppm returned an invalid PNG."));
+    }
+    Ok(png)
 }
 
+pub fn render(
+    db: &mut Notes,
+    note: &Note,
+    number: usize,
+    cancel: &AtomicBool,
+) -> Result<Vec<u8>, Failure> {
+    let pdf = note
+        .pdf
+        .filter(|d| (1..=d.pages).contains(&number))
+        .ok_or_else(|| problem("Choose a page of a processed PDF note."))?;
+    let data = if let Some(index) = pdf.attachment {
+        let [input] = note.inputs.as_slice() else {
+            return Err(problem("Missing email link."));
+        };
+        let email = db.read(&input.key, Some(input.used)).map_err(storage)?;
+        email::attachment(&original(db, &email)?, index)?
+    } else {
+        original(db, note)?
+    };
+    page(&data, number, cancel)
+}
+
+fn original(db: &Notes, note: &Note) -> Result<Vec<u8>, Failure> {
+    let hash = note
+        .hash
+        .ok_or((4, "missing", "No original at this revision.".into()))?;
+    db.original(hash).map_err(storage)
+}
 fn sections(text: &str) -> (String, usize, Vec<usize>) {
     let mut body = String::new();
     let mut missing = Vec::new();
@@ -67,6 +137,234 @@ fn sections(text: &str) -> (String, usize, Vec<usize>) {
     (body, pages, missing)
 }
 
+fn text(data: &[u8]) -> Result<(String, usize, Vec<usize>), Failure> {
+    if !data[..data.len().min(1024)]
+        .windows(5)
+        .any(|s| s == b"%PDF-")
+    {
+        return Err(problem("Expected a PDF header. Check the original file."));
+    }
+    let output = poppler(
+        "pdftotext",
+        &["-layout", "-enc", "UTF-8", "-", "-"],
+        data,
+        &AtomicBool::new(false),
+    )?;
+    let text = std::str::from_utf8(&output).map_err(|_| problem("Invalid text from pdftotext."))?;
+    Ok(sections(text))
+}
+
+const CHECK: &str = "Check marks, figures and table alignment against the original.";
+
+#[derive(Default)]
+pub struct Processing {
+    pub documents: Vec<Value>,
+    pub warnings: Vec<String>,
+}
+
+impl Processing {
+    pub fn report(self, mut result: Value) -> Value {
+        if !self.documents.is_empty() {
+            result["documents"] = Value::Array(self.documents);
+        }
+        if !self.warnings.is_empty() {
+            result["warnings"] = json!(self.warnings);
+        }
+        result
+    }
+}
+
+// Store the file even when Poppler is missing, so process can retry offline.
+pub fn standalone(
+    db: &mut Notes,
+    key: &str,
+    previous: Option<&Note>,
+    file: Import,
+    result: &mut Processing,
+) -> Result<(i64, bool), Failure> {
+    let bytes = file
+        .original
+        .as_deref()
+        .ok_or_else(|| problem("Missing PDF."))?;
+    let base = previous.map_or(0, |n| n.revision);
+    let same = previous.is_some_and(|n| n.hash == file.hash());
+    if same
+        && let Some(doc) = previous.and_then(|n| n.pdf)
+        && doc.pages > 0
+    {
+        result
+            .documents
+            .push(json!({"key":key,"revision":base,"changed":false,"pages":doc.pages}));
+        return Ok((base, false));
+    }
+    let (body, pages, missing) = match text(bytes) {
+        Ok((body, pages, missing)) => (format!("PDF text. {CHECK}{body}"), pages, missing),
+        Err((_, _, message)) => {
+            result
+                .warnings
+                .push(format!("{key}: {message} Retry with process."));
+            if same {
+                return Ok((base, false));
+            }
+            (
+                "PDF text unavailable. The original is saved. Retry with process.".into(),
+                0,
+                vec![],
+            )
+        }
+    };
+    let pdf = Pdf {
+        attachment: None,
+        pages,
+        automatic: false,
+    };
+    let rev = db
+        .save_pdf(key, base, body, Some(file), &[], pdf)
+        .map_err(storage)?;
+    result.documents.push(
+        json!({"key":key,"revision":rev,"changed":true,"pages":pages,"without_text":missing}),
+    );
+    Ok((rev, true))
+}
+
+pub fn process(db: &mut Notes, key: &str) -> Result<Processing, Failure> {
+    let note = db.read(key, None).map_err(storage)?;
+    let raw = original(db, &note)?;
+    let mut result = Processing::default();
+    if note.pdf.is_some() {
+        let file = Import {
+            path: note
+                .file
+                .clone()
+                .ok_or_else(|| problem("Missing PDF import."))?,
+            original: Some(raw),
+        };
+        standalone(db, key, Some(&note), file, &mut result)?;
+        return Ok(result);
+    }
+    process_email(db, key, note.revision, &raw)
+}
+
+pub fn process_email(
+    db: &mut Notes,
+    key: &str,
+    revision: i64,
+    raw: &[u8],
+) -> Result<Processing, Failure> {
+    let mut result = Processing::default();
+    let mut pending = db.managed_attachments(key).map_err(storage)?;
+    for number in email::pdf_numbers(raw)? {
+        let target = format!("{key}-pdf-{number}");
+        let part = Attachment {
+            source: key,
+            used: revision,
+            number,
+            raw,
+        };
+        match part.save(db, &target, true) {
+            Ok(document) => {
+                result.documents.push(document);
+                pending.retain(|n| *n != number);
+            }
+            Err((_, _, message)) => result.warnings.push(format!("{target}: {message}")),
+        }
+    }
+    // A changed message may remove or break a PDF. Retire its old projection
+    // so search and articles cannot keep relying on it as current evidence.
+    for number in pending {
+        let target = format!("{key}-pdf-{number}");
+        let previous = db.read(&target, None).map_err(storage)?;
+        if previous
+            .pdf
+            .is_some_and(|d| d.automatic && d.attachment == Some(number))
+            && previous
+                .inputs
+                .iter()
+                .any(|i| i.key == key && i.used != revision)
+        {
+            let body = format!(
+                "Attachment {number} is absent or unreadable in [[{key}@{revision}]]. See the earlier revision for the previous PDF."
+            );
+            let pdf = Pdf {
+                attachment: Some(number),
+                pages: 0,
+                automatic: true,
+            };
+            let revision = db
+                .save_pdf(
+                    &target,
+                    previous.revision,
+                    body,
+                    None,
+                    &[(key, revision)],
+                    pdf,
+                )
+                .map_err(storage)?;
+            result
+                .documents
+                .push(json!({"key":target,"revision":revision,"changed":true,"pages":0}));
+        }
+    }
+    Ok(result)
+}
+
+struct Attachment<'a> {
+    source: &'a str,
+    used: i64,
+    number: usize,
+    raw: &'a [u8],
+}
+
+impl Attachment<'_> {
+    fn save(&self, db: &mut Notes, target: &str, automatic: bool) -> Result<Value, Failure> {
+        let Self {
+            source,
+            used,
+            number,
+            raw,
+        } = *self;
+        let base = match db.read(target, None) {
+            Err(Error::Missing) => 0,
+            Err(e) => return Err(storage(e)),
+            Ok(note) => {
+                let conflict = || {
+                    (3,"stale","PDF target contains a different note or owner edits. Use extract with a new key.".into())
+                };
+                let Some(pdf) = note.pdf.filter(|p| p.attachment == Some(number)) else {
+                    return Err(conflict());
+                };
+                let Some(input) = note.inputs.iter().find(|i| i.key == source) else {
+                    return Err(conflict());
+                };
+                if input.used == used && pdf.pages > 0 {
+                    return Ok(
+                        json!({"key":target,"revision":note.revision,"pages":pdf.pages,"changed":false}),
+                    );
+                }
+                if !automatic || !pdf.automatic {
+                    return Err(conflict());
+                }
+                note.revision
+            }
+        };
+        let data = email::attachment(raw, number)?;
+        let (sections, pages, missing) = text(&data)?;
+        let body =
+            format!("PDF text from [[{source}@{used}]], attachment {number}.\n{CHECK}{sections}");
+        let pdf = Pdf {
+            attachment: Some(number),
+            pages,
+            automatic,
+        };
+        let revision = db
+            .save_pdf(target, base, body, None, &[(source, used)], pdf)
+            .map_err(storage)?;
+        Ok(
+            json!({"key":target,"revision":revision,"changed":true,"pages":pages,"without_text":missing}),
+        )
+    }
+}
+
 pub fn extract(
     db: &mut Notes,
     source: &str,
@@ -74,46 +372,15 @@ pub fn extract(
     target: &str,
 ) -> Result<Value, Failure> {
     let note = db.read(source, None).map_err(storage)?;
-    let hash = note
-        .hash
-        .ok_or((4, "missing", "No original email at this revision.".into()))?;
-    let data = email::attachment(&db.original(hash).map_err(storage)?, number)?;
-    let output = poppler("pdftotext", &["-layout", "-enc", "UTF-8", "-", "-"], &data)?;
-    let text =
-        String::from_utf8(output).map_err(|_| (2, "pdf", "Invalid text from pdftotext.".into()))?;
-    let (sections, pages, missing) = sections(&text);
-    let used = note.revision;
-    let body = format!(
-        "PDF text from [[{source}@{used}]], attachment {number}.\nCheck marks, figures and table alignment against the original.{sections}"
-    );
-    let (revision, changed) = match db.read(target, None) {
-        Ok(existing)
-            if existing.text == body
-                && existing
-                    .inputs
-                    .iter()
-                    .any(|i| i.key == source && i.used == used) =>
-        {
-            (existing.revision, false)
-        }
-        Ok(_) => return Err((3, "stale", "Choose a new key for the extracted PDF.".into())),
-        Err(crate::notes::Error::Missing) => (
-            db.edit(
-                target,
-                0,
-                Edit::Save { body, file: None },
-                &[(source, used)],
-            )
-            .map_err(storage)?,
-            true,
-        ),
-        Err(e) => return Err(storage(e)),
-    };
-    Ok(
-        json!({"key":target,"revision":revision,"changed":changed,"pages":pages,"without_text":missing}),
-    )
+    let raw = original(db, &note)?;
+    Attachment {
+        source,
+        used: note.revision,
+        number,
+        raw: &raw,
+    }
+    .save(db, target, false)
 }
-
 #[test]
 fn keep_page_numbers_and_table_spacing() {
     let (body, pages, missing) = sections("A   B\n\x0c\x0cC\x0c\x0c");
