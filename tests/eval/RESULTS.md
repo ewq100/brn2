@@ -129,3 +129,25 @@ available. After we clarified when to use the page tool, a follow-up explicitly
 asking each client to check that row against the original used three calls
 and just the page 57 image. Both confirmed the values. The wording and task
 changed for this last check. Each trial ran once.
+
+### Following references back to an assignment
+
+We tried two new questions with 15 selected notes and one excluded note.
+One decision depended on a dispatch allocation and a gate list. The other
+needed a lending decision and a term policy. The initial note did not say
+where to look next. Every trial required the correct answer and the three
+supporting revisions. A separate [offline test](../investigate.rs) checks
+that reading one note cannot expose an excluded backlink, a different
+revision or the text of an unopened note.
+
+| What the client saw | Codex notes opened, gate / term | Kiro notes opened, gate / term |
+| --- | --- | --- |
+| Existing search and read | 5 / 15 | 5 / 15 |
+| Read also returned backlinks in the selection | 3 / 5 | 12 / 5 |
+| Backlinks plus an instruction to start with search | 3 / 3 | 3 / 4 |
+
+Both clients got all answers and citations right. In the last run Codex
+used four calls for each question. Kiro used four and six. Each combination
+ran once. The last trial used a general search instruction, now limited
+to focused questions with more keys than fit in one read. These two examples
+are separate from the 50-task benchmark.

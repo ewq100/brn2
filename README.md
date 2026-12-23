@@ -421,7 +421,11 @@ cargo run -q --frozen -- --data-dir "$work" sources Status
   the reported profile and model. The CLI controls billing and session retention.
 
 BRN sends the question and selected keys. Both clients can search and read
-the selected snapshots. Selecting a PDF note also allows the provider to
+the selected snapshots. When an agent reads a note, it also sees the names
+of other selected notes that link to that version. It must open each one
+to read it. A backlink from an unselected note stays private.
+
+Selecting a PDF note also allows the provider to
 request its page images after reading the note. Selecting the parent email
 alone grants no access to the PDF pages. BRN takes the attachment number
 and source revision from SQLite. The provider cannot choose an arbitrary file.
@@ -444,7 +448,14 @@ updates a Markdown article. Updates also send the prior generated article.
 Include all previous source keys. BRN validates `[[key@revision]]` citations
 against opened evidence and checks for competing edits before saving.
 An outdated source blocks publication until you update that source.
-Matching citations do not establish factual accuracy. A manual edit protects
+If an agent leaves an article unchanged while its citations are still out
+of date, BRN keeps the existing article and names the evidence to review.
+
+BRN checks simple English confirmations like “Confirmed 15 November” beside
+their citations. It rejects the article if each cited source explicitly
+contradicts the date or only proposes it. This narrow check skips uncertain
+wording and image evidence. Check the original for other claims, competing
+decisions and dates in other formats. A manual edit protects
 that revision against automatic replacement. Copilot and Antigravity remain
 handoff experiments.
 

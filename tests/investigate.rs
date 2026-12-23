@@ -5,6 +5,8 @@ mod client;
 #[path = "investigate/codex.rs"]
 mod codex;
 mod common;
+#[path = "../src/references.rs"]
+mod references;
 #[cfg(target_os = "macos")]
 #[path = "../src/sandbox.rs"]
 mod sandbox;
@@ -153,6 +155,38 @@ fn scope_covers_search_and_direct_reads() {
         json!({"error":"unavailable"})
     );
     assert!(lib.scope.opened.is_empty());
+}
+
+#[test]
+fn backlinks_are_hints_within_the_selected_snapshot_not_additional_reads() {
+    let w = Workspace::new();
+    for (key, text) in [
+        ("Order", "Request"),
+        ("First", "Allocates [[Order]] and [[Order@1]]."),
+        ("Second", "Confirms [[Order@1]]."),
+        ("Other", "Refers to [[Order@2]] or [[Order copy]]."),
+        ("Excluded", "Private reference [[Order]]."),
+    ] {
+        w.run(&["save", key, "0"], text, 0);
+    }
+    let mut scope = Scope::default();
+    for key in ["Second", "Other", "Order", "First"] {
+        scope.add(w.run(&["read", key], "", 0));
+    }
+    w.run(&["save", "First", "1"], "Unrelated correction", 0);
+    w.run(&["save", "Order", "1"], "Different request", 0);
+    let result = scope.call("read", &json!({"keys":["Order"]}));
+    assert_eq!(result["notes"][0]["backlinks"], json!(["First", "Second"]));
+    assert!(!result.to_string().contains("Excluded"));
+    assert!(!result.to_string().contains("Allocates"));
+    assert_eq!(scope.opened.keys().collect::<Vec<_>>(), ["Order"]);
+    assert_eq!(
+        scope.call("read", &json!({"keys":["Excluded"]}))["error"],
+        "unavailable"
+    );
+    let opened = scope.call("read", &json!({"keys":["First"]}));
+    assert_eq!(opened["notes"][0]["revision"], 1);
+    assert!(opened["notes"][0].get("backlinks").is_none());
 }
 
 #[test]

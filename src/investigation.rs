@@ -40,6 +40,9 @@ pub fn ask_cancellable(
     };
     let mut tools = scope::tools().to_vec();
     let mut prompt = String::new();
+    if keys.len() > scope::READ_LIMIT {
+        prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed. A link alone is not evidence.\n");
+    }
     let has_pdf = notes.iter().any(|n| n.pdf.is_some_and(|p| p.pages > 0));
     if notes
         .iter()

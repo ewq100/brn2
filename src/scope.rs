@@ -3,6 +3,8 @@
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub const READ_LIMIT: usize = 12;
+
 // Keep a long report from filling a client tool response before it reaches
 // the relevant page. Only the local projection has a trusted PDF page count.
 pub const PDF_PREVIEW_LIMIT: usize = 16 * 1024;
@@ -60,6 +62,26 @@ impl Scope {
         self.notes.insert(key.to_owned(), visible);
     }
 
+    fn open(&self, key: &str, page: Option<usize>) -> Option<Value> {
+        let mut note = read(self.notes.get(key)?, page)?;
+        let revision = note["revision"].as_i64()?;
+        // Derive hints only from this turn's selected text. A backlink
+        // neither opens a source nor follows a citation to another revision.
+        let mut backlinks = Vec::new();
+        for (source, other) in &self.notes {
+            if source != key
+                && crate::references::in_text(other["text"].as_str()?)
+                    .any(|(target, pin)| target == key && pin.unwrap_or(revision) == revision)
+            {
+                backlinks.push(source);
+            }
+        }
+        if !backlinks.is_empty() {
+            note["backlinks"] = json!(backlinks);
+        }
+        Some(note)
+    }
+
     pub fn call(&mut self, tool: &str, args: &Value) -> Value {
         let denied = json!({"error":"unavailable"});
         match tool {
@@ -97,7 +119,7 @@ impl Scope {
                 let Some(keys) = args["keys"].as_array() else {
                     return denied;
                 };
-                if !(1..=12).contains(&keys.len()) {
+                if !(1..=READ_LIMIT).contains(&keys.len()) {
                     return denied;
                 }
                 let page = match args.get("page") {
@@ -115,7 +137,7 @@ impl Scope {
                 }
                 let Some(notes) = keys
                     .iter()
-                    .map(|k| read(self.notes.get(k.as_str()?)?, page))
+                    .map(|k| self.open(k.as_str()?, page))
                     .collect::<Option<Vec<_>>>()
                 else {
                     return denied;
@@ -139,9 +161,9 @@ pub fn tools() -> [Value; 2] {
         json!({"name":"search","description":"Find selected notes by case-insensitive substring in key or text. PDF hits include matching page numbers.",
             "inputSchema":{"type":"object","properties":{"query":{"type":"string"}},
                 "required":["query"],"additionalProperties":false}}),
-        json!({"name":"read","description":"Open selected notes by exact key. Long PDFs return a partial first page. For specific PDF text, use search then read with one key and the 1-based page number.",
+        json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long PDFs return a partial first page. For specific PDF text, use search then read with one key and the 1-based page number.",
             "inputSchema":{"type":"object","properties":{"keys":{
-                "type":"array","items":{"type":"string"},"minItems":1,"maxItems":12},
+                "type":"array","items":{"type":"string"},"minItems":1,"maxItems":READ_LIMIT},
                 "page":{"type":"integer","minimum":1}},
                 "required":["keys"],"additionalProperties":false}}),
     ]

@@ -9,6 +9,7 @@ mod investigation;
 mod knowledge;
 mod notes;
 mod pdf;
+mod references;
 #[cfg(target_os = "macos")]
 mod sandbox;
 #[cfg(target_os = "macos")]

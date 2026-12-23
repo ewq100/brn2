@@ -2,6 +2,8 @@
 #[cfg(target_os = "macos")]
 #[path = "eval/live.rs"]
 mod live;
+#[path = "../src/references.rs"]
+mod references;
 #[path = "../src/scope.rs"]
 mod scope;
 #[path = "eval/score.rs"]
