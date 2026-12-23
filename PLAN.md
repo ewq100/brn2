@@ -187,6 +187,27 @@ With the [two-page fixture](examples/order.eml), Poppler kept the table columns 
 
 Codex and Kiro can investigate the same snapshots. A read-only answer stays in the terminal. An explicit article request checks citations against the revisions actually opened and rechecks the target and sources before saving. The [article journey](tests/knowledge.rs) covers concurrent edits. We also used Codex to create and refresh a fictional delivery article, then Kiro to revise it after a request changed.
 
+### Reading PDF pages with Codex and Kiro
+
+**Keep searchable text and let the agent request individual pages.** In a temporary build we ran Codex (`gpt-6.3-astra`) and Kiro (`claude-opus-5.5`) on three fictional emails with PDF attachments. We used the [sample](examples/order.eml), a second two-page report with different answers and a sparse 50-page report with an index. No real mail went to either provider.
+
+Ask for the requested and confirmed dates, total units, cost with arithmetic, checked transport mode and gate on the scanned addendum. Require a citation to the email or PDF page and “unknown” for missing evidence. For the sample, check for 15 and 22 November, 48 units, 28 × 20 + 20 × 10 = 760, Ferry on page 1 and gate 7 on page 2.
+
+| Evidence available | Codex facts | Kiro facts | Mean seconds, Codex / Kiro |
+| --- | ---: | ---: | ---: |
+| Selected email and PDF text | 12/18 | 12/18 | 14.8 / 11.3 |
+| Original EML, isolated Bash and PNG viewer | 18/18 | 18/18* | 20.3 / 20.9 |
+| Selected text and a page image tool | 18/18 | 18/18 | 16.3 / 15.8 |
+| Same tools with the text-first instruction below | 18/18 | 18/18 | 14.2 / 14.5 |
+
+\* Kiro wrote 1,760 in one answer and corrected it to 760 at the end. We scored final facts and checked sources by hand. Both agents consistently marked the checkbox and scan unknown on text alone. With Bash, both used Python to unpack the email and Poppler to extract text and render pages. The viewer let them see the marks.
+
+> Read the extracted text first. Only open page images for facts that the text leaves unresolved.
+
+On the indexed report both agents initially opened pages 1, 13, 37 and 49. With that instruction Codex opened just the checkbox on 37 and scan on 49. Kiro also checked the table on 13. Both got 75 units, 879.50, Rail and delivery gate 12B, distinguishing it from visitor gate 4. Codex reported 39,813 tokens before the instruction and 16,400 after. Kiro reported 0.796 and 0.699 credits respectively. These units are provider-specific.
+
+Each combination ran once per report, 24 live turns in total. Times include client startup and any agent-run extraction. BRN's one-time import and extraction took 41–70 ms separately. The cases share a task and two share a layout. Treat timings as observations. The page and shell tools were temporary prototypes. The released agent interface still reads text only.
+
 ## Next change
 
-Test visual evidence from Terminal. The sample asks for 15 November, confirms 22 November on page 1, marks Ferry and specifies gate 7 on a scanned page. Compare page text alone with selected page images or local OCR. Check the cited answers, what each provider saw, time and usage before expanding the tool set. Keep inbox files intact and leave the Mac app deferred.
+Expose the existing page renderer to Codex and Kiro for a selected PDF attachment. Start with `ask`, use the text-first instruction and show which attachment revision and pages the agent saw. Check that the selected revision survives a later import and that an unselected attachment stays inaccessible. Replay the sample with both clients, then try a forwarded thread and an unfamiliar scan. Carry the page references into saved articles and test that a changed source flags the draft after restart. Keep the Mac app deferred.
