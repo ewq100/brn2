@@ -44,6 +44,8 @@ enum Page {
 
 #[derive(PartialEq, Copy, Clone)]
 enum Prompt {
+    #[cfg(target_os = "macos")]
+    PdfPage(usize),
     Import,
     Search,
     Create,
@@ -173,6 +175,11 @@ impl<'a> App<'a> {
 
     fn key(&self) -> Option<&str> {
         self.keys.get(self.index).map(String::as_str)
+    }
+
+    fn pdf_pages(&self) -> Option<usize> {
+        let pages = self.reader_note()?.pdf?.pages;
+        (cfg!(target_os = "macos") && pages > 0).then_some(pages)
     }
 
     fn reload(&mut self, prefer: Option<&str>) -> Result<(), Failure> {
@@ -668,6 +675,21 @@ impl<'a> App<'a> {
                         self.prompt = None;
                     }
                     match prompt {
+                        #[cfg(target_os = "macos")]
+                        Prompt::PdfPage(pages) => {
+                            let page = text
+                                .parse::<usize>()
+                                .ok()
+                                .filter(|n| (1..=pages).contains(n));
+                            let Some(page) = page else {
+                                self.prompt = Some(prompt);
+                                self.notice = format!("Enter a page from 1 to {pages}");
+                                return Ok(None);
+                            };
+                            if let Some((key, revision)) = self.reader_revision() {
+                                self.render_page(key, revision, page)?;
+                            }
+                        }
                         Prompt::Import => self.queue_import(&text)?,
                         Prompt::Search => {
                             self.query = Some(text);
@@ -779,6 +801,16 @@ impl<'a> App<'a> {
             Char('c') => self.prompt(Prompt::Capture),
             Char('i') => self.prompt(Prompt::Import),
             Char('I') => self.show(Page::Inbox),
+            #[cfg(target_os = "macos")]
+            Char('p') => {
+                if let Some(pages) = self.pdf_pages() {
+                    if !self.rendering_page() {
+                        self.prompt(Prompt::PdfPage(pages));
+                    }
+                } else {
+                    self.notice = "Choose a processed PDF to preview a page.".into();
+                }
+            }
             #[cfg(target_os = "macos")]
             Char('v')
                 if matches!(

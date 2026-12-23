@@ -31,8 +31,9 @@ The installer replaces the command and leaves the library alone.
 
 1. Press **i**, type `examples/order.eml`, and press **Enter**.
 2. Press **/**, type `22 November` and press **Enter**. Open the PDF note.
-   Page 1 shows a marked transport mode. Page 2 is a scan. Press **v** to
-   inspect a temporary copy in Preview. Editing that copy leaves BRN intact.
+   Page 1 shows a marked transport mode. To see the scan on page 2, press
+   **p**, type `2` and press **Enter**. Press **v** for the whole PDF.
+   Preview opens temporary copies. Edits there leave BRN intact.
 3. Press **Esc** to leave search. Mark the email and PDF with **Space**.
    Use **@** to jump to either note. A marked PDF allows access to its page
    images. Marking the email alone shares its text and attachment names.

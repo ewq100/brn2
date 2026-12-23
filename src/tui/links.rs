@@ -11,7 +11,10 @@ pub(super) struct Visit {
 }
 
 pub(super) fn reader_key(c: char) -> bool {
-    matches!(c, '@' | '1' | 'l' | 'j' | 'k' | 'm' | 't' | 'M' | 'x' | 'v')
+    matches!(
+        c,
+        '@' | '1' | 'l' | 'j' | 'k' | 'm' | 't' | 'M' | 'x' | 'v' | 'p'
+    )
 }
 
 pub(super) fn available(link: &notes::Link) -> bool {
@@ -28,19 +31,23 @@ impl App<'_> {
         }
     }
 
-    pub(super) fn open_links(&mut self) -> Result<(), Failure> {
-        // Use the revision actually on screen, even if another writer has saved since.
-        let Some(note) = self.reader_note() else {
-            self.notice = "Open a note to browse its links.".into();
-            return Ok(());
-        };
-        let revision = note.revision;
+    // Use the revision on screen, even if another writer has saved since.
+    pub(super) fn reader_revision(&self) -> Option<(String, i64)> {
+        let revision = self.reader_note()?.revision;
         let key = self
             .trail
             .last()
-            .map(|v| &v.link.key)
-            .unwrap_or_else(|| &self.keys[self.index]);
-        let links = self.db.links(key, Some(revision)).map_err(storage)?;
+            .map(|v| v.link.key.as_str())
+            .or_else(|| self.key())?;
+        Some((key.to_owned(), revision))
+    }
+
+    pub(super) fn open_links(&mut self) -> Result<(), Failure> {
+        let Some((key, revision)) = self.reader_revision() else {
+            self.notice = "Open a note to browse its links.".into();
+            return Ok(());
+        };
+        let links = self.db.links(&key, Some(revision)).map_err(storage)?;
         self.picker = Some(Picker::links(links));
         Ok(())
     }

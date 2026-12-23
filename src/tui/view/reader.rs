@@ -26,6 +26,7 @@ WRITE
 i               Import a file or scan a folder
 I               Inbox location and latest results
 v               View PDF or next inspected page on macOS
+p               Open a PDF page by number on macOS
 c               Capture a note or resume a draft
 Ctrl S          Save capture
 Ctrl D twice    Discard draft

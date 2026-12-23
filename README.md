@@ -74,6 +74,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | c | Capture or resume a note inside BRN. |
 | i, I | Import a file or folder, show watched folder and processing results. |
 | v | Open the PDF in Preview. In an answer or Sources, cycle the inspected pages. |
+| p | Enter a page number to open that page from the PDF revision on screen. |
 | n, e, r, u | Create, edit, review changed inputs, undo the last revision. |
 | s, f, R | Compare sources, toggle full text when evidence changed, reload. |
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |

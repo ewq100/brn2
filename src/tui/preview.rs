@@ -77,7 +77,7 @@ impl Preview {
                 .unwrap_or_else(|_| Err((2, "pdf", "Page rendering stopped.".into())))
                 .and_then(|(label, png)| {
                     self.show(&png, ".png", open)?;
-                    Ok(format!("Opened {label} · v  Next inspected page"))
+                    Ok(format!("Opened {label}"))
                 }),
         )
     }
@@ -125,35 +125,56 @@ impl App<'_> {
         Some(page.clone())
     }
 
+    pub(super) fn rendering_page(&mut self) -> bool {
+        if self.preview.pending.is_some() {
+            self.notice = "Rendering a page…".into();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn render_page(
+        &mut self,
+        key: String,
+        revision: i64,
+        page: usize,
+    ) -> Result<(), Failure> {
+        let dir = self.dir.to_owned();
+        let cancel = self.preview.cancel.clone();
+        let label = format!("{key} · v{revision} · page {page}");
+        self.notice = format!("Rendering {label}…");
+        let hint = if matches!(self.page, Page::Answer | Page::Sources) {
+            "v  Next inspected page"
+        } else {
+            "p  Choose page"
+        };
+        self.preview.pending = Some(
+            std::thread::Builder::new()
+                .name("brn-preview".into())
+                .spawn(move || {
+                    let mut db = Notes::open(&dir).map_err(storage)?;
+                    let note = db.read(&key, Some(revision)).map_err(storage)?;
+                    let png = crate::pdf::render(&mut db, &note, page, &cancel)?;
+                    Ok((format!("{label} · {hint}"), png))
+                })
+                .map_err(input_error)?,
+        );
+        Ok(())
+    }
+
     pub(super) fn preview_pdf(
         &mut self,
         open: impl FnOnce(&Path) -> std::io::Result<()>,
     ) -> Result<(), Failure> {
         if matches!(self.page, Page::Answer | Page::Sources) {
-            if self.preview.pending.is_some() {
-                self.notice = "Rendering a page…".into();
+            if self.rendering_page() {
                 return Ok(());
             }
             let Some((key, revision, page)) = self.next_page() else {
                 self.notice = "No inspected pages here.".into();
                 return Ok(());
             };
-            let dir = self.dir.to_owned();
-            let cancel = self.preview.cancel.clone();
-            let label = format!("{key} · v{revision} · page {page}");
-            self.notice = format!("Rendering {label}…");
-            self.preview.pending = Some(
-                std::thread::Builder::new()
-                    .name("brn-preview".into())
-                    .spawn(move || {
-                        let mut db = Notes::open(&dir).map_err(storage)?;
-                        let note = db.read(&key, Some(revision)).map_err(storage)?;
-                        let png = crate::pdf::render(&mut db, &note, page as usize, &cancel)?;
-                        Ok((label, png))
-                    })
-                    .map_err(input_error)?,
-            );
-            return Ok(());
+            return self.render_page(key, revision, page as usize);
         }
         let note = match self.page {
             Page::History => self.history.as_ref(),

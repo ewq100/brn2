@@ -33,6 +33,9 @@ impl Picker {
             if cfg!(target_os = "macos") && app.reader_note().is_some_and(|n| n.pdf.is_some()) {
                 items.push(('v', "View PDF in Preview"));
             }
+            if app.pdf_pages().is_some() {
+                items.push(('p', "Open PDF page in Preview"));
+            }
             items.extend([
                 (
                     '1',

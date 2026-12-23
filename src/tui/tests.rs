@@ -470,14 +470,29 @@ fn preview_of_an_old_pdf_uses_its_own_bytes_and_leaves_no_copy_after_quit() {
                 &[],
                 Pdf {
                     attachment: None,
-                    pages: 1,
+                    pages: if n == 0 { 1 } else { 0 },
                     automatic: false,
                 },
             )
             .unwrap();
     }
     app.reload(None).unwrap();
+    assert!(!draw(&mut app, 42, 10).contains("p PDF page"));
+    press(&mut app, &[Char('p')]);
+    assert!(app.prompt.is_none());
     press(&mut app, &[Char('h')]);
+    assert!(draw(&mut app, 42, 10).contains("p PDF page"));
+    press(&mut app, &[Char('p'), Char('0'), Enter]);
+    assert!(draw(&mut app, 42, 10).contains("Enter a page from 1 to 1"));
+    assert_eq!(app.input.text, "0");
+    press(
+        &mut app,
+        &[Backspace, Char('2'), Enter, Backspace, Char('x'), Enter],
+    );
+    assert_eq!(app.input.text, "x");
+    assert!(app.prompt.is_some());
+    press(&mut app, &[Esc]);
+    assert!(app.prompt.is_none());
     let mut preview = PathBuf::new();
     app.preview_pdf(|path| {
         preview = path.to_owned();
@@ -536,8 +551,12 @@ fn view_only_the_recorded_pages_of_an_answer_or_saved_source() {
         .unwrap();
     save(&mut app.db, "Report", 1, "Replacement", &[]);
     app.reload(Some("Brief")).unwrap();
+    press(&mut app, &[Char('p')]);
+    assert!(app.prompt.is_none());
     press(&mut app, &[Char('s')]);
     assert!(draw(&mut app, 100, 24).contains("View inspected page"));
+    press(&mut app, &[Char('p')]);
+    assert!(app.prompt.is_none());
     assert_eq!(app.next_page(), Some(("Report".into(), 1, 2)));
     assert_eq!(app.next_page(), Some(("Report".into(), 1, 5)));
     assert_eq!(app.next_page(), Some(("Report".into(), 1, 2)));
@@ -568,6 +587,7 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
     crate::inbox::import(&mut db, "Order", &file).unwrap();
     let key = "Order-pdf-1";
     let pdf = db.read(key, None).unwrap();
+    let first = crate::pdf::render(&mut db, &pdf, 1, &AtomicBool::new(false)).unwrap();
     let expected = crate::pdf::render(&mut db, &pdf, 2, &AtomicBool::new(false)).unwrap();
     db.save_article(
         "Brief",
@@ -578,30 +598,60 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
     )
     .unwrap();
     std::fs::remove_file(file).unwrap();
-    save(&mut db, key, 1, "Changed", &[]);
-    drop(db);
+
+    let check = |app: &mut App, expected: &[u8], caption: &str| {
+        let start = Instant::now();
+        while !app.preview.ready() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let mut image = PathBuf::new();
+        let notice = app
+            .preview
+            .finish(|path| {
+                image = path.to_path_buf();
+                assert_eq!(std::fs::read(path)?, expected);
+                Ok(())
+            })
+            .unwrap()
+            .unwrap();
+        assert!(notice.contains(caption), "{notice}");
+        assert!(image.is_file());
+        image
+    };
 
     let mut app = App::open(dir.path()).unwrap();
-    app.reload(Some("Brief")).unwrap();
-    press(&mut app, &[Char('s'), Char('v')]);
-    let start = Instant::now();
-    while !app.preview.ready() {
-        assert!(start.elapsed() < Duration::from_secs(10));
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    let mut image = PathBuf::new();
-    let notice = app
-        .preview
-        .finish(|path| {
-            image = path.to_path_buf();
-            assert_eq!(std::fs::read(path)?, expected);
-            Ok(())
-        })
-        .unwrap()
-        .unwrap();
-    assert!(notice.contains("page 2") && image.is_file());
+    app.reload(Some(key)).unwrap();
+    press(&mut app, &[Char('p'), Char('3'), Enter]);
+    assert!(draw(&mut app, 42, 10).contains("Enter a page from 1 to 2"));
+    save(&mut db, key, 1, "Changed", &[]);
+    drop(db);
+    press(&mut app, &[Backspace, Char('2'), Enter]);
+    let current = check(&mut app, &expected, "v1 · page 2 · p");
     drop(app);
-    assert!(!image.exists());
+    assert!(!current.exists());
+
+    let mut app = App::open(dir.path()).unwrap();
+    app.reload(Some(key)).unwrap();
+    press(&mut app, &[Char('h'), Char('p'), Char('2'), Enter, Esc]);
+    let history = check(&mut app, &expected, "v1 · page 2 · p");
+    app.reload(Some("Brief")).unwrap();
+    let selection = app.selected();
+    press(&mut app, &[Char('l'), Enter]);
+    assert!(draw(&mut app, 42, 10).contains("p PDF page"));
+    control(&mut app, 'p');
+    app.paste("PDF page");
+    assert!(draw(&mut app, 80, 20).contains("Open PDF page in Preview"));
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 42, 10).contains("PDF page  ·  1–2"));
+    press(&mut app, &[Char('1'), Enter, Esc]);
+    let linked = check(&mut app, &first, "v1 · page 1 · p");
+    assert_eq!(app.selected(), selection);
+    assert!(app.preview.answer.is_empty());
+    press(&mut app, &[Char('s'), Char('v')]);
+    let evidence = check(&mut app, &expected, "v1 · page 2 · v  Next inspected page");
+    drop(app);
+    assert!(!history.exists() && !linked.exists() && !evidence.exists());
 }
 
 #[test]

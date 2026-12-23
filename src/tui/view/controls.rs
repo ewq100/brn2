@@ -5,7 +5,8 @@ use ratatui::widgets::{BorderType, Clear};
 fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &str, &str)]) {
     let footer = area.bottom() == frame.area().bottom();
     let mut x = area.x;
-    for &(key, name, action) in items {
+    let page = (footer && app.pdf_pages().is_some()).then_some((Char('p'), "p", "PDF page"));
+    for (key, name, action) in page.into_iter().chain(items.iter().copied()) {
         if key == Char('l') && app.reader_note().is_none() {
             continue;
         }
@@ -31,7 +32,14 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
     let footer = inset(footer, 1, 0);
     if let Some(mode) = app.prompt {
         app.targets.clear();
+        #[cfg(target_os = "macos")]
+        let page_label;
         let (caption, hints) = match mode {
+            #[cfg(target_os = "macos")]
+            Prompt::PdfPage(pages) => {
+                page_label = format!("PDF page  ·  1–{pages}");
+                (page_label.as_str(), "Enter Open in Preview   Esc Cancel")
+            }
             Prompt::Import => (
                 "Import  ·  Paste a path or leave blank for Inbox",
                 "Enter Import   Esc Cancel",
