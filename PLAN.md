@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Agent connections still live in tests. Next, [list drafts that need attention](#next-change).
+**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Agent connections still live in tests. [Resume work](README.md#resume-work) to see the brief, recent notes and changes that need attention.
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -46,7 +46,7 @@ We ran the same six offline CLI and [supplier handoff](tests/handoff.rs) tests o
 
 A test-only pause made each interruption repeatable. The file edit race is a property of the prototype. Git could handle it with more coordination. The private checkout avoided the overwrite but gave up direct editing of one live folder and required handling branch conflicts. That cost buys little for one owner.
 
-We also restored a SQLite backup and local Git bundles into fresh directories, recovered earlier revisions and rebuilt disposable FTS5 indexes from current notes. These checks used external test tools. The CLI now searches current notes directly. Backup remains future work. We removed both Git prototypes and kept a [rollback and retry test](tests/cli.rs) that injects a failure after insertion.
+We also restored a SQLite backup and local Git bundles into fresh directories, recovered earlier revisions and rebuilt disposable FTS5 indexes from current notes. These checks used external test tools. The CLI now searches current notes directly. The [backup and recovery commands](README.md#back-up-and-recover) now use SQLite snapshots. We removed both Git prototypes and kept a [rollback and retry test](tests/cli.rs) that injects a failure after insertion.
 
 The same transaction now stores the direct inputs named on each save. A read checks the text and its inputs in one SQLite snapshot. Restore copies the original input revisions along with the text.
 
@@ -159,8 +159,10 @@ Bash combined several opens in one call. Letting the structured read accept mult
 
 [Replay the retained tests](README.md#replay-an-investigation). The driver limits search hits and checks every key before opening a batch. It uses observed revisions for the save. An account-free test probes the private note by key, in a mixed batch and by search. A separate live test interrupts Codex on a tool request and verifies the draft is unchanged after exit.
 
+## Daily terminal use
+
+The [daily journey](tests/daily.rs) imports a report, ignores an identical copy and flags affected work when the source changes. The owner can inspect the original evidence, recover a backup into a clean workspace and keep working after the original file disappears.
+
 ## Next change
 
-Make the first attention list available from the terminal. The owner should be able to find outdated drafts at the start of a session without remembering their keys.
-
-List current notes with changed inputs, using the same evidence as `read`. Derive the list from saved revisions. Check an empty list, multiple affected notes, a rewrite and a restore across restarts. Leave the text alone until the owner requests an edit.
+Give the owner a terminal prompt that opens on the brief and attention list. Let them read, search and edit notes without managing revision numbers. Verify that an interrupted or conflicting edit leaves the owner's work recoverable.

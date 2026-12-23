@@ -42,6 +42,44 @@ Commands print one JSON result to stdout. Failures print JSON to stderr and
 exit with 1 for storage, 2 for invalid input, 3 for a stale edit or 4 for a
 missing note or revision.
 
+## Resume work
+
+Use an ordinary note called `brief` for current work. `resume` returns the
+brief, ten most recently changed notes and an attention list. `attention`
+alone lists current notes that depend on changed inputs, once per key. A
+rewrite or restore changes the list automatically.
+
+```sh
+work=$(mktemp -d)
+printf 'Delivery on 22 November' > "$work/report.md"
+cargo run -q --frozen -- --data-dir "$work" import report "$work/report.md"
+printf 'Confirm the 22nd' | cargo run -q --frozen -- --data-dir "$work" save brief 0 --if-current report 1
+printf 'Delivery on 30 November' > "$work/report.md"
+cargo run -q --frozen -- --data-dir "$work" import report "$work/report.md"
+cargo run -q --frozen -- --data-dir "$work" resume
+cargo run -q --frozen -- --data-dir "$work" sources brief
+cargo run -q --frozen -- --data-dir "$work" read report 1
+```
+
+Import copies UTF-8 text and remembers its original path. Identical repeats
+return `changed: false`. Use a separate key after a local edit or when
+switching files. Reimport explicitly to refresh. `sources KEY [REV]` lists
+the path and the exact revisions used, alongside the current revisions.
+`read KEY REV` opens that evidence without changing history.
+
+## Back up and recover
+
+```sh
+cargo run -q --frozen -- --data-dir "$work" backup "$work/snapshot"
+cargo run -q --frozen -- --data-dir "$work/recovered" recover "$work/snapshot"
+cargo run -q --frozen -- --data-dir "$work/recovered" resume
+```
+
+Both commands copy a consistent SQLite snapshot, check its integrity and
+refuse to overwrite an existing database. Choose a fresh destination for
+each backup. It contains imported text and history. Original files stay
+where they are. Store important backups on a separate device.
+
 ## Check a saved draft
 
 The restored delivery note above is at revision 3. Record that input when

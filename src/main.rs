@@ -1,3 +1,4 @@
+mod backup;
 mod notes;
 
 use notes::{Edit, Notes};
@@ -6,8 +7,14 @@ use std::{env, io, path::Path, process::ExitCode};
 
 const HELP: &str = "BRN 2 • local note experiment
 
+  brn2 --data-dir DIR resume
+  brn2 --data-dir DIR import KEY FILE
+  brn2 --data-dir DIR backup DEST_DIR
+  brn2 --data-dir DIR recover BACKUP_DIR
   brn2 --data-dir DIR search TEXT
-  brn2 --data-dir DIR read KEY
+  brn2 --data-dir DIR attention
+  brn2 --data-dir DIR read KEY [REV]
+  brn2 --data-dir DIR sources KEY [REV]
   brn2 --data-dir DIR save KEY BASE [--if-current INPUT REV]...
   brn2 --data-dir DIR restore KEY FROM BASE
 
@@ -36,34 +43,137 @@ fn storage(err: notes::Error) -> Failure {
     }
 }
 
+fn input_json(input: &notes::Input) -> Value {
+    json!({"key":input.key, "used":input.used, "current":input.current})
+}
+
+fn attention(db: &Notes) -> Result<Value, Failure> {
+    let list: Vec<_> = db
+        .attention()
+        .map_err(storage)?
+        .into_iter()
+        .map(|((key, revision), inputs)| {
+            let changes: Vec<_> = inputs.iter().map(input_json).collect();
+            json!({"key":key,"revision":revision,"stale_inputs":changes})
+        })
+        .collect();
+    Ok(json!(list))
+}
+
+fn note_json(key: &str, note: notes::Note) -> Value {
+    let mut result = json!({"key":key, "revision":note.revision, "text":note.text});
+    let changed: Vec<_> = note
+        .inputs
+        .iter()
+        .filter(|i| i.current > i.used)
+        .map(input_json)
+        .collect();
+    if !changed.is_empty() {
+        result["stale_inputs"] = json!(changed);
+    }
+    result
+}
+
+fn summary(items: Vec<(String, i64)>) -> Value {
+    items
+        .into_iter()
+        .map(|(key, revision)| json!({"key":key, "revision":revision}))
+        .collect()
+}
+
+fn input_error(e: io::Error) -> Failure {
+    (2, "input", e.to_string())
+}
+
+fn import(db: &mut Notes, key: &str, file: &Path) -> Result<Value, Failure> {
+    let path = file.canonicalize().map_err(input_error)?;
+    let source = path.to_str().ok_or_else(usage)?;
+    if !path.is_file() {
+        return Err((2, "input", "Expected a regular file.".into()));
+    }
+    let previous = match db.read(key, None) {
+        Ok(note) if note.file.as_deref() == Some(source) => Some(note),
+        Ok(_) => {
+            return Err((
+                3,
+                "stale",
+                "This key has local edits or a different source. Import under another key.".into(),
+            ));
+        }
+        Err(notes::Error::Missing) => None,
+        Err(e) => return Err(storage(e)),
+    };
+    let body = std::fs::read_to_string(&path).map_err(input_error)?;
+    if body.contains('\0') {
+        return Err((2, "input", "Expected a UTF-8 text file.".into()));
+    }
+    let base = previous.as_ref().map_or(0, |n| n.revision);
+    if previous.is_some_and(|n| n.text == body) {
+        return Ok(json!({"key":key, "revision":base,"changed":false}));
+    }
+    let edit = Edit::Save {
+        body,
+        file: Some(source.to_owned()),
+    };
+    let rev = db.edit(key, base, edit, &[]).map_err(storage)?;
+    Ok(json!({"key":key, "revision":rev,"changed":true}))
+}
+
 fn run(args: &[String]) -> Result<Value, Failure> {
-    let [flag, dir, command, key, rest @ ..] = args else {
+    let [flag, dir, command, args @ ..] = args else {
         return Err(usage());
     };
-    if flag != "--data-dir" || dir.is_empty() || key.trim().is_empty() {
+    if flag != "--data-dir" || dir.is_empty() {
         return Err(usage());
     }
     let open = || Notes::open(Path::new(dir)).map_err(storage);
+    match (command.as_str(), args) {
+        ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
+        ("resume", []) => {
+            let mut db = open()?;
+            let brief = match db.read("brief", None) {
+                Ok(note) => note_json("brief", note),
+                Err(notes::Error::Missing) => Value::Null,
+                Err(e) => return Err(storage(e)),
+            };
+            return Ok(
+                json!({"brief":brief, "attention": attention(&db)?, "recent":summary(db.recent().map_err(storage)?)}),
+            );
+        }
+        ("backup" | "recover", [other]) if !other.is_empty() => {
+            let (src, dest) = if command == "backup" {
+                (dir, other)
+            } else {
+                (other, dir)
+            };
+            backup::copy(Path::new(src), Path::new(dest))
+                .map_err(|e| (1, "storage", e.to_string()))?;
+            return Ok(json!({"directory":dest}));
+        }
+        _ => {}
+    }
+    let [key, rest @ ..] = args else {
+        return Err(usage());
+    };
+    if key.trim().is_empty() {
+        return Err(usage());
+    }
     let mut inputs = Vec::new();
     let (base, edit) = match (command.as_str(), rest) {
         ("search", []) => {
-            let matches: Vec<_> = open()?
-                .search(key)
-                .map_err(storage)?
-                .into_iter()
-                .map(|(key, revision)| json!({"key":key, "revision":revision}))
-                .collect();
-            return Ok(json!({"matches": matches}));
+            return Ok(json!({"matches":summary(open()?.search(key).map_err(storage)?)}));
         }
-        ("read", []) => {
-            let note = open()?.read(key).map_err(storage)?;
-            let mut result = json!({"key":key, "revision":note.revision, "text":note.text});
-            if !note.stale_inputs.is_empty() {
-                result["stale_inputs"] = note.stale_inputs.iter().map(|input| {
-                    json!({"key":input.key, "used":input.used, "current":input.current})
-                }).collect();
+        ("import", [file]) => return import(&mut open()?, key, Path::new(file)),
+        ("read" | "sources", [] | [_]) => {
+            let at = rest.first().map(|s| revision(s)).transpose()?;
+            let note = open()?.read(key, at).map_err(storage)?;
+            if command == "sources" {
+                let inputs: Vec<_> = note.inputs.iter().map(input_json).collect();
+                return Ok(
+                    json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file}),
+                );
             }
-            return Ok(result);
+            return Ok(note_json(key, note));
         }
         ("save", [base, conditions @ ..]) => {
             let base = revision(base)?;
@@ -77,8 +187,8 @@ fn run(args: &[String]) -> Result<Value, Failure> {
                 }
                 inputs.push((input.as_str(), observed));
             }
-            let body = io::read_to_string(io::stdin()).map_err(|e| (2, "input", e.to_string()))?;
-            (base, Edit::Save(body))
+            let body = io::read_to_string(io::stdin()).map_err(input_error)?;
+            (base, Edit::Save { body, file: None })
         }
         ("restore", [from, base]) => (revision(base)?, Edit::Restore(revision(from)?)),
         _ => return Err(usage()),

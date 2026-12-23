@@ -1,6 +1,6 @@
 //! SQLite owns note history. The latest revision is the current note.
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 #[derive(Debug)]
 pub enum Error {
@@ -16,21 +16,24 @@ impl From<rusqlite::Error> for Error {
 }
 
 pub enum Edit {
-    Save(String),
+    Save { body: String, file: Option<String> },
     Restore(i64),
 }
 
 pub struct Note {
     pub revision: i64,
     pub text: String,
-    pub stale_inputs: Vec<ChangedInput>,
+    pub inputs: Vec<Input>,
+    pub file: Option<String>,
 }
 
-pub struct ChangedInput {
+pub struct Input {
     pub key: String,
     pub used: i64,
     pub current: i64,
 }
+
+pub type Attention = BTreeMap<(String, i64), Vec<Input>>;
 
 pub struct Notes(Connection);
 
@@ -52,43 +55,65 @@ impl Notes {
             PRIMARY KEY (key, revision, input_key),
             FOREIGN KEY (key, revision) REFERENCES revisions,
             FOREIGN KEY (input_key, input_revision) REFERENCES revisions
-        ) STRICT;",
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS imports (
+            key TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            path TEXT NOT NULL,
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES revisions
+        ) STRICT;
+        CREATE TEMP VIEW inputs AS
+            SELECT key, revision, input_key, input_revision AS used,
+                   (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current
+            FROM revision_inputs i;",
         )?;
         Ok(Self(db))
     }
 
-    pub fn read(&mut self, key: &str) -> Result<Note, Error> {
+    pub fn read(&mut self, key: &str, at: Option<i64>) -> Result<Note, Error> {
         // Read the text and check its inputs against the same snapshot.
         let tx = self.0.transaction()?;
-        let (revision, text) = tx
+        let (revision, text, file) = tx
             .query_row(
-                "SELECT revision, body FROM revisions WHERE key = ?1 ORDER BY revision DESC LIMIT 1",
-                [key],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                "SELECT revision, body, path FROM revisions LEFT JOIN imports USING (key,revision)
+                 WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
+                params![key, at],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()?
             .ok_or(Error::Missing)?;
-        let stale_inputs = tx
+        let inputs = tx
             .prepare(
-                "SELECT i.input_key, i.input_revision, max(r.revision)
-                 FROM revision_inputs i JOIN revisions r ON r.key = i.input_key
-                 WHERE i.key = ?1 AND i.revision = ?2 AND r.revision > i.input_revision
-                 GROUP BY i.input_key, i.input_revision ORDER BY i.input_key",
+                "SELECT input_key, used, current FROM inputs
+                 WHERE key = ?1 AND revision = ?2 ORDER BY input_key",
             )?
-            .query_map(params![key, revision], |row| {
-                Ok(ChangedInput {
-                    key: row.get(0)?,
-                    used: row.get(1)?,
-                    current: row.get(2)?,
-                })
-            })?
+            .query_map(params![key, revision], input)?
             .collect::<Result<_, _>>()?;
         tx.commit()?;
         Ok(Note {
             revision,
             text,
-            stale_inputs,
+            inputs,
+            file,
         })
+    }
+
+    pub fn attention(&self) -> Result<Attention, Error> {
+        let mut stmt = self.0.prepare(
+            "SELECT input_key, used, current, key, revision FROM inputs
+             JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
+             USING (key, revision) WHERE current > used ORDER BY input_key",
+        )?;
+        let mut result = Attention::new();
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            result
+                .entry((row.get(3)?, row.get(4)?))
+                .or_default()
+                .push(input(row)?);
+        }
+        Ok(result)
     }
 
     pub fn search(&self, query: &str) -> Result<Vec<(String, i64)>, Error> {
@@ -109,6 +134,15 @@ impl Notes {
             }
         }
         Ok(matches)
+    }
+
+    pub fn recent(&self) -> Result<Vec<(String, i64)>, Error> {
+        let mut stmt = self.0.prepare(
+            "SELECT key, max(revision) FROM revisions GROUP BY key ORDER BY max(rowid) DESC LIMIT 10",
+        )?;
+        Ok(stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<Result<_, _>>()?)
     }
 
     pub fn edit(
@@ -136,11 +170,17 @@ impl Notes {
             .checked_add(1)
             .ok_or(rusqlite::Error::IntegralValueOutOfRange(0, base))?;
         match edit {
-            Edit::Save(body) => {
+            Edit::Save { body, file } => {
                 tx.execute(
                     "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
                     params![key, next, body],
                 )?;
+                if let Some(path) = file {
+                    tx.execute(
+                        "INSERT INTO imports (key, revision, path) VALUES (?1, ?2, ?3)",
+                        params![key, next, path],
+                    )?;
+                }
                 for &(input, observed) in inputs {
                     // The target's own base only guards this write.
                     if input != key {
@@ -162,6 +202,11 @@ impl Notes {
                     return Err(Error::Missing);
                 }
                 tx.execute(
+                    "INSERT INTO imports (key, revision, path)
+                     SELECT key, ?3, path FROM imports WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
+                tx.execute(
                     "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
                      SELECT key, ?3, input_key, input_revision FROM revision_inputs
                      WHERE key = ?1 AND revision = ?2",
@@ -172,4 +217,12 @@ impl Notes {
         tx.commit()?;
         Ok(next)
     }
+}
+
+fn input(row: &rusqlite::Row<'_>) -> rusqlite::Result<Input> {
+    Ok(Input {
+        key: row.get(0)?,
+        used: row.get(1)?,
+        current: row.get(2)?,
+    })
 }

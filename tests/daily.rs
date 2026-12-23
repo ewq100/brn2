@@ -1,0 +1,142 @@
+mod common;
+use common::Workspace;
+use serde_json::json;
+
+#[test]
+fn attention_lists_only_current_notes_with_changed_inputs() {
+    let w = Workspace::new();
+    let list = || w.run(&["attention"], "", 0)["attention"].clone();
+    assert_eq!(list(), json!([]));
+    w.run(&["save", "report", "0"], "22 November", 0);
+    w.run(&["save", "decision", "0"], "Keep", 0);
+    w.run(
+        &[
+            "save",
+            "draft",
+            "0",
+            "--if-current",
+            "decision",
+            "1",
+            "--if-current",
+            "report",
+            "1",
+        ],
+        "Confirm 22 November",
+        0,
+    );
+    w.run(
+        &["save", "brief", "0", "--if-current", "decision", "1"],
+        "Reply needed",
+        0,
+    );
+    w.run(&["save", "other", "0"], "Lunch", 0);
+    assert_eq!(list(), json!([]));
+    w.run(&["save", "decision", "1"], "Move to 30 November", 0);
+    w.run(&["save", "report", "1"], "Changed", 0);
+    let summary = |key| {
+        let note = w.run(&["read", key], "", 0);
+        json!({"key":key,"revision":note["revision"],"stale_inputs":note["stale_inputs"]})
+    };
+    assert_eq!(list(), json!([summary("brief"), summary("draft")]));
+    w.run(
+        &["save", "draft", "1", "--if-current", "decision", "2"],
+        "New draft",
+        0,
+    );
+    assert_eq!(list(), json!([summary("brief")]));
+    w.run(&["restore", "draft", "1", "2"], "", 0);
+    assert_eq!(list(), json!([summary("brief"), summary("draft")]));
+    assert_eq!(
+        w.run(&["read", "draft"], "", 0)["text"],
+        "Confirm 22 November"
+    );
+    w.run(&["attention", "extra"], "", 2);
+}
+
+#[test]
+fn refresh_an_import_and_resume_from_a_backup() {
+    let w = Workspace::new();
+    let file = w.dir.path().join("report.md");
+    std::fs::write(&file, "22 November\n").unwrap();
+    let import = ["import", "report", "report.md"];
+    assert_eq!(w.run(&import, "", 0)["revision"], 1);
+    w.run(
+        &["save", "brief", "0", "--if-current", "report", "1"],
+        "Call supplier",
+        0,
+    );
+    assert_eq!(w.run(&import, "", 0)["revision"], 1);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+    std::fs::write(&file, "30 November\n").unwrap();
+    assert_eq!(w.run(&import, "", 0)["revision"], 2);
+    let status = w.run(&["resume"], "", 0);
+    assert_eq!(status["brief"]["text"], "Call supplier");
+    assert_eq!(status["recent"][0], json!({"key":"report","revision":2}));
+    assert_eq!(status["recent"].as_array().unwrap().len(), 2);
+    assert_eq!(status["attention"][0]["key"], "brief");
+    assert_eq!(
+        status["attention"],
+        w.run(&["attention"], "", 0)["attention"]
+    );
+    let sources = w.run(&["sources", "brief"], "", 0);
+    assert_eq!(
+        sources["inputs"],
+        json!([{"key":"report","used":1,"current":2}])
+    );
+    assert_eq!(
+        w.run(&["sources", "report", "1"], "", 0)["file"],
+        file.canonicalize().unwrap().to_str().unwrap()
+    );
+    assert_eq!(
+        w.run(&["read", "report", "1"], "", 0)["text"],
+        "22 November\n"
+    );
+    w.run(&["read", "report", "9"], "", 4);
+    w.run(&["backup", "snapshot"], "", 0);
+    w.run(&["save", "report", "2"], "Owner edit", 0);
+    w.run(&import, "", 3);
+    assert_eq!(w.run(&["read", "report"], "", 0)["text"], "Owner edit");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "30 November\n");
+    std::fs::remove_file(file).unwrap();
+    w.run(&["backup", "snapshot"], "", 1);
+
+    let new = Workspace::new();
+    let source = w.dir.path().join("snapshot");
+    let recover = ["recover", source.to_str().unwrap()];
+    new.run(&recover, "", 0);
+    assert_eq!(new.run(&["resume"], "", 0), status);
+    assert_eq!(
+        new.run(&["read", "report", "1"], "", 0)["text"],
+        "22 November\n"
+    );
+    assert_eq!(new.run(&["sources", "brief"], "", 0), sources);
+    new.run(
+        &["save", "brief", "1", "--if-current", "report", "2"],
+        "Confirm 30 November",
+        0,
+    );
+    new.run(&recover, "", 1);
+    assert_eq!(new.run(&["resume"], "", 0)["attention"], json!([]));
+    new.run(&["restore", "brief", "1", "2"], "", 0);
+    assert_eq!(
+        new.run(&["attention"], "", 0)["attention"][0]["key"],
+        "brief"
+    );
+}
+
+#[test]
+fn bad_sources_leave_the_workspace_usable() {
+    let w = Workspace::new();
+    w.run(&["recover", "missing"], "", 1);
+    std::fs::create_dir(w.dir.path().join("invalid")).unwrap();
+    std::fs::write(w.dir.path().join("invalid/brn2.sqlite3"), b"not sqlite").unwrap();
+    w.run(&["recover", "invalid"], "", 1);
+    assert!(!w.dir.path().join("brn2.sqlite3").exists());
+    std::fs::write(w.dir.path().join("binary"), [255, 0]).unwrap();
+    w.run(&["import", "report", "binary"], "", 2);
+    w.run(&["read", "report"], "", 4);
+    let empty = w.run(&["resume"], "", 0);
+    assert_eq!(empty["brief"], json!(null));
+    assert_eq!(empty["recent"], json!([]));
+    assert_eq!(empty["attention"], json!([]));
+}
