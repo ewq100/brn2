@@ -1,10 +1,12 @@
 //! SQLite owns note history. The latest revision is the current note.
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
 #[derive(Debug)]
 pub enum Error {
     Missing,
+    CorruptOriginal,
     Stale(String),
     Storage(rusqlite::Error),
 }
@@ -15,8 +17,21 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
+pub struct Import {
+    pub path: String,
+    pub original: Option<Vec<u8>>,
+}
+
+impl Import {
+    pub fn hash(&self) -> Option<[u8; 32]> {
+        self.original
+            .as_ref()
+            .map(|data| Sha256::digest(data).into())
+    }
+}
+
 pub enum Edit {
-    Save { body: String, file: Option<String> },
+    Save { body: String, file: Option<Import> },
     Restore(i64),
 }
 
@@ -25,6 +40,7 @@ pub struct Note {
     pub text: String,
     pub inputs: Vec<Input>,
     pub file: Option<String>,
+    pub hash: Option<[u8; 32]>,
 }
 
 pub struct Input {
@@ -63,6 +79,17 @@ impl Notes {
             PRIMARY KEY (key, revision),
             FOREIGN KEY (key, revision) REFERENCES revisions
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS originals (
+            hash BLOB PRIMARY KEY,
+            data BLOB NOT NULL
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS mail_sources (
+            key TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            hash BLOB NOT NULL REFERENCES originals,
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES imports
+        ) STRICT;
         CREATE TEMP VIEW inputs AS
             SELECT key, revision, input_key, input_revision AS used,
                    (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current
@@ -91,12 +118,13 @@ impl Notes {
     }
 
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
-        let (revision, text, file) = tx
+        let (revision, text, file, hash) = tx
             .query_row(
-                "SELECT revision, body, path FROM revisions LEFT JOIN imports USING (key,revision)
+                "SELECT revision, body, path, hash FROM revisions LEFT JOIN imports USING (key,revision)
+                 LEFT JOIN mail_sources USING (key,revision)
                  WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
                 params![key, at],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?,row.get(3)?)),
             )
             .optional()?
             .ok_or(Error::Missing)?;
@@ -112,7 +140,20 @@ impl Notes {
             text,
             inputs,
             file,
+            hash,
         })
+    }
+
+    pub fn original(&self, hash: [u8; 32]) -> Result<Vec<u8>, Error> {
+        let data: Vec<u8> =
+            self.0
+                .query_row("SELECT data FROM originals WHERE hash = ?1", [hash], |r| {
+                    r.get(0)
+                })?;
+        if <[u8; 32]>::from(Sha256::digest(&data)) != hash {
+            return Err(Error::CorruptOriginal);
+        }
+        Ok(data)
     }
 
     pub fn attention(&self) -> Result<Attention, Error> {
@@ -191,11 +232,21 @@ impl Notes {
                     "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
                     params![key, next, body],
                 )?;
-                if let Some(path) = file {
+                if let Some(source) = file {
                     tx.execute(
                         "INSERT INTO imports (key, revision, path) VALUES (?1, ?2, ?3)",
-                        params![key, next, path],
+                        params![key, next, source.path],
                     )?;
+                    if let (Some(hash), Some(data)) = (source.hash(), &source.original) {
+                        tx.execute(
+                            "INSERT INTO originals VALUES (?1, ?2) ON CONFLICT(hash) DO NOTHING",
+                            params![hash, data],
+                        )?;
+                        tx.execute(
+                            "INSERT INTO mail_sources VALUES (?1, ?2, ?3)",
+                            params![key, next, hash],
+                        )?;
+                    }
                 }
                 for &(input, observed) in inputs {
                     // The target's own base only guards this write.
@@ -220,6 +271,11 @@ impl Notes {
                 tx.execute(
                     "INSERT INTO imports (key, revision, path)
                      SELECT key, ?3, path FROM imports WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
+                tx.execute(
+                    "INSERT INTO mail_sources (key, revision, hash)
+                     SELECT key, ?3, hash FROM mail_sources WHERE key = ?1 AND revision = ?2",
                     params![key, from, next],
                 )?;
                 tx.execute(

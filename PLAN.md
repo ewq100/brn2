@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Use [ask codex](README.md#ask-codex-about-selected-notes) for a read-only question over explicitly selected notes on macOS. Kiro, Copilot and Antigravity remain test clients. [Resume work](README.md#resume-work) to see the brief, recent notes and changes that need attention.
+**Where to resume.** [Import Send to BRN captures](README.md#import-send-to-brn-captures) from Terminal. [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Use [ask codex](README.md#ask-codex-about-selected-notes) for a read-only question over explicitly selected notes on macOS. Kiro, Copilot and Antigravity remain test clients. [Resume work](README.md#resume-work) to see the brief, recent notes and changes that need attention.
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -175,6 +175,12 @@ We compared ordered keys and revisions on 26 literal queries against two tempora
 
 If larger imports make search slow in daily use, try trigrams for longer queries and keep the scan for short ones. Check real document sizes, update costs and backup time before keeping an index.
 
+### Send to BRN capture
+
+Send to BRN is a separate menu-bar helper. Its Outlook path publishes one EML containing whatever MIME data Outlook supplied. Its Teams path publishes Markdown. In a temporary copy of the helper, two passes through validation and the inbox writer produced one file for a fictional order. The CLI imported it and recovered both the email and embedded PDF byte for byte from a backup. This exercise started with MIME bytes and did not drive Outlook.
+
+[The inbox tests](tests/email.rs) cover repeats, changed attachments, interrupted saves, failed decoding, retry and recovery. BRN keeps originals in SQLite, exposes searchable email text and attachment names, and leaves incoming files alone. Keep real captures out of fixtures and provider experiments.
+
 ## Next change
 
-Verify the capture format before connecting an email inbox. Use one fictional message with a small PDF passed through the intended Mac shortcut. Check the message body, embedded attachment bytes and any separately exported files. Keep the inbox copy untouched. Use synthetic fixtures for automated tests.
+Check the Outlook export itself with a fictional message selected by the owner. The helper marks the selected email after capture. Verify the body and PDF against the originals before considering any inbox cleanup. Then test page-labelled text extraction from the stored PDF, including an image-only page. Keep page access independent of the desktop app.

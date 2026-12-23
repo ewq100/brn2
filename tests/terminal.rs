@@ -108,3 +108,29 @@ printf 'Other' | "$BRN" --data-dir . save note 1"#,
     assert_eq!(copies, ["Interrupted", "Mine"]);
     assert_eq!(w.run(&["read", "note"], "", 0)["text"], "Other");
 }
+
+#[test]
+fn inbox_accepts_older_email_names_and_skips_hidden_files() {
+    let w = Workspace::new();
+    let folder = w.dir.path().join("BRN Inbox");
+    std::fs::create_dir(&folder).unwrap();
+    let raw = "From: Test <test@example.invalid>\r\nMessage-ID: <test@example.invalid>\r\n\r\nSupplier reply.";
+    std::fs::write(folder.join("Earlier report.EML"), raw).unwrap();
+    std::fs::write(folder.join(".partial.eml"), raw).unwrap();
+    let output = session(
+        &w,
+        "inbox BRN Inbox\nread Earlier report\ninbox BRN Inbox\nquit\n",
+        "exit 1",
+    );
+    assert!(
+        output.contains("Supplier reply.") && output.contains("Unchanged: 1"),
+        "{output}"
+    );
+    assert_eq!(
+        w.run(&["resume"], "", 0)["recent"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}

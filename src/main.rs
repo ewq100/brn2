@@ -1,6 +1,8 @@
 mod backup;
 #[cfg(target_os = "macos")]
 mod codex;
+mod email;
+mod inbox;
 mod notes;
 #[cfg(target_os = "macos")]
 mod sandbox;
@@ -22,8 +24,11 @@ const HELP: &str = "BRN 2 • local note experiment
   brn2 --data-dir DIR shell
   brn2 --data-dir DIR resume
   brn2 --data-dir DIR ask codex KEY...  (macOS, sends selected notes via Codex)
+  brn2 --data-dir DIR inbox CAPTURE_DIR
   brn2 --data-dir DIR import KEY FILE
   brn2 --data-dir DIR export KEY NEW_FILE [REV]
+  brn2 --data-dir DIR original KEY NEW_EML [REV]
+  brn2 --data-dir DIR attachment KEY NUMBER NEW_FILE [REV]
   brn2 --data-dir DIR backup DEST_DIR
   brn2 --data-dir DIR recover BACKUP_DIR
   brn2 --data-dir DIR search TEXT
@@ -52,6 +57,9 @@ fn revision(s: &str) -> Result<i64, Failure> {
 
 fn storage(err: notes::Error) -> Failure {
     match err {
+        notes::Error::CorruptOriginal => {
+            (1, "storage", "Original email failed its checksum.".into())
+        }
         notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
         notes::Error::Stale(key) => (3, "stale", format!("Read {key:?} again before editing.")),
         notes::Error::Storage(e) => (1, "storage", e.to_string()),
@@ -98,40 +106,6 @@ fn summary(items: Vec<(String, i64)>) -> Value {
 
 fn input_error(e: io::Error) -> Failure {
     (2, "input", e.to_string())
-}
-
-fn import(db: &mut Notes, key: &str, file: &Path) -> Result<(i64, bool), Failure> {
-    let path = file.canonicalize().map_err(input_error)?;
-    let source = path.to_str().ok_or_else(usage)?;
-    if !path.is_file() {
-        return Err((2, "input", "Expected a regular file.".into()));
-    }
-    let previous = match db.read(key, None) {
-        Ok(note) if note.file.as_deref() == Some(source) => Some(note),
-        Ok(_) => {
-            return Err((
-                3,
-                "stale",
-                "This key has local edits or a different source. Import under another key.".into(),
-            ));
-        }
-        Err(notes::Error::Missing) => None,
-        Err(e) => return Err(storage(e)),
-    };
-    let body = std::fs::read_to_string(&path).map_err(input_error)?;
-    if body.contains('\0') {
-        return Err((2, "input", "Expected a UTF-8 text file.".into()));
-    }
-    let base = previous.as_ref().map_or(0, |n| n.revision);
-    if previous.is_some_and(|n| n.text == body) {
-        return Ok((base, false));
-    }
-    let edit = Edit::Save {
-        body,
-        file: Some(source.to_owned()),
-    };
-    let rev = db.edit(key, base, edit, &[]).map_err(storage)?;
-    Ok((rev, true))
 }
 
 fn run(args: &[String]) -> Result<Value, Failure> {
@@ -198,20 +172,71 @@ fn run(args: &[String]) -> Result<Value, Failure> {
         ("search", []) => {
             return Ok(json!({"matches":summary(open()?.search(key).map_err(storage)?)}));
         }
+        ("inbox", []) => {
+            let batch = inbox::sync(&mut open()?, Path::new(key))?;
+            let failed: Vec<_> = batch
+                .failed
+                .into_iter()
+                .map(
+                    |(key, (_, error, message))| json!({"key":key,"error":error,"message":message}),
+                )
+                .collect();
+            let mut result = json!({"imported":summary(batch.imported),"unchanged":batch.unchanged,"failed":failed});
+            if !failed.is_empty() {
+                result["error"] = json!("inbox");
+                result["message"] =
+                    json!("Some captures failed. Correct them and run inbox again.");
+            }
+            return Ok(result);
+        }
         ("import", [file]) => {
-            let (revision, changed) = import(&mut open()?, key, Path::new(file))?;
+            let (revision, changed) = inbox::import(&mut open()?, key, Path::new(file))?;
             return Ok(json!({"key":key,"revision":revision,"changed":changed}));
         }
-        ("export", [file, rest @ ..]) if rest.len() <= 1 && !file.is_empty() => {
+        ("export" | "original" | "attachment", args) => {
+            let (number, args) = if command == "attachment" {
+                let [number, args @ ..] = args else {
+                    return Err(usage());
+                };
+                let number = number
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|n| *n > 0)
+                    .ok_or_else(usage)?;
+                (Some(number), args)
+            } else {
+                (None, args)
+            };
+            let [file, rest @ ..] = args else {
+                return Err(usage());
+            };
+            if rest.len() > 1 || file.is_empty() {
+                return Err(usage());
+            }
             let at = rest.first().map(|s| revision(s)).transpose()?;
-            let note = open()?.read(key, at).map_err(storage)?;
+            let mut db = open()?;
+            let note = db.read(key, at).map_err(storage)?;
+            let data = if command == "export" {
+                note.text.into_bytes()
+            } else {
+                let hash = note.hash.ok_or((
+                    4,
+                    "missing",
+                    "No original email at this revision.".into(),
+                ))?;
+                let raw = db.original(hash).map_err(storage)?;
+                match number {
+                    Some(n) => email::attachment(&raw, n)?,
+                    None => raw,
+                }
+            };
             let dir = Path::new(file)
                 .parent()
                 .filter(|p| !p.as_os_str().is_empty())
                 .unwrap_or(Path::new("."));
             let io_failure = |e: io::Error| (1, "storage", e.to_string());
             let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(io_failure)?;
-            tmp.write_all(note.text.as_bytes()).map_err(io_failure)?;
+            tmp.write_all(&data).map_err(io_failure)?;
             tmp.persist_noclobber(file)
                 .map_err(|e| io_failure(e.error))?;
             return Ok(json!({"key":key,"revision":note.revision,"file":file}));
@@ -266,6 +291,10 @@ fn main() -> ExitCode {
         run(&args).map(Some)
     });
     match result {
+        Ok(Some(value)) if value["error"] == "inbox" => {
+            eprintln!("{value}");
+            return ExitCode::from(2);
+        }
         Ok(Some(value)) => println!("{value}"),
         Ok(None) => (),
         Err((code, error, message)) => {

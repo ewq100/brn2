@@ -4,7 +4,7 @@ A terminal-first experiment in personal knowledge for **one owner**. The goal is
 to resume work with a different AI agent and still know what you decided, why,
 and what needs your attention.
 
-The CLI saves, searches, reads and restores local text notes. [SQLite stores notes and
+The CLI saves, searches and restores notes and imports email. [SQLite stores notes and
 history](PLAN.md#3-storage-decision). Use disposable data. The optional handoff
 tests pair four local agent clients. The Mac prototype is parked. On macOS,
 the explicit `ask codex` command sends a question and selected evidence
@@ -66,6 +66,41 @@ These working copies stay outside SQLite backups.
 To write a separate text file, run `export KEY NEW_FILE [REV]` with the
 usual `--data-dir DIR` prefix. BRN refuses to replace an existing file.
 
+## Import Send to BRN captures
+
+The **Send to BRN** menu-bar helper writes files to the folder you chose.
+Run `inbox PATH` at the interactive prompt or use the command below with a
+test folder. Each run scans once. BRN leaves every file in place.
+
+```sh
+work=$(mktemp -d)
+inbox=$(mktemp -d)
+printf 'From: Supplier <test@example.invalid>\r\nMessage-ID: <729@example.invalid>\r\n\r\nPlease move delivery to 15 November.' > "$inbox/request.eml"
+cargo run -q --frozen -- --data-dir "$work" inbox "$inbox"
+cargo run -q --frozen -- --data-dir "$work" read request
+cargo run -q --frozen -- --data-dir "$work" original request "$work/copy.eml"
+cmp "$inbox/request.eml" "$work/copy.eml"
+```
+
+The scan takes visible, top-level EML files and Teams Markdown captures.
+It skips symlinks and subfolders. Helper keys use `outlook-ID` or `teams-ID`.
+Other EML files use the filename without its extension. To choose a key
+yourself, use `import KEY FILE` instead. A partial batch returns exit 2 with
+`imported`, `unchanged` and `failed`. Retry after correcting those files.
+
+Search covers the sender, date, subject, body and attachment names. Attachment
+contents stay inside the stored email. The CLI checks the original's SHA-256
+before writing a new file. Use the number shown by `read` for attachments.
+
+- `export KEY NEW_FILE [REV]` writes the readable note.
+- `original KEY NEW_EML [REV]` writes the exact imported email.
+- `attachment KEY NUMBER NEW_FILE [REV]` decodes one attachment, starting at 1.
+
+If a message is incomplete, inspect its original. A link in the message
+cannot supply missing bytes. After a local edit, specify the imported revision
+when extracting files. [Run the email tests](tests/email.rs) with
+`cargo test --frozen --test email`.
+
 ## Resume work
 
 Use an ordinary note called `brief` for current work. `resume` returns the
@@ -85,7 +120,7 @@ cargo run -q --frozen -- --data-dir "$work" sources brief
 cargo run -q --frozen -- --data-dir "$work" read report 1
 ```
 
-Import copies UTF-8 text and remembers its original path. Identical repeats
+Text import copies UTF-8 and remembers the original path. Identical repeats
 return `changed: false`. Use a separate key after a local edit or when
 switching files. Reimport explicitly to refresh. `sources KEY [REV]` lists
 the path and the exact revisions used, alongside the current revisions.
@@ -101,8 +136,8 @@ cargo run -q --frozen -- --data-dir "$work/recovered" resume
 
 Both commands copy a consistent SQLite snapshot, check its integrity and
 refuse to overwrite an existing database. Choose a fresh destination for
-each backup. It contains imported text and history. Original files stay
-where they are. Store important backups on a separate device.
+each backup. It includes history, imported text and the full bytes of imported
+emails. Original files stay where they are. Store important backups on a separate device.
 
 ## Check a saved draft
 

@@ -11,7 +11,8 @@ sources KEY          show sources used and their current revisions
 edit KEY             create or edit in $EDITOR
 draft KEY SOURCE     write a new note based on a source
 review KEY           see changed evidence and update the draft in $EDITOR
-import KEY PATH      capture or refresh a text file
+inbox PATH           import Send to BRN captures
+import KEY PATH      capture or refresh text or EML
 undo                 reverse the last revision made in this session
 quit                 close BRN";
 
@@ -164,6 +165,16 @@ fn execute(
         }
         "" => {}
         _ if arg.is_empty() => println!("{HELP}"),
+        "inbox" => {
+            let result = crate::inbox::sync(db, Path::new(arg))?;
+            for (key, _) in result.imported {
+                println!("Saved {}", printable(&key));
+            }
+            for (key, (_, _, message)) in result.failed {
+                println!("Failed {}: {}", printable(&key), printable(&message));
+            }
+            println!("Unchanged: {}", result.unchanged);
+        }
         "search" => {
             let hits = db.search(arg).map_err(storage)?;
             if hits.is_empty() {
@@ -204,7 +215,7 @@ fn execute(
                 (arg, None)
             };
             let changed = if cmd == "import" {
-                let (revision, changed) = crate::import(db, key, Path::new(extra.unwrap()))?;
+                let (revision, changed) = crate::inbox::import(db, key, Path::new(extra.unwrap()))?;
                 changed.then_some(revision)
             } else {
                 edit(db, dir, key, cmd == "review", extra)?

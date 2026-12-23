@@ -1,0 +1,196 @@
+mod common;
+use common::Workspace;
+use serde_json::json;
+use std::fs;
+
+fn message(attachment: &str) -> String {
+    format!(
+        "From: Supplier <supplier@example.invalid>
+Subject: Delivery AX-729
+Message-ID: <729@example.invalid>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary=example
+
+--example
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Requested=20date: 15 November</p>
+--example
+Content-Type: application/pdf
+Content-Disposition: attachment; filename=delivery.pdf
+Content-Transfer-Encoding: base64
+
+{attachment}
+--example--
+"
+    )
+    .replace('\n', "\r\n")
+}
+
+#[test]
+fn recover_original_and_attachment_after_an_attachment_only_change() {
+    let w = Workspace::new();
+    let file = w.dir.path().join("Outlook - order.EML");
+    let import = ["import", "request", "Outlook - order.EML"];
+    let first = message("AP8B");
+    fs::write(&file, &first).unwrap();
+    assert_eq!(w.run(&import, "", 0)["revision"], 1);
+    assert_eq!(w.run(&import, "", 0)["changed"], false);
+    assert_eq!(fs::read(&file).unwrap(), first.as_bytes());
+    let note = w.run(&["read", "request"], "", 0);
+    let text = note["text"].as_str().unwrap();
+    for piece in [
+        "supplier@example.invalid",
+        "Delivery AX-729",
+        "Requested date: 15 November",
+        "delivery.pdf",
+    ] {
+        assert!(text.contains(piece), "{piece}");
+    }
+    assert!(!text.contains("AP8B") && !text.contains("<p>"));
+    assert_eq!(
+        w.run(&["search", "requested date"], "", 0)["matches"][0]["key"],
+        "request"
+    );
+    w.run(
+        &["save", "brief", "0", "--if-current", "request", "1"],
+        "Use report",
+        0,
+    );
+    fs::write(&file, message("AP8C")).unwrap();
+    assert_eq!(w.run(&import, "", 0)["revision"], 2);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"][0]["key"], "brief");
+    w.run(&["backup", "snapshot"], "", 0);
+    fs::remove_file(file).unwrap();
+    let new = Workspace::new();
+    new.run(
+        &["recover", w.dir.path().join("snapshot").to_str().unwrap()],
+        "",
+        0,
+    );
+    new.run(&["attachment", "request", "1", "new.pdf"], "", 0);
+    new.run(&["attachment", "request", "1", "new.pdf", "1"], "", 1);
+    assert_eq!(
+        fs::read(new.dir.path().join("new.pdf")).unwrap(),
+        [0, 255, 2]
+    );
+    new.run(&["attachment", "request", "2", "absent.pdf"], "", 4);
+    assert!(!new.dir.path().join("absent.pdf").exists());
+    new.run(&["original", "request", "old.eml", "1"], "", 0);
+    assert_eq!(
+        fs::read(new.dir.path().join("old.eml")).unwrap(),
+        first.as_bytes()
+    );
+    new.run(&["restore", "request", "1", "2"], "", 0);
+    new.run(&["attachment", "request", "1", "old.pdf"], "", 0);
+    assert_eq!(
+        fs::read(new.dir.path().join("old.pdf")).unwrap(),
+        [0, 255, 1]
+    );
+}
+
+#[test]
+fn reject_non_mail_and_keep_the_original_when_decoding_fails() {
+    let w = Workspace::new();
+    let file = w.dir.path().join("bad.eml");
+    let import = ["import", "bad", "bad.eml"];
+    fs::write(&file, "This is a note").unwrap();
+    w.run(&import, "", 2);
+    assert_eq!(w.run(&["resume"], "", 0)["recent"], json!([]));
+    let broken = message("%%%");
+    fs::write(&file, &broken).unwrap();
+    w.run(&import, "", 0);
+    assert!(
+        w.run(&["read", "bad"], "", 0)["text"]
+            .as_str()
+            .unwrap()
+            .contains("incomplete")
+    );
+    w.run(&["attachment", "bad", "1", "broken.pdf"], "", 2);
+    assert!(!w.dir.path().join("broken.pdf").exists());
+    w.run(&["original", "bad", "retry.eml"], "", 0);
+    assert_eq!(
+        fs::read(w.dir.path().join("retry.eml")).unwrap(),
+        broken.as_bytes()
+    );
+}
+
+#[test]
+fn sync_only_complete_helper_files_and_retry_failures() {
+    let w = Workspace::new();
+    let dir = w.dir.path().join("Inbox");
+    fs::create_dir(&dir).unwrap();
+    let bad = dir.join("Outlook - A - abc.eml");
+    let good = dir.join("Outlook - B - def.eml");
+    fs::write(&bad, "interrupted").unwrap();
+    fs::write(&good, message("AP8B")).unwrap();
+    fs::write(dir.join("Teams - Planning - 123.md"), "Launch planned").unwrap();
+    fs::write(dir.join("unrelated.md"), "other project").unwrap();
+    fs::create_dir(dir.join(".send-to-brn-staging")).unwrap();
+    fs::write(
+        dir.join(".send-to-brn-staging/Outlook - Pending - xyz.eml"),
+        message("AP8C"),
+    )
+    .unwrap();
+    let sync = ["inbox", "Inbox"];
+    let result = w.run(&sync, "", 2);
+    assert_eq!(result["failed"][0]["key"], "outlook-abc");
+    assert_eq!(result["imported"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        w.run(&["read", "teams-123"], "", 0)["text"],
+        "Launch planned"
+    );
+    assert_eq!(fs::read_to_string(&bad).unwrap(), "interrupted");
+    fs::write(&bad, message("AP8B")).unwrap();
+    let retry = w.run(&sync, "", 0);
+    assert_eq!(retry["unchanged"], 2);
+    assert_eq!(
+        retry["imported"],
+        json!([{"key":"outlook-abc","revision":1}])
+    );
+    assert_eq!(w.run(&sync, "", 0)["unchanged"], 3);
+    assert_eq!(
+        w.run(&["resume"], "", 0)["recent"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM originals", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert!(good.is_file() && bad.is_file());
+}
+
+#[test]
+fn interrupted_import_leaves_no_orphan_and_can_be_retried() {
+    let w = Workspace::new();
+    let path = w.dir.path().join("order.eml");
+    fs::write(&path, message("AP8B")).unwrap();
+    w.run(&["resume"], "", 0);
+    let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER stop BEFORE INSERT ON mail_sources BEGIN SELECT RAISE(ABORT,'pause'); END",
+    )
+    .unwrap();
+    let import = ["import", "report", "order.eml"];
+    w.run(&import, "", 1);
+    assert!(path.exists());
+    w.run(&["read", "report"], "", 4);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM originals", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    db.execute_batch("DROP TRIGGER stop").unwrap();
+    assert_eq!(w.run(&import, "", 0)["revision"], 1);
+    db.execute_batch("UPDATE originals SET data=x'00'").unwrap();
+    w.run(&["original", "report", "broken.eml"], "", 1);
+    assert!(!w.dir.path().join("broken.eml").exists());
+}
