@@ -9,3 +9,4 @@
 *.log
 .brn2-draft.json
 brn2-edit-*.md
+/dist/

@@ -24,7 +24,7 @@ pub fn turn(
         let output = server.stdout.take().unwrap();
         let mut send = |msg: Value| writeln!(input, "{msg}");
         send(json!({"id":1,"method":"initialize","params":{
-            "clientInfo":{"name":"brn2","version":"0.1.0"},"capabilities":{"experimentalApi":true}
+            "clientInfo":{"name":"brn2","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}
         }}))?;
         let mut answer = None;
         let mut interrupted = false;

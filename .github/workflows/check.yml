@@ -18,3 +18,12 @@ jobs:
         with:
           persist-credentials: false
       - run: ./check
+      - name: Verify real PDF extraction, terminal import and interrupted processing
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v pdftoppm || ! command -v pdftotext; then
+            sudo apt-get update
+            sudo apt-get install -y poppler-utils
+          fi
+          ./check-knowledge --pdf
+          python3 scripts/check-terminal.py target/debug/brn2 examples/order.eml

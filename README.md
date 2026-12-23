@@ -1,12 +1,34 @@
 # BRN 2
 
-A terminal-first experiment in personal knowledge for **one owner**. The goal is
-to resume work with a different AI agent and still know what you decided, why,
-and what needs your attention.
+A local, terminal-first knowledge app for one person. Capture a message,
+inspect its PDF, ask a question and carry a cited decision into the next
+session. Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
+The separate Mac app remains parked.
 
-[SQLite](PLAN.md#3-storage-decision) holds notes, revisions and original emails.
-The terminal is the active interface. The Mac app is parked. Use fictional
-data for experiments. Opening the TUI makes no agent calls.
+## Start on macOS
+
+See the [first-run guide](GETTING_STARTED.md) for a complete example and
+backup instructions. From source, install Rustup, the Xcode command line
+tools and Poppler (`brew install poppler`). Run these commands in the checkout.
+
+```sh
+./install
+export PATH="$HOME/.local/bin:$PATH"
+brn2 doctor
+brn2
+```
+
+The first interactive launch creates a private library in
+`~/Library/Application Support/BRN2` and watches its `Inbox` while open.
+For scripting, `brn2 init` does the same setup without opening Terminal.
+Use `brn2 --data-dir DIR init` to choose another folder, then pass that
+prefix to every command for the separate library. A read in a missing
+workspace reports an error. `brn2 --help` lists the commands.
+
+Capture, search, backup and local viewing need no provider account.
+Check [what the agent can see](#agent-access) before asking about real data.
+Use synthetic records for tests. The [evaluation results](tests/eval/RESULTS.md)
+describe the measured limits of both clients.
 
 ## Try the full-screen terminal
 
@@ -44,6 +66,8 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | / | Search keys and text. An empty search lists all notes. |
 | [ and ] | Jump between highlighted matches in the selected note. |
 | c | Capture or resume a note inside BRN. |
+| i, I | Import a file or folder, show watched folder and processing results. |
+| v | Open the current or historical PDF in Preview on macOS. |
 | n, e, r, u | Create, edit, review changed inputs, undo the last revision. |
 | s, f, R | Compare sources, toggle full text when evidence changed, reload. |
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |
@@ -126,8 +150,11 @@ usual `--data-dir DIR` prefix. BRN refuses to replace an existing file.
 ## Import Send to BRN captures
 
 The **Send to BRN** menu-bar helper writes files to the folder you chose.
-Run `inbox PATH` at the interactive prompt or use the command below with a
-test folder. Each run scans once. BRN leaves every file in place.
+Use `brn2 tui "/path/to/captures"` to watch it for this session. The
+worker waits for a stable file size and modification time across two
+checks. Quit stops the worker. **I** shows the latest processing report.
+**i** can also import a path once. The shell's `inbox PATH` and the CLI
+command below each scan once. BRN leaves the input files in place.
 
 ```sh
 work=$(mktemp -d)
@@ -139,20 +166,22 @@ cargo run -q --frozen -- --data-dir "$work" original email-request "$work/copy.e
 cmp "$inbox/request.eml" "$work/copy.eml"
 ```
 
-The scan takes visible, top-level EML files and Teams Markdown captures.
+The scan takes visible, top-level EML files, PDFs and Teams Markdown captures.
 It skips symlinks and subfolders. Helper keys use `outlook-ID` or `teams-ID`.
 Other EML files use `email-` followed by the filename without its extension.
+Standalone PDFs use `pdf-` and their stem.
 Scans skip unchanged captures after a local edit or undo. If the file then
 changes, the scan reports a conflict and leaves the owner's note intact. To choose a key
 yourself, use `import KEY FILE` instead. A partial batch returns exit 2 with
 `imported`, `unchanged` and `failed`. Retry after correcting those files.
 
-Search covers the sender, date, subject, body and attachment names. Attachment
-contents stay inside the stored email. The CLI checks the original's SHA-256
-before writing a new file. Use the number shown by `read` for attachments.
+Search covers sender, date, subject, body, attachment names and processed
+PDF text. BRN checks the stored original's SHA-256 before exporting.
+Attachments of forwarded messages follow the outer attachments in order.
+Use the numbers shown by `read`.
 
 - `export KEY NEW_FILE [REV]` writes the readable note.
-- `original KEY NEW_EML [REV]` writes the exact imported email.
+- `original KEY NEW_FILE [REV]` writes the exact email or PDF for that revision.
 - `attachment KEY NUMBER NEW_FILE [REV]` decodes one attachment, starting at 1.
 
 If a message is incomplete, inspect its original. A link in the message
@@ -162,29 +191,39 @@ when extracting files. [Run the email tests](tests/email.rs) with
 
 ## Read an attached PDF
 
-Install Poppler's `pdftotext` and `pdftoppm` on PATH for these commands.
-The rest of the app runs without them. The [example email](examples/order.eml)
-contains a fictional two-page report.
+Importing the [sample](examples/order.eml) produces `Request` and
+`Request-pdf-1`. Every PDF gets a separate searchable note. The attachment
+number is the one shown in the email. Importing a standalone PDF uses the
+chosen key directly.
 
 ```sh
 work=$(mktemp -d)
 cargo run -q --frozen -- --data-dir "$work" import Request examples/order.eml
-cargo run -q --frozen -- --data-dir "$work" extract Request 1 Delivery
-cargo run -q --frozen -- --data-dir "$work" read Delivery
-cargo run -q --frozen -- --data-dir "$work" page Request 1 2 "$work/scan.png"
+cargo run -q --frozen -- --data-dir "$work" read Request-pdf-1
+cargo run -q --frozen -- --data-dir "$work" render Request-pdf-1 2 "$work/scan.png"
 ```
 
-`extract KEY NUMBER NEW_KEY` creates a searchable note linked to the email
-revision. It preserves page boundaries and approximate spacing. Repeating an
-identical extraction is a no-op. Use a fresh key for a changed report.
-The `without_text` list flags page 2 in this example. There is no OCR.
-`page KEY NUMBER PAGE NEW_PNG [REV]` renders the exact attachment page using
-one-based indexes. Check page 1 for the marked transport mode. Plain text
-alone loses that mark. Only selected note text can go to the agent. Page
-images and original attachments stay local.
+`pdftotext` preserves page boundaries and approximate spacing. Empty pages
+appear in `without_text`. Page 1 of the example needs visual inspection for
+the checkbox, even though its table has text. Page 2 is a scan. There is no
+OCR. `pdftoppm` renders individual page images on demand.
 
-Run `cargo test --frozen --test pdf -- --include-ignored` with Poppler to
-verify both commands, including recovery after removing the input file.
+- `render PDF_KEY PAGE NEW_PNG [REV]` renders a page of that specific revision.
+- `page EMAIL_KEY NUMBER PAGE NEW_PNG [REV]` works directly from the email.
+- `extract EMAIL_KEY NUMBER NEW_KEY` makes a separate, manually named snapshot.
+- `process KEY` retries extraction from the stored email or standalone PDF.
+
+Automatic refresh updates untouched PDF notes. A removed or unreadable
+replacement retires the prior text from current search. Its original remains
+available by revision. BRN preserves local edits and restored reports. Check
+`warnings` for conflicts or missing tools and use `extract` with a fresh key
+for an independent copy. An email can import successfully while an attachment
+needs a retry. Each Poppler command is limited to 30 seconds and 16 MiB of
+output. A failed or interrupted scan leaves the source in place.
+
+Run `./check-knowledge --pdf` for the real extraction and rendering check.
+The [document journeys](tests/documents.rs) also exercise background imports,
+missing tools, late edits and selection boundaries with simulated tools.
 
 ## Resume work
 
@@ -222,7 +261,7 @@ cargo run -q --frozen -- --data-dir "$work/recovered" resume
 Both commands copy a consistent SQLite snapshot, check its integrity and
 refuse to overwrite an existing database. Choose a fresh destination for
 each backup. It includes history, imported text and the full bytes of imported
-emails. Original files stay where they are. Store important backups on a separate device.
+emails and PDFs. Original files stay where they are. Store important backups on a separate device.
 
 ## Check a saved draft
 
@@ -247,13 +286,27 @@ rejects the whole save. If an input changes **after** the save, `read`
 includes `stale_inputs` until you update the draft. Review the changed
 note and save the draft with the inputs you used this time.
 
-Each revision tracks only the direct inputs named on that save. Saving
-without inputs starts an independent revision. Restoring a draft copies
-the original text and input revisions, so a warning can return. Older
-workspaces open automatically. Revisions saved before tracking began have
-no recorded inputs.
+Each revision records its direct inputs. BRN follows those links to detect
+changes further back. If a brief depends on an updated report, a reply based
+on the brief shows `stale_source: true` even while the brief's own revision
+is unchanged. Review sources from the original outward. Saving without inputs
+starts an independent revision. Restore copies the text, original inputs and
+inspected page numbers, so a warning can return. Older workspaces open
+automatically. Revisions saved before tracking began have no recorded inputs.
 
 ## Verify a change
+
+On a Mac with Python 3 and Poppler, install both Rust targets and run
+the release check. It includes the ordinary tests and packages an ad hoc
+signed universal build in `dist/` with a SHA-256 checksum. It installs and
+updates the packaged binary in a temporary home, drives a real terminal,
+interrupts an extraction and checks recovery of the original and the scan.
+It never uses a provider. The binary has not been notarized.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+./check-release
+```
 
 Run `./check-knowledge` for account-free knowledge checks, including the PDF
 journey when Poppler is available. The [knowledge evaluation](tests/eval/README.md)
@@ -318,20 +371,25 @@ account and may consume quota. Use the fictional workspace from
 [the PDF example](#read-an-attached-pdf).
 
 ```sh
-printf 'What is confirmed? Cite the page.' | cargo run -q --frozen -- --data-dir "$work" ask kiro Request Delivery
-printf 'Distinguish the request from the commitment.' | cargo run -q --frozen -- --data-dir "$work" article codex Status Request Delivery
+printf 'What is confirmed? Check the marked vehicle and gate.' | cargo run -q --frozen -- --data-dir "$work" ask kiro Request Request-pdf-1
+printf 'Distinguish the request from the commitment.' | cargo run -q --frozen -- --data-dir "$work" article codex Status Request Request-pdf-1
 cargo run -q --frozen -- --data-dir "$work" sources Status
 ```
 
 - `codex` uses the ChatGPT sign-in and Codex App Server with `gpt-6.3-astra`.
 - `kiro` uses the official Kiro CLI with `claude-opus-5.5` and a temporary
-  profile. Its two BRN tools use a local socket via macOS `nc`. BRN checks
+  profile. BRN tools use a local socket via macOS `nc`. BRN checks
   the reported profile and model. The CLI controls billing and session retention.
 
 BRN sends the question and selected keys. Both clients can search and read
-the selected snapshots. The response includes `opened` with the revisions
-served. Selected text can contain private information. Tools omit local paths
-and unselected input names. There is no automatic provider switch. Each turn
+the selected snapshots. Selecting a PDF note also allows the provider to
+request its page images after reading the note. Selecting the parent email
+alone grants no access to the PDF pages. BRN takes the attachment number
+and source revision from SQLite. The provider cannot choose an arbitrary file.
+The response lists `opened` revisions and any `pages` returned. A saved
+article's `sources` records inspected pages separately from the model's prose.
+Selected text and images can contain private information. Tools omit local paths
+and unselected input metadata. There is no automatic provider switch. Each turn
 has a 12-call limit and 90-second timeout. Stop terminates the local client
 and discards a pending result. It cannot retract data already sent.
 
@@ -339,6 +397,7 @@ and discards a pending result. It cannot retract data already sent.
 updates a Markdown article. Updates also send the prior generated article.
 Include all previous source keys. BRN validates `[[key@revision]]` citations
 against opened evidence and checks for competing edits before saving.
+An outdated source blocks publication until you update that source.
 Matching citations do not establish factual accuracy. A manual edit protects
 that revision against automatic replacement. Copilot and Antigravity remain
 handoff experiments.

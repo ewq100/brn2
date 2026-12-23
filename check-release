@@ -1,0 +1,32 @@
+#!/bin/sh
+# Exercise the exact Mac archive we intend to give a tester.
+set -eu
+cd "$(dirname "$0")"
+if [ -x .local/poppler/bin/pdftoppm ]; then
+    export PATH="$PWD/.local/poppler/bin:$PATH"
+fi
+./check "$@"
+./check-knowledge --pdf
+archive=$(./scripts/package-macos)
+(cd dist && shasum -a 256 -c "${archive#dist/}.sha256")
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/BRN release.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+tar -xzf "$archive" -C "$tmp"
+pkg="$tmp/$(basename "$archive" .tar.gz)"
+export HOME="$tmp/First Home"
+mkdir "$HOME"
+"$pkg/install"
+bin="$HOME/.local/bin/brn2"
+codesign --verify --strict --all-architectures "$bin"
+python3 scripts/check-terminal.py "$bin" "$pkg/examples/order.eml"
+"$bin" init
+"$bin" import Sample "$pkg/examples/order.eml"
+"$bin" render Sample-pdf-1 2 "$tmp/scan.png"
+"$pkg/install"
+"$bin" backup "$tmp/backup"
+"$bin" --data-dir "$tmp/restored" recover "$tmp/backup"
+"$bin" --data-dir "$tmp/restored" original Sample "$tmp/copy.eml"
+cmp "$pkg/examples/order.eml" "$tmp/copy.eml"
+"$bin" --data-dir "$tmp/restored" render Sample-pdf-1 2 "$tmp/copy.png"
+cmp "$tmp/scan.png" "$tmp/copy.png"
+echo "Verified install, update and recovery for $archive"

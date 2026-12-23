@@ -140,7 +140,7 @@ fn serve(
         match msg["method"].as_str() {
             Some("initialize") => {
                 reply["result"] = json!({"protocolVersion":p["protocolVersion"],
-                "capabilities":{"tools":{}},"serverInfo":{"name":"brn2","version":"0.1.0"}})
+                "capabilities":{"tools":{}},"serverInfo":{"name":"brn2","version":env!("CARGO_PKG_VERSION")}})
             }
             Some("ping") => reply["result"] = json!({}),
             Some("tools/list") => reply["result"] = json!({"tools":tools}),

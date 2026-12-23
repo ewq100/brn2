@@ -1,0 +1,30 @@
+#!/bin/sh
+# Install or update the terminal binary without moving a library or changing PATH.
+set -eu
+dest="${1:-$HOME/.local/bin}"
+if [ "$#" -gt 1 ] || [ "$dest" = "--help" ]; then
+    echo "Usage: ./install [BIN_DIRECTORY]"
+    exit 2
+fi
+case "$dest" in /*) ;; *) dest="$PWD/$dest" ;; esac
+cd "$(dirname "$0")"
+if [ -f Cargo.toml ]; then
+    cargo build --locked --release --target-dir target
+    binary=target/release/brn2
+else
+    binary=./brn2
+fi
+"$binary" --version
+mkdir -p "$dest"
+temp=$(mktemp "$dest/.brn2.XXXXXX")
+trap 'rm -f "$temp"' EXIT
+cp "$binary" "$temp"
+chmod 755 "$temp"
+# Publish only after the new executable starts successfully.
+"$temp" doctor
+if [ -d "$dest/brn2" ]; then
+    echo "Cannot replace directory $dest/brn2" >&2
+    exit 1
+fi
+mv -f "$temp" "$dest/brn2"
+printf 'Installed %s/brn2\nStart with "%s/brn2"\n' "$dest" "$dest"

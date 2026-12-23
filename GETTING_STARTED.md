@@ -1,0 +1,86 @@
+# BRN 2 for Mac
+
+BRN keeps a personal library of notes, email and PDFs on your Mac. Open
+Terminal in this folder to start. Each person uses a separate library.
+
+## Install
+
+This release candidate supports Apple silicon and Intel. The test binary
+has an ad hoc signature and has not been notarized. If macOS blocks a
+downloaded binary, build from the [source repository](https://github.com/ewq100/brn2)
+with Rustup and the Xcode command line tools. The same installer works in
+the source checkout.
+
+Install Poppler for searchable PDF text and page images. With Homebrew,
+run `brew install poppler`. Notes and email capture also work without it.
+
+```sh
+./install
+export PATH="$HOME/.local/bin:$PATH"
+brn2 doctor
+brn2
+```
+
+The installer puts the command in `~/.local/bin`. Pass a different binary
+directory as its only argument if you prefer. The export affects this
+Terminal session. You can also launch `"$HOME/.local/bin/brn2"` directly.
+For upgrades, back up your library, quit BRN and run the new installer.
+The installer replaces the command and leaves the library alone.
+
+## Try one order
+
+1. Press **i**, type `examples/order.eml`, and press **Enter**.
+2. Press **/**, type `22 November` and press **Enter**. Open the PDF note.
+   Page 1 shows a marked transport mode. Page 2 is a scan. Press **v** to
+   inspect a temporary copy in Preview. Editing that copy leaves BRN intact.
+3. Press **Esc** to leave search. Mark the email and PDF with **Space**.
+   Use **@** to jump to either note. A marked PDF allows access to its page
+   images. Marking the email alone shares its text and attachment names.
+4. Optionally sign in to the official Codex or Kiro CLI. Press **a**,
+   use **Tab** to select a client and ask “Which date was requested, which
+   was confirmed, and what are the vehicle and gate?” Press **Enter** to
+   send. Expect 15 November, 22 November, Ferry and gate 7. Check the
+   revisions and pages in the answer. Press **x** to stop a running turn.
+5. Press **w** to write a cited article from the same evidence. Give it a
+   name, then an instruction. Press **s** on the saved note to see its
+   sources. Treat model output as a draft and verify decisions and totals.
+
+Press **c** to capture your own note and **Ctrl+S** to save. **:** lists
+commands, **?** shows shortcuts, and **q** quits. A paused capture lives
+in memory until you save or quit.
+
+## Collect new documents
+
+Press **I** to see your watched folder and the latest import report.
+BRN watches the library's `Inbox` while the terminal is open. To watch a
+different folder, launch `brn2 tui "/path/to/Send to BRN"`. It picks up
+top-level PDF, EML and Teams captures after they settle. Hidden files,
+symlinks and subfolders are skipped. The files stay where you put them.
+Use **i** to import individual text and Markdown files, too.
+
+When BRN is closed, no watcher runs. Use `brn2 inbox` for one scan. If PDF
+processing failed, run `brn2 doctor`, correct the tool setup, and run
+`brn2 process email-order` to retry the sample from the stored original.
+Scanned pages need visual inspection. There is no OCR index.
+
+## Protect your work
+
+The default folder is `~/Library/Application Support/BRN2`. To try another
+library, run `brn2 --data-dir "/path/to/test" init` and use the same
+`--data-dir` option before every command. There is no sync service.
+
+Only an explicit question or article request starts an AI turn. Your prompt,
+selected notes, requested page images and, for an update, the previous
+article can reach the chosen provider. Its account, billing and retention
+settings apply. Stopping cannot recall information already sent.
+
+```sh
+brn2 backup "$HOME/BRN-backup"
+brn2 --data-dir "$HOME/BRN-restored" recover "$HOME/BRN-backup"
+brn2 --data-dir "$HOME/BRN-restored" resume
+```
+
+Choose fresh destinations each time. Backups include the database, history
+and saved originals. Copy the backup to another device. Unimported inbox
+files and unsaved editor buffers are separate. To uninstall, remove the
+installed command. Keep your library and backup.
