@@ -1,0 +1,77 @@
+mod notes;
+
+use notes::{Edit, Notes};
+use serde_json::{Value, json};
+use std::{env, io, path::Path, process::ExitCode};
+
+const HELP: &str = "BRN 2 • local note experiment
+
+  brn2 --data-dir DIR read KEY
+  brn2 --data-dir DIR save KEY BASE         (reads UTF-8 text from stdin)
+  brn2 --data-dir DIR restore KEY FROM BASE
+
+Use an existing, disposable directory. BASE is the revision you read, or 0 for
+a new note. A restore copies FROM into a new revision. Run read after a conflict.";
+
+type Failure = (u8, &'static str, String);
+
+fn usage() -> Failure {
+    (2, "usage", HELP.to_owned())
+}
+
+fn revision(s: &str) -> Result<i64, Failure> {
+    s.parse().ok().filter(|&n| n >= 0).ok_or_else(usage)
+}
+
+fn storage(err: notes::Error) -> Failure {
+    match err {
+        notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
+        notes::Error::Stale => (3, "stale", "Read the note again before editing.".into()),
+        notes::Error::Storage(e) => (1, "storage", e.to_string()),
+    }
+}
+
+fn run(args: &[String]) -> Result<Value, Failure> {
+    let [flag, dir, command, key, rest @ ..] = args else {
+        return Err(usage());
+    };
+    if flag != "--data-dir" || dir.is_empty() || key.trim().is_empty() {
+        return Err(usage());
+    }
+    let open = || Notes::open(Path::new(dir)).map_err(storage);
+    let (base, edit) = match (command.as_str(), rest) {
+        ("read", []) => {
+            let (revision, text) = open()?.read(key).map_err(storage)?;
+            return Ok(json!({"key":key,"revision":revision,"text":text}));
+        }
+        ("save", [base]) => {
+            let base = revision(base)?;
+            let body = io::read_to_string(io::stdin()).map_err(|e| (2, "input", e.to_string()))?;
+            (base, Edit::Save(body))
+        }
+        ("restore", [from, base]) => (revision(base)?, Edit::Restore(revision(from)?)),
+        _ => return Err(usage()),
+    };
+    let revision = open()?.edit(key, base, edit).map_err(storage)?;
+    Ok(json!({"key":key,"revision":revision}))
+}
+
+fn main() -> ExitCode {
+    let args: Result<Vec<_>, _> = env::args_os().skip(1).map(|s| s.into_string()).collect();
+    let result = args.map_err(|_| usage()).and_then(|args| {
+        if args == ["--help"] || args.is_empty() {
+            println!("{HELP}");
+            return Ok(None);
+        }
+        run(&args).map(Some)
+    });
+    match result {
+        Ok(Some(value)) => println!("{value}"),
+        Ok(None) => (),
+        Err((code, error, message)) => {
+            eprintln!("{}", json!({"error":error,"message":message}));
+            return ExitCode::from(code);
+        }
+    }
+    ExitCode::SUCCESS
+}
