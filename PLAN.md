@@ -22,7 +22,7 @@ The hard part is what happens a week later. When you change the date again, BRN 
 - **Work** opens on a current brief, relevant documents, a draft and outstanding commitments. Conversations are available when you need the reasoning behind an outcome. Use ordinary notes for briefs. Give commitments their own status so closing a chat cannot complete a task.
 - **Attention** shows decisions, conflicts and failures that need you. Routine changes belong in a quiet, undoable history. An empty attention list is a good outcome.
 
-Use `brn2` during development. Build an interactive prompt, scriptable commands and JSON output over the same Rust services. The terminal needs capture, search, resume, inspect sources, change agent, review changes, Undo and Stop. Prototype a Mac document view early to test reading and editing. Build the full desktop around the work you actually do in Terminal.
+Use `brn2` during development. Build an interactive prompt, scriptable commands and JSON output over the same Rust services. The terminal needs capture, search, resume, inspect sources, change agent, review changes, Undo and Stop. Stay in Terminal until the owner has used it for daily work and asks to start the Mac app. The separate Send to BRN menu-bar helper supplies input files.
 
 The opening view should answer “What needs me?” and “Where did I leave off?” Show a short list of decisions and recent work with a place to type or drop a file. Keep model choice, sources, changes and detailed activity one command away. A routine batch of reports might produce a single finding or none.
 
@@ -108,7 +108,7 @@ Keep prompts short. Give the agent a goal, accessible commands, scope and a way 
 | 3. All four agents | Add Copilot and Antigravity using official interfaces | Each qualified route can identify its selected model, read permitted evidence, produce a draft, stop cleanly and report denial without switching providers. |
 | 4. Smallest useful tool set | Compare the three investigation approaches on the same frozen library | Select the simplest reliable approach per task. Check private scope, stale edits, Stop and recovery independently of answer quality. |
 | 5. Daily terminal use | Import, current work briefs, attention list, reliable editing, backup and restore | A restored workspace can explain earlier decisions and resume work. Repeated reports add useful exceptions without creating repetitive notes or reviews. |
-| 6. Mac experience | Native reading, writing, inline evidence, comparisons and explicit document export | The desktop and terminal can resume the same work and preserve drafts across interruptions. |
+| 6. Mac experience (deferred) | Native reading, writing, inline evidence, comparisons and explicit document export | The desktop and terminal can resume the same work and preserve drafts across interruptions. |
 
 Keep BRN 1 intact throughout. Use synthetic fixtures to verify isolation, Stop, recovery and restore. Defer scheduled maintenance, extra agent roles, vector search and graphs until a recurring need justifies them.
 
@@ -165,7 +165,7 @@ The [daily journey](tests/daily.rs) imports a report, ignores an identical copy 
 
 The [interactive prompt](README.md#work-interactively) opens on the brief, attention and recent work. An editor writes to a working copy. A changed input or competing edit blocks the save and leaves the copy available. Export creates a new file explicitly.
 
-The [native Mac prototype](README.md#try-the-mac-prototype) opens the same folder and calls the bundled CLI. We compared the supplier evidence, revised the date in the Mac app and confirmed the saved revision and cleared attention list from Terminal. The [Mac test](mac/Check.swift) also checks recovery and a competing terminal edit.
+The early [Mac prototype](mac/) is parked. Keep changes and verification focused on the terminal.
 
 ### Search before adding longer documents
 
