@@ -42,6 +42,30 @@ Outside the interactive prompt, commands print one JSON result to stdout. Failur
 exit with 1 for storage, 2 for invalid input, 3 for a stale edit or 4 for a
 missing note or revision.
 
+## Try the Mac prototype
+
+On macOS 14 or newer with Swift and the macOS SDK, build the local app and
+open it. Choose **Try a sample** for a temporary fictional workspace. Open
+**Supplier reply** under **Attention** to compare the original delivery
+report and the update beside the draft. Edit the text and press ⌘S.
+
+```sh
+./mac/build
+open target/BRN2.app
+```
+
+Choose **Open workspace** to use an existing BRN directory or an empty
+folder. Use **New note** to create a note or link it to the current source.
+Search runs on Return. **Reload workspace** picks up changes from Terminal.
+When a competing edit blocks a save, **Save copy** preserves your text as
+an independent note. The original stays in the library.
+
+The [Mac app](mac/BRN.swift) bundles the CLI. Rebuild after changing either.
+It keeps one unsaved working copy per folder in `.brn2-draft.json`. Reopen
+the same folder to resume it. Use one Mac window per folder. A backup
+includes only committed revisions. The app runs locally and makes no
+agent calls.
+
 ## Work interactively
 
 ```sh
@@ -141,6 +165,8 @@ cargo test --frozen --test cli late_edit -- --nocapture
 ```
 
 The same [check](check) runs locally and in [CI](.github/workflows/check.yml).
+On macOS it also type-checks the native view and runs the [Mac workflow](mac/Check.swift)
+against the compiled CLI.
 [AGENTS.md](AGENTS.md) is the short guide for coding agents.
 
 ## Replay the supplier handoff

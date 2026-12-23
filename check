@@ -22,3 +22,11 @@ set -x
 cargo fmt --all -- --check
 cargo clippy --frozen --all-targets -- -D warnings
 cargo test --frozen
+
+if [ "$(uname -s)" = Darwin ]; then
+    export MACOSX_DEPLOYMENT_TARGET=14.0
+    cargo build --frozen --target-dir target
+    swiftc -parse-as-library -typecheck mac/Workspace.swift mac/BRN.swift
+    swiftc -parse-as-library mac/Workspace.swift mac/Check.swift -o target/mac-check
+    target/mac-check "$PWD/target/debug/brn2"
+fi

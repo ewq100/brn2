@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+export MACOSX_DEPLOYMENT_TARGET=14.0
+cargo build --frozen --target-dir target
+app=target/BRN2.app/Contents
+mkdir -p "$app/MacOS" "$app/Resources"
+cp target/debug/brn2 "$app/Resources/brn2"
+cp mac/Info.plist "$app/Info.plist"
+swiftc -parse-as-library mac/Workspace.swift mac/BRN.swift -o "$app/MacOS/BRN2"
+codesign --force --sign - target/BRN2.app
