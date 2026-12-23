@@ -48,6 +48,10 @@ impl Picker {
                 items.extend([('e', "Edit note"), ('r', "Review evidence and revise")]);
             }
         }
+        #[cfg(target_os = "macos")]
+        if app.has_viewed_pages() {
+            items.push(('v', "View inspected page in Preview"));
+        }
         if app.pending.is_some() {
             items.push(('x', "Stop agent"));
         } else if app.page != Page::History && !app.scope().is_empty() {

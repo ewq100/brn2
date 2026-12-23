@@ -67,7 +67,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | [ and ] | Jump between highlighted matches in the selected note. |
 | c | Capture or resume a note inside BRN. |
 | i, I | Import a file or folder, show watched folder and processing results. |
-| v | Open the current or historical PDF in Preview on macOS. |
+| v | Open the PDF in Preview. In an answer or Sources, cycle the inspected pages. |
 | n, e, r, u | Create, edit, review changed inputs, undo the last revision. |
 | s, f, R | Compare sources, toggle full text when evidence changed, reload. |
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |

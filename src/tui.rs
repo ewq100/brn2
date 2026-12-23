@@ -2,6 +2,8 @@
 mod imports;
 mod input;
 mod picker;
+#[cfg(target_os = "macos")]
+mod preview;
 mod search;
 mod view;
 use crate::{Edit, Failure, Notes, input_error, notes, shell, storage};
@@ -70,7 +72,7 @@ struct App<'a> {
     last_import: String,
     inbox_changed: bool,
     #[cfg(target_os = "macos")]
-    previews: Vec<tempfile::NamedTempFile>,
+    preview: preview::Preview,
     keys: Vec<String>,
     attention: usize,
     brief: Option<String>,
@@ -121,7 +123,7 @@ impl<'a> App<'a> {
             last_import: String::new(),
             inbox_changed: false,
             #[cfg(target_os = "macos")]
-            previews: Vec::new(),
+            preview: preview::Preview::default(),
             keys: vec![],
             attention: 0,
             brief: None,
@@ -241,6 +243,8 @@ impl<'a> App<'a> {
             let keys = self.scope();
             let agent = self.agent;
             let dir = self.dir.to_owned();
+            self.preview.answer.clear();
+            self.preview.index = 0;
             self.answer = format!("{agent}  ·  {}\n\n{question}\n\n", keys.join(", "));
             self.article = self
                 .article_key
@@ -323,6 +327,10 @@ impl<'a> App<'a> {
                             }
                         }
                         if let Some(pages) = reply["pages"].as_array() {
+                            #[cfg(target_os = "macos")]
+                            self.preview.record(pages);
+                            self.answer
+                                .push_str("\nv  View inspected page · press again for next");
                             for p in pages {
                                 self.answer.push_str(&format!(
                                     "\nViewed  {}@{}  ·  page {}",
@@ -710,17 +718,13 @@ impl<'a> App<'a> {
             Char('i') => self.prompt(Prompt::Import),
             Char('I') => self.show(Page::Inbox),
             #[cfg(target_os = "macos")]
-            Char('v') if matches!(self.page, Page::Note | Page::History) => {
-                self.preview_pdf(|path| {
-                    let result = std::process::Command::new("/usr/bin/open")
-                        .args(["-a", "Preview"])
-                        .arg(path)
-                        .output()?;
-                    if !result.status.success() {
-                        return Err(std::io::Error::other("Could not open Preview."));
-                    }
-                    Ok(())
-                })?;
+            Char('v')
+                if matches!(
+                    self.page,
+                    Page::Note | Page::History | Page::Sources | Page::Answer
+                ) =>
+            {
+                self.preview_pdf(preview::open)?;
             }
             Char('/') => self.prompt(Prompt::Search),
             Char('n') => self.prompt(Prompt::Create),
@@ -787,6 +791,10 @@ impl<'a> App<'a> {
     }
 
     fn show(&mut self, page: Page) {
+        #[cfg(target_os = "macos")]
+        {
+            self.preview.index = 0;
+        }
         self.page = if self.page == page { Page::Note } else { page };
         self.reading = self.page != Page::Note;
         self.scroll = 0;
@@ -862,11 +870,19 @@ fn run(app: &mut App) -> std::io::Result<()> {
     execute!(stdout(), EnableBracketedPaste, EnableMouseCapture)?;
     loop {
         app.finish();
+        #[cfg(target_os = "macos")]
+        if let Some(result) = app.preview.finish(preview::open) {
+            app.notice = result.unwrap_or_else(|(_, _, message)| message);
+        }
         app.check_inbox();
         terminal.draw(|frame| view::draw(frame, app))?;
         let event = loop {
             let timeout = if app.pending.is_some() { 100 } else { 350 };
             if !event::poll(Duration::from_millis(timeout))? {
+                #[cfg(target_os = "macos")]
+                if app.preview.ready() {
+                    break None;
+                }
                 if app.pending.is_some() || app.check_inbox() {
                     break None;
                 }

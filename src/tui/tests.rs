@@ -464,3 +464,88 @@ fn a_new_inbox_capture_cannot_displace_a_question_or_its_evidence() {
     assert!(app.keys.iter().any(|k| k == "teams-abc"));
     assert!(!app.inbox_changed);
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn view_only_the_recorded_pages_of_an_answer_or_saved_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Report", 0, "Original", &[]);
+    app.db
+        .save_article(
+            "Brief",
+            0,
+            "# Summary\nSee page 99 [[Report@1]]".into(),
+            &[("Report", 1)],
+            vec![("Report".into(), 2), ("Report".into(), 5)],
+        )
+        .unwrap();
+    save(&mut app.db, "Report", 1, "Replacement", &[]);
+    app.reload(Some("Brief")).unwrap();
+    press(&mut app, &[Char('s')]);
+    assert!(draw(&mut app, 100, 24).contains("View inspected page"));
+    assert_eq!(app.next_page(), Some(("Report".into(), 1, 2)));
+    assert_eq!(app.next_page(), Some(("Report".into(), 1, 5)));
+    assert_eq!(app.next_page(), Some(("Report".into(), 1, 2)));
+    press(&mut app, &[Esc]);
+    assert_eq!(app.next_page(), None);
+    app.pending = Some(std::thread::spawn(|| {
+        Ok(serde_json::json!({
+            "answer": "See [[Other@5]] page 99",
+            "pages": [{"key":"Report","revision":2,"page":3}]
+        }))
+    }));
+    while app.pending.is_some() {
+        std::thread::yield_now();
+        app.finish();
+    }
+    press(&mut app, &[Char('g')]);
+    assert_eq!(app.next_page(), Some(("Report".into(), 2, 3)));
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+#[ignore = "requires Poppler pdftotext and pdftoppm on PATH"]
+fn preview_reopens_the_pinned_scan_after_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    let file = dir.path().join("message.eml");
+    std::fs::write(&file, include_bytes!("../../examples/order.eml")).unwrap();
+    crate::inbox::import(&mut db, "Order", &file).unwrap();
+    let key = "Order-pdf-1";
+    let pdf = db.read(key, None).unwrap();
+    let expected = crate::pdf::render(&mut db, &pdf, 2, &AtomicBool::new(false)).unwrap();
+    db.save_article(
+        "Brief",
+        0,
+        "# Gate\nSee [[Order-pdf-1@1]]".into(),
+        &[(key, 1)],
+        vec![(key.into(), 2)],
+    )
+    .unwrap();
+    std::fs::remove_file(file).unwrap();
+    save(&mut db, key, 1, "Changed", &[]);
+    drop(db);
+
+    let mut app = App::open(dir.path()).unwrap();
+    app.reload(Some("Brief")).unwrap();
+    press(&mut app, &[Char('s'), Char('v')]);
+    let start = Instant::now();
+    while !app.preview.ready() {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let mut image = PathBuf::new();
+    let notice = app
+        .preview
+        .finish(|path| {
+            image = path.to_path_buf();
+            assert_eq!(std::fs::read(path)?, expected);
+            Ok(())
+        })
+        .unwrap()
+        .unwrap();
+    assert!(notice.contains("page 2") && image.is_file());
+    drop(app);
+    assert!(!image.exists());
+}

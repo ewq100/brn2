@@ -23,7 +23,7 @@ R               Reload from disk
 WRITE
 i               Import a file or scan a folder
 I               Inbox location and latest results
-v               View current or historical PDF on macOS
+v               View PDF or next inspected page on macOS
 c               Capture a note or resume a draft
 Ctrl S          Save capture
 Ctrl D twice    Discard draft
@@ -385,6 +385,10 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     }
     if note.inputs.is_empty() && note.file.is_none() {
         lines.push_line("No linked sources.".fg(MUTED));
+    }
+    #[cfg(target_os = "macos")]
+    if note.inputs.iter().any(|i| !i.pages.is_empty()) {
+        lines.push_line("v  View inspected page · press again for next".fg(SKY));
     }
     for input in &note.inputs {
         let key = label(&input.key);

@@ -40,10 +40,12 @@ The installer replaces the command and leaves the library alone.
    use **Tab** to select a client and ask “Which date was requested, which
    was confirmed, and what are the vehicle and gate?” Press **Enter** to
    send. Expect 15 November, 22 November, Ferry and gate 7. Check the
-   revisions and pages in the answer. Press **x** to stop a running turn.
+   revisions and pages in the answer. Press **v** to open each inspected
+   page in turn, or **x** to stop a running turn.
 5. Press **w** to write a cited article from the same evidence. Give it a
    name, then an instruction. Press **s** on the saved note to see its
-   sources. Treat model output as a draft and verify decisions and totals.
+   sources. Here **v** shows the pages from the revisions used for the article.
+   Treat model output as a draft and verify decisions and totals.
 
 Press **c** to capture your own note and **Ctrl+S** to save. **:** lists
 commands, **?** shows shortcuts, and **q** quits. A paused capture lives

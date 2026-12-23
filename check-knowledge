@@ -14,6 +14,9 @@ case "$*" in
         fi
         pdftotext -v
         pdftoppm -v
+        if [ "$(uname -s)" = Darwin ]; then
+            cargo test --frozen --bin brn2 -- --ignored preview_reopens_the_pinned_scan
+        fi
         exec cargo test --frozen --test pdf -- --ignored extract_and_render_the_original ;;
     "--live codex"|"--live kiro"|"--live both"|"--live codex full"|"--live kiro full"|"--live both full")
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
