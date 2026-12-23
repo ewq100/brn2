@@ -18,6 +18,9 @@ impl Workspace {
     pub fn run(&self, args: &[&str], input: &str, status: i32) -> Value {
         let mut child = Command::new(env!("CARGO_BIN_EXE_brn2"))
             .env_clear()
+            // An unset PATH still searches /usr/bin on some systems. Keep
+            // optional processors out of the account-free fixture commands.
+            .env("PATH", self.dir.path().join("no-tools"))
             .current_dir(self.dir.path())
             .args(["--data-dir", "."])
             .args(args)

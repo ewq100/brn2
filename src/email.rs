@@ -67,11 +67,17 @@ pub fn pdf_numbers(raw: &[u8]) -> Result<Vec<usize>, Failure> {
             let by_name = part
                 .attachment_name()
                 .is_some_and(|s| s.to_ascii_lowercase().ends_with(".pdf"));
-            let by_type = part.content_type().is_some_and(|t| {
-                t.ctype().eq_ignore_ascii_case("application")
-                    && t.subtype().is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
-            });
-            (by_name || by_type).then_some(i + 1)
+            // Some mail clients use a generic filename and MIME type for a
+            // download. Only sniff binary parts, never text mentioning a PDF.
+            let application = part
+                .content_type()
+                .filter(|t| t.ctype().eq_ignore_ascii_case("application"));
+            let subtype = application.and_then(|t| t.subtype()).unwrap_or_default();
+            let is_pdf = by_name
+                || subtype.eq_ignore_ascii_case("pdf")
+                || (subtype.eq_ignore_ascii_case("octet-stream")
+                    && part.decoded_checked().0.starts_with(b"%PDF-"));
+            is_pdf.then_some(i + 1)
         })
         .collect())
 }

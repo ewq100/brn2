@@ -80,6 +80,22 @@ fn automatic_pdf_is_searchable_and_a_repeat_does_no_work() {
 }
 
 #[test]
+fn generic_binary_attachment_uses_its_pdf_signature_and_keeps_its_number() {
+    let w = Workspace::new();
+    tools(&w);
+    let order = ORDER
+        .replace("application/pdf", "application/octet-stream")
+        .replace("Order.pdf", "download");
+    fs::write(w.dir.path().join("opaque.eml"), &order).unwrap();
+    let receipt = run(&w, &["import", "order", "opaque.eml"]);
+    assert_eq!(receipt["documents"][0]["key"], "order-pdf-1", "{receipt}");
+    let other = order.replace("JVBERi0", "R0lGODl");
+    fs::write(w.dir.path().join("attachment.eml"), other).unwrap();
+    let receipt = run(&w, &["import", "other", "attachment.eml"]);
+    assert!(receipt.get("documents").is_none() && receipt.get("warnings").is_none());
+}
+
+#[test]
 fn processing_can_retry_from_the_saved_message_after_a_missing_tool() {
     let w = Workspace::new();
     let file = w.dir.path().join("order.eml");

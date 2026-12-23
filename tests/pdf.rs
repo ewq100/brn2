@@ -10,13 +10,13 @@ fn sample() -> Workspace {
         include_bytes!("../examples/order.eml"),
     )
     .unwrap();
-    w.run(&["import", "order", "order.eml"], "", 0);
     w
 }
 
 #[test]
 fn invalid_attachment_and_page_numbers_create_nothing() {
     let w = sample();
+    w.run(&["import", "order", "order.eml"], "", 0);
     w.run(&["extract", "order", "0", "report"], "", 2);
     w.run(&["extract", "order", "2", "report"], "", 4);
     w.run(&["read", "report"], "", 4);
@@ -28,7 +28,6 @@ fn invalid_attachment_and_page_numbers_create_nothing() {
 #[ignore = "requires Poppler pdftotext and pdftoppm on PATH"]
 fn extract_and_render_the_original_after_the_inbox_file_is_gone() {
     let w = sample();
-    std::fs::remove_file(w.dir.path().join("order.eml")).unwrap();
     let run = |args: &[&str], code: i32| -> Value {
         let out = Command::new(env!("CARGO_BIN_EXE_brn2"))
             .current_dir(w.dir.path())
@@ -44,6 +43,10 @@ fn extract_and_render_the_original_after_the_inbox_file_is_gone() {
         );
         serde_json::from_slice(if code == 0 { &out.stdout } else { &out.stderr }).unwrap()
     };
+    let imported = run(&["import", "order", "order.eml"], 0);
+    assert_eq!(imported["documents"][0]["key"], "order-pdf-1");
+    assert_eq!(imported["documents"][0]["without_text"], json!([2]));
+    std::fs::remove_file(w.dir.path().join("order.eml")).unwrap();
     let request = w.run(&["read", "order"], "", 0);
     assert!(request["text"].as_str().unwrap().contains("15 November"));
     let command = ["extract", "order", "1", "report"];
@@ -65,8 +68,8 @@ fn extract_and_render_the_original_after_the_inbox_file_is_gone() {
         assert!(rows.iter().any(|r| r == &row), "{text}");
     }
     assert_eq!(
-        w.run(&["search", "22 November"], "", 0)["matches"][0]["key"],
-        "report"
+        w.run(&["search", "22 November"], "", 0)["matches"],
+        json!([{"key":"order-pdf-1","revision":1}, {"key":"report","revision":1}])
     );
     assert_eq!(w.run(&["sources", "report"], "", 0)["inputs"][0]["used"], 1);
     w.run(&["save", "report", "1"], "Owner edit", 0);
