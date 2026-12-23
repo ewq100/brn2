@@ -461,3 +461,65 @@ fn retry_all_uses_stored_originals_and_skips_successes_and_owner_edits() {
         "extracted\nextracted\n"
     );
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_missing_renderer_is_visible_and_the_agent_only_gets_text() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let w = Workspace::new();
+    let dir = w.dir.path();
+    tools(&w);
+    fs::write(dir.join("order.eml"), ORDER).unwrap();
+    run(&w, &["import", "order", "order.eml"]);
+    let client = Workspace::new();
+    let home = client.dir.path();
+    program(
+        &client,
+        "codex",
+        r#"
+read -r init
+echo '{"id":1,"result":{}}'
+read -r initialized
+read -r account
+echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+read -r thread
+printf '%s\n' "$thread" > "$HOME/thread"
+echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
+read -r turn
+echo '{"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":["order-pdf-1"]}}}'
+read -r reply
+echo '{"method":"item/completed","params":{"item":{"phase":"final_answer","text":"Gate unknown"}}}'
+echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
+"#,
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_brn2"))
+        .env_clear()
+        .env("HOME", home)
+        .env("PATH", home)
+        .current_dir(dir)
+        .args(["--data-dir", ".", "ask", "codex", "order-pdf-1"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(child.stdin.take().unwrap(), "Which gate?").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["opened"][0]["key"], "order-pdf-1");
+    assert!(
+        result["warnings"][0]
+            .as_str()
+            .is_some_and(|s| s.contains("pdftoppm"))
+    );
+    let thread: Value = serde_json::from_slice(&fs::read(home.join("thread")).unwrap()).unwrap();
+    assert!(
+        !thread["params"]["dynamicTools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "page")
+    );
+}

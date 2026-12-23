@@ -210,6 +210,9 @@ cargo run -q --frozen -- --data-dir "$work" render Request-pdf-1 2 "$work/scan.p
 appear in `without_text`. Page 1 of the example needs visual inspection for
 the checkbox, even though its table has text. Page 2 is a scan. There is no
 OCR. `pdftoppm` renders individual page images on demand.
+When the renderer is missing, BRN omits the page tool and warns that
+the agent can use only the extracted text. Run `brn2 doctor` to check both
+tools before asking about scans or checkboxes.
 
 - `render PDF_KEY PAGE NEW_PNG [REV]` renders a page of that specific revision.
 - `page EMAIL_KEY NUMBER PAGE NEW_PNG [REV]` works directly from the email.

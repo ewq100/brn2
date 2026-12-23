@@ -29,7 +29,7 @@ pub fn init(dir: &Path) -> Result<Value, Failure> {
     Ok(json!({"directory":dir,"inbox":inbox}))
 }
 
-fn executable(name: &str) -> Option<PathBuf> {
+pub fn executable(name: &str) -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
         .map(|dir| dir.join(name))
         .find(|file| {

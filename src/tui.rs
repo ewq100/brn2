@@ -318,6 +318,11 @@ impl<'a> App<'a> {
                 };
                 match result {
                     Ok(reply) => {
+                        if let Some(warnings) = reply["warnings"].as_array() {
+                            for warning in warnings.iter().filter_map(|s| s.as_str()) {
+                                self.answer.push_str(&format!("{warning}\n\n"));
+                            }
+                        }
                         if let Some(key) = reply["key"].as_str() {
                             if reply["changed"] == true {
                                 let rev = reply["revision"].as_i64().unwrap();

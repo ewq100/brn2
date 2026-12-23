@@ -107,7 +107,11 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             lines.push_line(format!("  ◆  {}  ·  v{revision}", label(&key)).fg(INK));
         }
         lines.push_line("");
-        lines.push_line("A selected PDF can share individual page images.".fg(MUTED));
+        if crate::setup::executable("pdftoppm").is_some() {
+            lines.push_line("A selected PDF can share individual page images.".fg(MUTED));
+        } else {
+            lines.push_line("PDF text only · pdftoppm missing · run brn2 doctor".fg(GOLD));
+        }
         if let Some(key) = &app.article_key {
             lines.push_line(
                 "Sends instructions and evidence access. Includes the existing article on update."

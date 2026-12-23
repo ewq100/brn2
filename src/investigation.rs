@@ -40,13 +40,17 @@ pub fn ask_cancellable(
     };
     let mut tools = scope::tools().to_vec();
     let mut prompt = String::new();
-    if notes.iter().any(|n| n.pdf.is_some_and(|p| p.pages > 0)) {
+    let has_pdf = notes.iter().any(|n| n.pdf.is_some_and(|p| p.pages > 0));
+    let images = has_pdf && crate::setup::executable("pdftoppm").is_some();
+    if images {
         tools.push(json!({"name":"page",
             "description":"Inspect one image from a PDF note you have read. Use the PDF note key and 1-based page number. Only request pages needed for unresolved evidence, such as a scan or checkbox.",
             "inputSchema":{"type":"object","properties":{
                 "key":{"type":"string"},"page":{"type":"integer","minimum":1}},
                 "required":["key","page"],"additionalProperties":false}}));
         prompt.push_str("Read the extracted text first. Only open page images for facts that the text leaves unresolved. Cite the PDF note key@revision and page number. For Markdown links put page numbers outside [[key@revision]].\n");
+    } else if has_pdf {
+        prompt.push_str("PDF page images are unavailable. Use only extracted text and explicitly mark any unverified visual details as unknown.\n");
     }
     for (key, note) in keys.iter().zip(notes) {
         scope.add(note_json(key, note));
@@ -57,7 +61,7 @@ pub fn ask_cancellable(
     ));
     let mut pages = Vec::new();
     let mut call = |tool: &str, args: &Value| {
-        if tool == "page" {
+        if images && tool == "page" {
             return page(&mut db, &scope, &mut pages, args, cancel);
         }
         scope.call(tool, args)
@@ -73,6 +77,10 @@ pub fn ask_cancellable(
         _ => unreachable!(),
     };
     result["opened"] = summary(scope.opened.into_iter().collect());
+    if has_pdf && !images {
+        result["warnings"] =
+            json!(["PDF text only. Install Poppler with pdftoppm on PATH to inspect page images."]);
+    }
     if !pages.is_empty() {
         result["pages"] = Value::Array(pages);
     }
