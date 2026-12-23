@@ -1,0 +1,68 @@
+"""Rehearse the same release in independent Mac homes with synthetic files."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def exercise(index):
+    with tempfile.TemporaryDirectory(prefix=f"BRN {index} Õnne's ") as home:
+        root = Path(home)
+        env = {"HOME": home, "PATH": os.environ["PATH"]}
+        binary = root / ".local/bin/brn2"
+
+        def run(*args, text="", status=0):
+            p = subprocess.run(args, cwd=root, env=env, input=text, capture_output=True,
+                               text=True, timeout=40)
+            if p.returncode != status:
+                raise RuntimeError(f"home {index} {args} exit {p.returncode}: {p.stderr[:500]}")
+            return p.stdout if status == 0 else p.stderr
+
+        def brn(*args, **kwargs):
+            return json.loads(run(binary, *args, **kwargs))
+
+        run(package / "install")
+        assert brn("doctor")["initialized"] is False
+        inbox = Path(brn("init")["inbox"])
+        assert root.resolve() in inbox.resolve().parents
+        assert inbox.stat().st_mode & 0o077 == 0
+        message = inbox / "Order.eml"
+        subject = f"Customer {index:03}".encode()
+        raw = sample.replace(b"Order AX-729", subject)
+        message.write_bytes(raw)
+        first = brn("inbox")
+        key = "email-Order-pdf-1"
+        assert first["documents"][0]["key"] == key and first["documents"][0]["pages"] == 2
+        assert brn("inbox")["unchanged"] == 1
+        assert brn("search", "22 November")["matches"] == [{"key": key, "revision": 1}]
+        assert brn("search", f"Customer {(index + 1):03}")["matches"] == []
+        brn("save", "Brief", "0", "--if-current", key, "1", text="Check the date.")
+        brn("save", "Reply", "0", "--if-current", "Brief", "1", text="Waiting.")
+        message.write_bytes(raw.replace(b"15 November", b"19 November"))
+        assert brn("inbox")["documents"][0]["revision"] == 2
+        assert brn("read", "Reply")["stale_inputs"][0]["stale_source"] is True
+        assert brn("save", "Brief", "0", text="Late edit", status=3)["error"] == "stale"
+        message.unlink()
+        run(package / "install")
+        assert brn("read", "Brief")["text"] == "Check the date."
+        brn("backup", "Backup")
+        restored = ["--data-dir", "Recovered"]
+        brn(*restored, "recover", "Backup")
+        brn(*restored, "original", "email-Order", "Message.eml", "1")
+        assert (root / "Message.eml").read_bytes() == raw
+        assert "19 November" in brn(*restored, "read", "email-Order")["text"]
+        brn(*restored, "render", key, "2", "Scan.png", "1")
+        assert (root / "Scan.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+if __name__ == "__main__":
+    package = Path(sys.argv[1]).resolve()
+    sample = (package / "examples/order.eml").read_bytes()
+    count = int(sys.argv[2]) if len(sys.argv) > 2 else 100
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for i, _ in enumerate(pool.map(exercise, range(count)), 1):
+            if i % 10 == 0 or i == count:
+                print(f"{i}/{count} independent homes passed", flush=True)

@@ -304,7 +304,9 @@ the release check. It includes the ordinary tests and packages an ad hoc
 signed universal build in `dist/` with a SHA-256 checksum. It installs and
 updates the packaged binary in a temporary home, drives a real terminal,
 interrupts an extraction and checks recovery of the original and the scan.
-It never uses a provider. The binary has not been notarized.
+It also runs the [independent library test](scripts/check-libraries.py) in
+100 temporary Mac homes on the same machine. No provider is involved.
+The binary has not been notarized.
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
