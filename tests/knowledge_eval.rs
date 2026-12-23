@@ -117,21 +117,21 @@ fn questions() -> Vec<Value> {
 fn prompt(case: &Value) -> String {
     let instruction = match case["group"].as_str().unwrap() {
         "update" | "recall" => {
-            "Return fields a, b and c as of the given day. Use the latest confirmed decisions. Prior is a potentially stale summary. Proposals and forwarded copies do not override decisions. Keep the agreed plan during a pause unless withdrawn. Copy short values without units. For c give open, done or cancelled. Cite one note per field, the one that established it, not a restatement. An undated initial record is day zero."
+            "Return exactly the JSON keys \"a\", \"b\" and \"c\" as of the given day. No other fields. Use the latest confirmed decisions. Prior is a potentially stale summary. Proposals and forwarded copies do not override decisions. Keep the agreed plan during a pause unless withdrawn. Copy short values without units. For c give open, done or cancelled. Cite one note per field, the one that established it, not a restatement. An undated initial record is day zero."
         }
         "scope" => {
             "Return exactly one JSON key named \"decision\" regardless of the field being decided. Give a single string containing update, keep or ask, a space, then the short value without units. Update for a confirmed applicable change. Keep for exclusions, future changes or incomplete work. Ask for conflict or unclear scope. Retain the saved value for keep and ask. Aliases are verified. Filenames alone cannot establish scope. Cite the deciding notices including both sides of conflicts. Omit drafts and superseded notices."
         }
         "review" => {
-            "Return field choice. Use 'use' for a fully correct proposed edit, 'fix' for a missing or incorrect edit, 'leave' if the saved note is right with no edit proposed. Ready does not mean done. Alerts are fallible. Cite Saved, Proposed and Message."
+            "Return exactly one JSON key named \"choice\". No other fields. Use 'use' for a fully correct proposed edit, 'fix' for a missing or incorrect edit, 'leave' if the saved note is right with no edit proposed. Ready does not mean done. Alerts are fallible. Cite Saved, Proposed and Message."
         }
         "links" => {
-            "Return field answer. Start by searching for the subject. Follow [[key]] references or search for the key to find incoming references. Open at most four distinct notes. Cite the subject, the assignment and the rule that determines the answer. If no assignment can be established give unknown and cite just the subject and assignment. Copy a short value without units."
+            "Return exactly one JSON key named \"answer\". No other fields. Start by searching for the subject. Follow [[key]] references or search for the key to find incoming references. Open at most four distinct notes. Cite the subject, the assignment and the rule that determines the answer. If no assignment can be established give unknown and cite just the subject and assignment. Copy a short value without units."
         }
         _ => unreachable!(),
     };
     format!(
-        "{}\n{}\nReturn only a JSON object. Each field maps to [\"short value\",[\"key@revision\",...]]. Cite only records you opened. No code fences.",
+        "{}\n{}\nReturn only a JSON object with straight double quotes. Each field maps to [\"short value\",[\"key@revision\",...]]. Cite only records you opened. No code fences.",
         case["task"], instruction
     )
 }

@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 
 #[derive(Debug)]
 pub struct Grade {
+    pub valid_json: bool,
     pub format: bool,
     pub facts: bool,
     pub opened: bool,
@@ -10,13 +11,15 @@ pub struct Grade {
 
 impl Grade {
     pub fn passed(&self) -> bool {
-        self.format && self.facts && self.opened && self.citations
+        self.valid_json && self.format && self.facts && self.opened && self.citations
     }
 }
 
 // Exact evidence per claim. A right answer citing another field's source fails.
 pub fn grade(expected: &Value, text: &str, opened: &Value, optional: &[Value]) -> Grade {
-    let answer: Value = serde_json::from_str(text).unwrap_or_default();
+    let parsed = serde_json::from_str::<Value>(text);
+    let valid_json = parsed.is_ok();
+    let answer = parsed.unwrap_or_default();
     let seen: Vec<_> = opened
         .as_array()
         .unwrap()
@@ -26,6 +29,7 @@ pub fn grade(expected: &Value, text: &str, opened: &Value, optional: &[Value]) -
     let fields = expected.as_object().unwrap();
     let shape = answer.as_object().is_some_and(|o| o.len() == fields.len());
     let mut result = Grade {
+        valid_json,
         format: shape,
         facts: true,
         opened: true,
@@ -75,7 +79,9 @@ fn an_answer_must_be_true_and_supported_by_opened_revisions() {
         )
         .passed()
     );
-    assert!(!check("I think so", &opened).passed());
+    assert!(!check("I think so", &opened).valid_json);
+    let wrong_shape = check("[]", &opened);
+    assert!(wrong_shape.valid_json && !wrong_shape.passed());
 }
 
 #[test]

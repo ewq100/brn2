@@ -104,13 +104,14 @@ fn finish(stream: impl BufRead, ready: &AtomicBool) -> Result<String, &'static s
         }
     }
     let data = &last["data"];
-    if !ready.load(Ordering::SeqCst)
-        || last["type"] != "runFinished"
-        || data["status"] != "success"
-        || data["stopReason"] != "end_turn"
-        || data["finalTextTruncated"] != false
-    {
-        return Err("Incomplete Kiro turn or requested model and profile not confirmed");
+    if !ready.load(Ordering::SeqCst) {
+        return Err("Kiro did not confirm the requested model and profile");
+    }
+    if last["type"] != "runFinished" || data["status"] != "success" {
+        return Err("Kiro did not report a successful turn");
+    }
+    if data["stopReason"] != "end_turn" || data["finalTextTruncated"] != false {
+        return Err("Kiro returned an incomplete answer");
     }
     data["finalText"]
         .as_str()
@@ -185,7 +186,14 @@ mod tests {
         assert_eq!(check(turn.clone()).unwrap(), "Confirmed");
         assert!(check(turn.replace(MODEL, "auto")).is_err());
         assert!(check(turn.replace("brn2", "vibe")).is_err());
-        assert!(check(turn.replace("false", "true")).is_err());
+        assert_eq!(
+            check(turn.replace("false", "true")),
+            Err("Kiro returned an incomplete answer")
+        );
+        assert_eq!(
+            check(config.clone()),
+            Err("Kiro did not report a successful turn")
+        );
         assert!(
             check(format!(
                 "{config}\n{}\n{turn}",

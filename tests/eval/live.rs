@@ -17,6 +17,10 @@ fn turn(db: &Library, args: &[&str], question: &str, id: &str) -> Value {
         result["tokens"],
         result["error"]
     );
+    if let Some(message) = result["message"].as_str() {
+        // Only BRN's own diagnostic. Neither client exposes its error stream here.
+        println!("  {message:?}");
+    }
     result
 }
 
