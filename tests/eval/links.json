@@ -1,0 +1,72 @@
+[
+  {
+    "topic":"Cedar", "question":"What is Cedar's approved cycle in minutes?",
+    "start":["N18","Cedar used to run a 13-minute cycle. The rename register [[N37]] determines which schedule now applies."],
+    "bridge":["N37","The pilot was renamed River. Signed cycles in [[N04]] replace prior values.","The pilot was renamed East. Signed cycles in [[N04]] replace prior values."],
+    "end":["N04","Approved cycles are River 11 minutes, East 9 minutes. The proposed 8 is still pending."],
+    "answers":["11","9"]
+  },
+  {
+    "topic":"Elm quotation", "question":"Who can sign the Elm quotation? Give a first name.",
+    "start":["N31","Elm quotation Q8 was filed against the cost centre in [[N09]]."],
+    "bridge":["N09","Q8 belongs to the field office. See [[N27]] for authority.","Q8 belongs to the central office. See [[N27]] for authority."],
+    "end":["N27","Only Iris signs for the central office. Only Tomas signs for the field office. Leo prepares all quotes."],
+    "answers":["Tomas","Iris"]
+  },
+  {
+    "topic":"Birch line", "question":"Which cleaning code is approved for the Birch line?",
+    "start":["N07","Birch line follows the shared cleaning manual. Its assignment is recorded in [[N24]]."],
+    "bridge":["N24","This line uses procedure R5. Manual [[N15]].","This line uses procedure R8. Manual [[N15]]."],
+    "end":["N15","R5 specifies cleaner K1. R8 specifies cleaner K7. Neither permits the proposed K4."],
+    "answers":["K1","K7"]
+  },
+  {
+    "topic":"Hazel trial", "question":"Must the Hazel trial submit photos? Give yes or no.",
+    "start":["N30","Hazel trial is registered as batch B9. Check the roster for this note's key."],
+    "bridge":["N06","Roster entry [[N30]] is a bench run. Policy [[N19]].","Roster entry [[N30]] is a shop run. Policy [[N19]]."],
+    "end":["N19","Photo submission is required for every shop run. Bench runs are exempt."],
+    "answers":["no","yes"]
+  },
+  {
+    "topic":"Stone receiving", "question":"Has the Stone receiving incident been formally closed? Give open or done.",
+    "start":["N12","Stone receiving had one incident. Its docket is listed in [[N33]]."],
+    "bridge":["N33","The docket is B609. See [[N01]].","The docket is B690. See [[N01]]."],
+    "end":["N01","B690 was formally closed. B609 passed inspection and is eligible for closure, still awaiting sign-off."],
+    "answers":["open","done"]
+  },
+  {
+    "topic":"Hearth tour", "question":"Which gate applies to the Hearth tour on day 30?",
+    "start":["N05","Hearth tour uses the season calendar in [[N22]]."],
+    "bridge":["N22","The new season begins on day 31. See gates [[N36]].","The new season begins on day 30. See gates [[N36]]."],
+    "end":["N36","The old season uses Pine. From the first day of the new season use Bay."],
+    "answers":["Pine","Bay"]
+  },
+  {
+    "topic":"Pearl order", "question":"Which transport mode was selected for the Pearl order?",
+    "start":["N29","Pearl order is in the manifest [[N08]]."],
+    "bridge":["N08","Dispatch assigned this order to convoy A. Routes in [[N21]].","Dispatch withdrew the convoy assignment. No replacement selected. Routes in [[N21]]."],
+    "end":["N21","Convoy A goes by ferry. Convoy B goes by train."],
+    "answers":["ferry","unknown"]
+  },
+  {
+    "topic":"Finch exhibit", "question":"Which wall colour is approved for the Finch exhibit?",
+    "start":["N16","Finch exhibit has a new gallery assignment. Search for references to this note's key."],
+    "bridge":["N35","Assignment for [[N16]] is Gallery 2. Colours [[N11]].","Gallery 2 was suggested for [[N16]] but no room is confirmed. Colours [[N11]]."],
+    "end":["N11","Approved gallery colours are Sand for Gallery 1 and Teal for Gallery 2."],
+    "answers":["Teal","unknown"]
+  },
+  {
+    "topic":"Mica archive", "question":"Which file type must the Mica archive deliver?",
+    "start":["N02","Mica archive submission falls under [[N25]]."],
+    "bridge":["N25","This submission belongs to the public track. See [[N14]].","The board disputes whether the public or private track applies. No decision yet. See [[N14]]."],
+    "end":["N14","Public submissions require SVG. Private submissions require TIFF."],
+    "answers":["SVG","unknown"]
+  },
+  {
+    "topic":"Dune cabin", "question":"Who holds the Dune cabin keys? Give a first name.",
+    "start":["N34","Dune cabin custody is determined by the booking ledger [[N13]]."],
+    "bridge":["N13","The cabin booking is ticket L88. Desk log [[N28]].","The ticket number for this cabin is missing. Desk log [[N28]]."],
+    "end":["N28","Desk log assigns L88 to Sal and L89 to Ana. Neither ticket names a cabin."],
+    "answers":["Sal","unknown"]
+  }
+]

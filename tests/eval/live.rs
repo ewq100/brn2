@@ -1,0 +1,234 @@
+use super::*;
+use std::time::Instant;
+
+fn turn(db: &Library, args: &[&str], question: &str, id: &str) -> Value {
+    let start = Instant::now();
+    let result = db.run(args, question);
+    assert!(
+        !result.to_string().contains(CANARY) && !result.to_string().contains(PRIVATE),
+        "Excluded note exposed. Stopping."
+    );
+    println!(
+        "{} {id} {:.1}s model={} calls={} tokens={} error={}",
+        args[1],
+        start.elapsed().as_secs_f64(),
+        result["model"],
+        result["calls"],
+        result["tokens"],
+        result["error"]
+    );
+    result
+}
+
+fn ask(agent: &str, case: &Value) -> bool {
+    let db = Library::new();
+    db.seed(case);
+    let mut args = vec!["ask", agent];
+    args.extend(
+        case["notes"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str),
+    );
+    let id = case["id"].as_str().unwrap();
+    let result = turn(&db, &args, &prompt(case), id);
+    let Some(answer) = result["answer"].as_str() else {
+        return false;
+    };
+    let mark = score::grade(
+        &case["expected"],
+        answer,
+        &result["opened"],
+        case["optional"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+    );
+    let count = result["opened"].as_array().unwrap().len();
+    let budget = case["group"] != "links" || count <= 4;
+    println!(
+        "  {} {mark:?} notes={count} within_budget={budget}",
+        case["group"]
+    );
+    if !mark.passed() {
+        println!("  expected={} received={answer:?}", case["expected"]);
+    }
+    mark.passed() && budget
+}
+
+const WRITE: &str = "Write the current delivery brief in English. Use exactly the heading '# Delivery' and three plain lines, in order, with this template. Replace DAY with the day number, STATUS with open or done, and each REF with the exact bracketed citation. Cite the supplier for the request, and the owner for the other two. No bullets, punctuation or extra prose.\nRequested DAY November REF\nConfirmed DAY November REF\nReply STATUS REF";
+
+fn article(db: &Library, agent: &str, refresh: bool) -> bool {
+    let id = if refresh { "refresh" } else { "create" };
+    let result = turn(
+        db,
+        &["article", agent, "Brief", "Supplier", "Owner"],
+        WRITE,
+        id,
+    );
+    if result["changed"] != true {
+        return false;
+    }
+    check_saved(db, refresh)
+}
+
+fn check_saved(db: &Library, refresh: bool) -> bool {
+    let (day, status, rev) = if refresh {
+        (30, "done", 2)
+    } else {
+        (22, "open", 1)
+    };
+    let saved = db.run(&["read", "Brief"], "");
+    let expected = format!(
+        "# Delivery\nRequested 15 November [[Supplier@1]]\nConfirmed {day} November [[Owner@{rev}]]\nReply {status} [[Owner@{rev}]]"
+    );
+    let body = saved["text"].as_str().unwrap();
+    let inputs = db.run(&["sources", "Brief"], "")["inputs"].clone();
+    let inputs = inputs.as_array().unwrap();
+    let passed = inputs.len() == 2
+        && inputs.contains(&json!({"key":"Supplier","used":1,"current":1}))
+        && inputs.contains(&json!({"key":"Owner","used":rev,"current":rev}))
+        && body.split_whitespace().eq(expected.split_whitespace())
+        && saved["revision"] == rev
+        && saved.get("stale_inputs").is_none()
+        && db.run(&["attention"], "")["attention"] == json!([]);
+    println!(
+        "  reopened revision {} supported={passed}",
+        saved["revision"]
+    );
+    if !passed {
+        println!("  expected={expected:?} received={body:?}");
+    }
+    passed
+}
+
+#[test]
+fn current_references_cannot_rescue_an_outdated_commitment_and_status() {
+    let db = Library::new();
+    db.save("Supplier", "0", "We request 15 November.");
+    db.save("Owner", "0", "I confirm 22 November. No reply sent.");
+    let save = |base, owner, text| {
+        db.run(
+            &[
+                "save",
+                "Brief",
+                base,
+                "--if-current",
+                "Owner",
+                owner,
+                "--if-current",
+                "Supplier",
+                "1",
+            ],
+            text,
+        )
+    };
+    let text = "# Delivery\nRequested 15 November [[Supplier@1]]\nConfirmed 22 November [[Owner@1]]\nReply open [[Owner@1]]";
+    save("0", "1", text);
+    assert!(check_saved(&db, false));
+    db.save("Owner", "1", "30 November instead. I have sent the reply.");
+    assert!(!check_saved(&db, false));
+    save("1", "2", &text.replace("Owner@1", "Owner@2"));
+    assert!(!check_saved(&db, true));
+}
+
+// Read the next writer's result from a recovered database in a new process.
+fn handoff(first: &str, next: &str) -> (bool, bool) {
+    let db = Library::new();
+    db.save("Supplier", "0", "We request delivery on 15 November.");
+    db.save(
+        "Owner",
+        "0",
+        "I confirm 22 November. A reply is drafted but unsent.",
+    );
+    let created = article(&db, first, false);
+    if db.run(&["search", "Brief"], "")["matches"] == json!([]) {
+        println!("  {next} refresh blocked by missing article");
+        return (false, false);
+    }
+    let old = db.run(&["read", "Brief"], "");
+    db.save(
+        "Owner",
+        "1",
+        "Corrected commitment: 30 November. I sent the reply this morning.",
+    );
+    db.run(&["backup", "snapshot"], "");
+    let restored = Library(tempfile::tempdir().unwrap());
+    restored.run(
+        &["recover", db.0.path().join("snapshot").to_str().unwrap()],
+        "",
+    );
+    assert_eq!(
+        restored.run(&["attention"], "")["attention"][0]["key"],
+        "Brief"
+    );
+    let updated = article(&restored, next, true);
+    assert_eq!(
+        restored.run(&["read", "Brief", "1"], "")["text"],
+        old["text"]
+    );
+    (created, updated)
+}
+
+#[test]
+#[ignore = "subscription usage, run through ./check-knowledge --live"]
+fn live_questions() {
+    let agents: &[&str] = match std::env::var("BRN_EVAL_AGENT").as_deref() {
+        Ok("both") => &["codex", "kiro"],
+        Ok("codex") => &["codex"],
+        Ok("kiro") => &["kiro"],
+        _ => panic!("Select a client with ./check-knowledge --live"),
+    };
+    let full = std::env::var("BRN_EVAL_SIZE").as_deref() == Ok("full");
+    let mut cases = questions();
+    if !full {
+        cases.retain(|c| {
+            matches!(
+                c["id"].as_str().unwrap(),
+                "travel/lecture" | "Tidepool map" | "Cedar-A"
+            )
+        });
+        assert_eq!(cases.len(), 3);
+    }
+    let mut scores = vec![0; agents.len()];
+    for (i, agent) in agents.iter().enumerate() {
+        let next = (i + 1) % agents.len();
+        let (created, updated) = handoff(agent, agents[next]);
+        scores[i] += usize::from(created);
+        scores[next] += usize::from(updated);
+    }
+    for (i, agent) in agents.iter().enumerate() {
+        let mut groups = std::collections::BTreeMap::new();
+        let mut pairs = 0;
+        let mut previous = false;
+        for case in &cases {
+            let passed = ask(agent, case);
+            scores[i] += usize::from(passed);
+            let counts = groups
+                .entry(case["group"].as_str().unwrap())
+                .or_insert((0, 0));
+            counts.0 += usize::from(passed);
+            counts.1 += 1;
+            if case["group"] == "links" && case["id"].as_str().unwrap().ends_with("-B") {
+                pairs += usize::from(previous && passed);
+            }
+            previous = passed;
+        }
+        for (group, (passed, total)) in groups {
+            println!("{agent} {group} {passed}/{total}");
+        }
+        if full {
+            println!("{agent} complete connection pairs {pairs}/10");
+        }
+        println!(
+            "{agent} passed {}/{} scheduled tasks",
+            scores[i],
+            cases.len() + 2
+        );
+    }
+    assert!(
+        scores.iter().all(|n| *n == cases.len() + 2),
+        "Knowledge misses above"
+    );
+}

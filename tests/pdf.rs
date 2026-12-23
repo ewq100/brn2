@@ -44,6 +44,8 @@ fn extract_and_render_the_original_after_the_inbox_file_is_gone() {
         );
         serde_json::from_slice(if code == 0 { &out.stdout } else { &out.stderr }).unwrap()
     };
+    let request = w.run(&["read", "order"], "", 0);
+    assert!(request["text"].as_str().unwrap().contains("15 November"));
     let command = ["extract", "order", "1", "report"];
     let result = run(&command, 0);
     assert_eq!(result["pages"], 2);
@@ -53,6 +55,14 @@ fn extract_and_render_the_original_after_the_inbox_file_is_gone() {
     let text = note["text"].as_str().unwrap();
     for phrase in ["Page 1", "22 November", "Page 2", "No text"] {
         assert!(text.contains(phrase), "{text}");
+    }
+    // Keep quantities and prices attached to the right line item.
+    let rows: Vec<_> = text
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .collect();
+    for row in [["Hinge", "28", "20.00"], ["Plate", "20", "10.00"]] {
+        assert!(rows.iter().any(|r| r == &row), "{text}");
     }
     assert_eq!(
         w.run(&["search", "22 November"], "", 0)["matches"][0]["key"],

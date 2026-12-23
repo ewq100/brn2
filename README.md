@@ -238,6 +238,10 @@ no recorded inputs.
 
 ## Verify a change
 
+Run `./check-knowledge` for account-free knowledge checks, including the PDF
+journey when Poppler is available. The [knowledge evaluation](tests/eval/README.md)
+explains the separate live sample and the 50-task test per client.
+
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
 

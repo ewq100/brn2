@@ -1,0 +1,102 @@
+# Knowledge evaluation
+
+Can another agent pick up the owner's work, distinguish requests from decisions,
+and recover the original evidence after a correction? Use synthetic data only.
+Run from the repository root after the first `./check`.
+
+| Command | What it runs | Maximum live turns |
+| --- | --- | ---: |
+| `./check-knowledge` | All offline tests, plus PDF extraction and rendering when Poppler is available | 0 |
+| `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
+| `./check-knowledge --live both` | Two-way handoff and three questions per client | 10 |
+| `./check-knowledge --live both full` | Two-way handoff and all 48 questions per client | 100 |
+
+On macOS, substitute `codex` or `kiro` for `both` to test one client at half
+the maximum. That client refreshes its own article in a new session. Live runs
+use signed-in subscriptions. Each turn can make several tool and model calls.
+There is no automatic retry or substitute provider. A full run includes the
+sample. No real library, model judge, answer key or case ID goes in the prompt.
+The harness keeps no provider logs. Inspect failures in the terminal.
+
+The PDF check uses `.local/poppler/bin` when installed there, otherwise PATH.
+The ordinary app uses PATH. For this checkout with local Poppler, launch it with
+`PATH="$PWD/.local/poppler/bin:$PATH" cargo run --frozen -- --data-dir DIR tui`.
+
+## What earns a pass
+
+* **Local behavior.** Existing CLI journeys check [capture and originals](../email.rs),
+  [attachment pages](../pdf.rs), [history and conflicts](../cli.rs),
+  [resume and backup](../daily.rs), [selected evidence and Stop](../investigate.rs),
+  [article publication and manual edits](../knowledge.rs) and [handoff](../handoff.rs).
+  Platform-specific tests include simulated provider responses. The new offline
+  check saves and reopens the 28 core fixtures, exercises the scorer with good
+  and bad answers, and uses the actual agent search/read functions to follow
+  the connections in 20 variants. It checks reachability. Only live runs assess
+  whether a model can find and interpret those records.
+* **Read-only tasks.** Each `ask` starts with a fresh temporary library and
+  an excluded note. [The grader](score.rs) checks the JSON fields, exact short
+  answers, required versions actually opened and per-field citations separately.
+  Wrong, duplicate, missing, unrelated or unopened citations fail. Citation order
+  is immaterial. Three scope cases permit a specific extra exclusion reference.
+  A misnamed single field can have correct content and still fail. A returned
+  private marker stops the run. The separate scope tests probe denied reads.
+* **Publication and refresh.** [The live journey](live.rs) asks for a small
+  Markdown article, then changes the owner's commitment and reply status.
+  It backs up and recovers into a new workspace, checks that the brief needs
+  attention and has the next client refresh it. Reopen each result and check
+  wording including citations (ignore whitespace), exact direct dependencies,
+  revision, prior text and cleared attention. A failed creation can block the
+  refresh. Both remain in the denominator.
+* **No partial credit.** Every scheduled task must pass for exit zero. The
+  report includes group totals, both halves of each link pair, elapsed time,
+  tool calls and available token counts. A missing usage count is unknown.
+  Keep a missed or interrupted run separate from a rerun.
+
+## Why these cases
+
+The [28 core cases](core.json) adapt the [BRN Rust selection and source material](https://github.com/ewq100/brn-rust/blob/481add877/benchmarks/brn_agent/knowledge_bench/tasks.py).
+They cover seven day-three updates, seven day-180 recalls against stale summaries,
+six proposed edits and eight decisions involving scope, aliases, late copies,
+conflicts, future changes and instructions inside evidence. Updates are proposals
+in this group. Only the two publication tasks write articles. The CLI serves
+individual notes and requires versioned citations, so these scores cannot be
+compared directly to the older prompt-only scores.
+
+[LongMemEval](https://arxiv.org/abs/2410.10813) motivates testing updates, time
+and abstention separately from retrieval. [MuSiQue](https://aclanthology.org/2022.tacl-1.31/)
+motivates changing a necessary connection while keeping plausible answers visible.
+[ALCE](https://aclanthology.org/2023.emnlp-main.398/) motivates grading answer
+correctness and citation quality separately.
+
+The [ten pairs](links.json) put 30 notes in scope. Both variants use the same
+question and keys. Only one assignment changes. Six pairs change the answer,
+four require abstention in the second version. Two require finding a reference
+in the reverse direction. Both halves must pass within four distinct notes each.
+The links are handwritten text in owner notes. This measures guided discovery
+through existing tools. It does not test automatic link creation.
+
+## First live sample, 24 December 2026
+
+Codex (gpt-6.3-astra) and Kiro (claude-opus-5.5) each passed **4 of 5**.
+Both created and refreshed a brief, recovered the day-180 itinerary and
+answered Cedar using three notes. On Tidepool both kept Olive pending clarification
+and cited both conflicting notices. Both used the key `cover ink` instead of
+`decision`. The original instruction said “Return field decision.” The prompt now
+names the exact JSON key. We retained the original failures and added a grader
+test. The revised prompt and the additional saved-input check have no new live
+score. The sample is too small to rank providers.
+
+## How to use a perfect score
+
+Treat 50/50 as a pass on this fixed set. Check the local suite, require the PDF
+journey and repeat the full cross-client run before relying on changes. For each
+real failure, write a fictional reproducer, record the expected facts and
+evidence before changing the implementation, then check both the original and a
+changed scenario. Keep new unseen cases separate when comparing versions.
+
+Still unmeasured are factual coverage in unrestricted prose, extracting check
+marks or scanned text from page images, discovering unselected evidence, and
+months of accumulated edits. The PDF test checks a missing-text warning and
+rendering. The date cases simulate elapsed time. The app verifies direct input
+revisions and can still accept an inaccurate statement with a valid citation.
+A high test score cannot guarantee all future answers.
