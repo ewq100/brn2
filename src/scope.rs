@@ -64,3 +64,16 @@ impl Scope {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+pub fn tools() -> [Value; 2] {
+    [
+        json!({"name":"search","description":"Find selected notes by case-insensitive substring in key or text.",
+            "inputSchema":{"type":"object","properties":{"query":{"type":"string"}},
+                "required":["query"],"additionalProperties":false}}),
+        json!({"name":"read","description":"Open selected notes together by exact key.",
+            "inputSchema":{"type":"object","properties":{"keys":{
+                "type":"array","items":{"type":"string"},"minItems":1,"maxItems":12}},
+                "required":["keys"],"additionalProperties":false}}),
+    ]
+}

@@ -48,7 +48,7 @@ fn home(db: &mut Notes) -> Result<(), Failure> {
     Ok(())
 }
 
-fn edit(
+pub(super) fn edit(
     db: &mut Notes,
     dir: &Path,
     key: &str,
@@ -112,7 +112,13 @@ fn edit(
     })();
     match result {
         Ok(_) => std::fs::remove_file(path).map_err(input_error)?,
-        Err(_) => println!("Working copy kept at {}", path.display()),
+        Err((code, kind, message)) => {
+            return Err((
+                code,
+                kind,
+                format!("{message} Working copy kept at {}", path.display()),
+            ));
+        }
     }
     result
 }

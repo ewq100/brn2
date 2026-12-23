@@ -1,25 +1,61 @@
 //! Explicit imports only. Leave the capture folder and the helper's receipts alone.
 use crate::{Edit, Failure, Notes, email, input_error, notes, storage, usage};
+use sha2::Digest;
 use std::path::Path;
 
 pub fn import(db: &mut Notes, key: &str, file: &Path) -> Result<(i64, bool), Failure> {
+    import_file(db, key, file, false)
+}
+
+fn import_file(
+    db: &mut Notes,
+    key: &str,
+    file: &Path,
+    scanning: bool,
+) -> Result<(i64, bool), Failure> {
     let path = file.canonicalize().map_err(input_error)?;
     let source = path.to_str().ok_or_else(usage)?;
     if !path.is_file() {
         return Err((2, "input", "Expected a regular file.".into()));
     }
     let previous = match db.read(key, None) {
-        Ok(note) if note.file.as_deref() == Some(source) => Some(note),
-        Ok(_) => {
-            return Err((
-                3,
-                "stale",
-                "This key has local edits or a different source. Import under another key.".into(),
-            ));
-        }
+        Ok(note) => Some(note),
         Err(notes::Error::Missing) => None,
         Err(e) => return Err(storage(e)),
     };
+    let conflict = (
+        3,
+        "stale",
+        "This key has local edits or a different source. Import under another key.".into(),
+    );
+    if scanning && let Some(note) = &previous {
+        let last = db
+            .last_import(key)
+            .map_err(storage)?
+            .ok_or_else(|| conflict.clone())?;
+        if last.file.as_deref() != Some(source) {
+            return Err(conflict);
+        }
+        if last.revision != note.revision {
+            // A scan must never replace annotations or silently reverse Undo.
+            let bytes = std::fs::read(&path).map_err(input_error)?;
+            let unchanged = match last.hash {
+                Some(hash) => <[u8; 32]>::from(sha2::Sha256::digest(&bytes)) == hash,
+                None => bytes == last.text.as_bytes(),
+            };
+            return if unchanged {
+                Ok((note.revision, false))
+            } else {
+                Err(conflict)
+            };
+        }
+    }
+    if previous
+        .as_ref()
+        .is_some_and(|n| n.file.as_deref() != Some(source))
+    {
+        return Err(conflict);
+    }
     let mut source = notes::Import {
         path: source.to_owned(),
         original: None,
@@ -67,7 +103,7 @@ fn capture_key(name: &str) -> Option<String> {
     {
         return Some(format!("{}-{id}", client.to_lowercase()));
     }
-    email.then(|| stem.to_owned())
+    email.then(|| format!("email-{stem}"))
 }
 
 #[derive(Default)]
@@ -90,7 +126,7 @@ pub fn sync(db: &mut Notes, dir: &Path) -> Result<Batch, Failure> {
     files.sort();
     let mut batch = Batch::default();
     for (key, file) in files {
-        match import(db, &key, &file) {
+        match import_file(db, &key, &file, true) {
             Ok((revision, true)) => batch.imported.push((key, revision)),
             Ok((_, false)) => batch.unchanged += 1,
             Err(error) => batch.failed.push((key, error)),

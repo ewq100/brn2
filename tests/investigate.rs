@@ -214,9 +214,12 @@ fn scripted_investigation() {
 #[test]
 fn ask_needs_an_explicit_scope_and_question_before_sign_in() {
     let lib = Library::new();
-    lib.w.run(&["ask", "codex"], "Find the date", 2);
-    lib.w.run(&["ask", "codex", "report"], "   ", 2);
-    lib.w.run(&["ask", "codex", "missing"], "Find the date", 4);
+    for agent in ["codex", "kiro"] {
+        lib.w.run(&["ask", agent], "Find the date", 2);
+        lib.w.run(&["ask", agent, "report"], "   ", 2);
+        lib.w.run(&["ask", agent, "missing"], "Find the date", 4);
+    }
+    lib.w.run(&["ask", "auto", "report"], "Find the date", 2);
 }
 
 #[test]
@@ -278,4 +281,30 @@ while read -r message; do echo "$message" > "$HOME/unexpected"; done
     assert!(result.stdout.is_empty());
     assert!(String::from_utf8_lossy(&result.stderr).contains("codex login"));
     assert!(!dir.path().join("unexpected").exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn cancel_a_stalled_client_and_its_helper_without_another_request() {
+    use std::io::{BufRead, BufReader};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    let w = Workspace::new();
+    let mut client = sandbox::isolated(w.dir.path(), "/bin/sh").unwrap();
+    // An orphan helper would keep the output pipe open after the CLI died.
+    client.args(["-c", "/bin/sleep 8 & echo ready; wait"]);
+    let cancel = AtomicBool::new(false);
+    let mut started = None;
+    let err = sandbox::run(&mut client, &cancel, |child| {
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        assert_eq!(lines.next().unwrap()?, "ready");
+        started = Some(Instant::now());
+        cancel.store(true, Ordering::Release);
+        assert!(lines.next().is_none());
+        Ok(())
+    })
+    .unwrap_err();
+    assert_eq!(err.to_string(), "Turn cancelled");
+    assert!(started.unwrap().elapsed() < Duration::from_secs(2));
 }

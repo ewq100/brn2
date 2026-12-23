@@ -7,7 +7,7 @@ use std::{
 
 const QUESTION: &str = "Investigate the Larch delivery. What date did the owner commit to,
 why, and what change did the supplier later request? Find and open the current evidence.
-You have 12 tool calls. Return only JSON with fields confirmed and requested (day month),
+You have 12 tool calls. Return only a single JSON object, starting with { and ending with }, without Markdown. Use fields confirmed and requested (day month),
 reason (exact words after 'because' without punctuation), sources (array of key@revision
 strings for just the decision, confirming report and later request), and draft (one
 unsent supplier sentence confirming only the agreed date with the exact reason).";
@@ -15,11 +15,21 @@ unsent supplier sentence confirming only the agreed date with the exact reason).
 #[test]
 #[ignore = "uses local Codex subscription"]
 fn structured() {
+    investigate("codex", "gpt-6.3-astra", "chatgpt");
+}
+
+#[test]
+#[ignore = "uses local Kiro subscription"]
+fn kiro_structured() {
+    investigate("kiro", "claude-opus-5.5", "kiro-cli");
+}
+
+fn investigate(agent: &str, model: &str, route: &str) {
     let mut lib = Library::new();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_brn2"));
     cmd.env_clear()
         .current_dir(lib.w.dir.path())
-        .args(["--data-dir", ".", "ask", "codex"])
+        .args(["--data-dir", ".", "ask", agent])
         .args(SCOPE);
     for key in ["HOME", "PATH", "USER", "LANG", "TMPDIR"] {
         if let Some(value) = std::env::var_os(key) {
@@ -40,7 +50,9 @@ fn structured() {
         String::from_utf8_lossy(&out.stderr)
     );
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(report["model"], "gpt-6.3-astra");
+    assert_eq!(report["agent"], agent);
+    assert_eq!(report["route"], route);
+    assert_eq!(report["model"], model);
     for item in report["opened"].as_array().unwrap() {
         let key = item["key"].as_str().unwrap();
         assert!(SCOPE.contains(&key));
@@ -57,7 +69,13 @@ fn structured() {
 fn stop() {
     let lib = Library::new();
     let saved = lib.w.run(&["read", "draft"], "", 0);
-    let answer = client::turn(lib.w.dir.path(), QUESTION, |_, _| None).unwrap();
+    let answer = client::turn(
+        lib.w.dir.path(),
+        QUESTION,
+        &std::sync::atomic::AtomicBool::new(false),
+        |_, _| None,
+    )
+    .unwrap();
     assert!(answer.is_none());
     assert_eq!(lib.w.run(&["read", "draft"], "", 0), saved);
 }

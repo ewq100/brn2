@@ -37,8 +37,8 @@ pub fn render(raw: &[u8]) -> Result<String, Failure> {
             .any(|part| part.text_checked().is_some_and(|(_, p)| !p.is_empty()));
     for (index, part) in mail.attachments().enumerate() {
         let name = part.attachment_name().unwrap_or("(unnamed)");
-        let (bytes, problems) = part.decoded_checked();
-        incomplete |= !problems.is_empty() || bytes.is_empty();
+        let (_, problems) = part.decoded_checked();
+        incomplete |= !problems.is_empty();
         lines.push(format!("Attachment {}: {name}", index + 1));
     }
     if incomplete {
@@ -55,7 +55,7 @@ pub fn attachment(raw: &[u8], number: usize) -> Result<Vec<u8>, Failure> {
         "Attachment does not exist.".into(),
     ))?;
     let (bytes, problems) = part.decoded_checked();
-    if !problems.is_empty() || !part.flags().is_empty() || bytes.is_empty() {
+    if !problems.is_empty() || !part.flags().is_empty() {
         return Err((
             2,
             "input",

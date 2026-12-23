@@ -63,6 +63,12 @@ impl Notes {
             body TEXT NOT NULL,
             PRIMARY KEY (key, revision)
         ) STRICT;
+        CREATE TABLE IF NOT EXISTS articles (
+            key TEXT NOT NULL,
+            revision INTEGER NOT NULL,
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES revisions
+        ) STRICT;
         CREATE TABLE IF NOT EXISTS revision_inputs (
             key TEXT NOT NULL,
             revision INTEGER NOT NULL,
@@ -95,6 +101,17 @@ impl Notes {
                    (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current
             FROM revision_inputs i;",
         )?;
+        // The last file we observed can differ from the note the owner restored.
+        // Seed workspaces created before this cursor was recorded.
+        if !db.table_exists(None, "last_import")? {
+            db.execute_batch("BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS last_import (
+                    key TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+                    FOREIGN KEY (key, revision) REFERENCES imports
+                ) STRICT;
+                INSERT OR IGNORE INTO last_import SELECT key,max(revision) FROM imports GROUP BY key;
+                COMMIT;")?;
+        }
         Ok(Self(db))
     }
 
@@ -124,7 +141,7 @@ impl Notes {
                  LEFT JOIN mail_sources USING (key,revision)
                  WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
                 params![key, at],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?,row.get(3)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .optional()?
             .ok_or(Error::Missing)?;
@@ -142,6 +159,18 @@ impl Notes {
             file,
             hash,
         })
+    }
+
+    pub fn last_import(&mut self, key: &str) -> Result<Option<Note>, Error> {
+        let revision = self
+            .0
+            .query_row(
+                "SELECT revision FROM last_import WHERE key=?1",
+                [key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        revision.map(|rev| self.read(key, Some(rev))).transpose()
     }
 
     pub fn original(&self, hash: [u8; 32]) -> Result<Vec<u8>, Error> {
@@ -202,12 +231,42 @@ impl Notes {
             .collect::<Result<_, _>>()?)
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn is_article(&self, key: &str, revision: i64) -> Result<bool, Error> {
+        Ok(self
+            .0
+            .prepare("SELECT 1 FROM articles WHERE key = ?1 AND revision = ?2")?
+            .exists(params![key, revision])?)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn save_article(
+        &mut self,
+        key: &str,
+        base: i64,
+        body: String,
+        inputs: &[(&str, i64)],
+    ) -> Result<i64, Error> {
+        self.commit(key, base, Edit::Save { body, file: None }, inputs, true)
+    }
+
     pub fn edit(
         &mut self,
         key: &str,
         base: i64,
         edit: Edit,
         inputs: &[(&str, i64)],
+    ) -> Result<i64, Error> {
+        self.commit(key, base, edit, inputs, false)
+    }
+
+    fn commit(
+        &mut self,
+        key: &str,
+        base: i64,
+        edit: Edit,
+        inputs: &[(&str, i64)],
+        article: bool,
     ) -> Result<i64, Error> {
         // Check the target and its inputs under the same writer lock as the insert.
         let tx = self
@@ -232,10 +291,18 @@ impl Notes {
                     "INSERT INTO revisions (key, revision, body) VALUES (?1, ?2, ?3)",
                     params![key, next, body],
                 )?;
+                if article {
+                    tx.execute("INSERT INTO articles VALUES (?1, ?2)", params![key, next])?;
+                }
                 if let Some(source) = file {
                     tx.execute(
                         "INSERT INTO imports (key, revision, path) VALUES (?1, ?2, ?3)",
                         params![key, next, source.path],
+                    )?;
+                    tx.execute(
+                        "INSERT INTO last_import VALUES (?1,?2)
+                         ON CONFLICT(key) DO UPDATE SET revision=excluded.revision",
+                        params![key, next],
                     )?;
                     if let (Some(hash), Some(data)) = (source.hash(), &source.original) {
                         tx.execute(
@@ -268,6 +335,11 @@ impl Notes {
                 if copied == 0 {
                     return Err(Error::Missing);
                 }
+                tx.execute(
+                    "INSERT INTO articles (key, revision)
+                     SELECT key, ?3 FROM articles WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
                 tx.execute(
                     "INSERT INTO imports (key, revision, path)
                      SELECT key, ?3, path FROM imports WHERE key = ?1 AND revision = ?2",

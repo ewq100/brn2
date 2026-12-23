@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [Import Send to BRN captures](README.md#import-send-to-brn-captures) from Terminal. [The CLI](README.md#run-it) saves, searches, reads and restores notes in [SQLite](#3-storage-decision). It [flags a draft on read](README.md#check-a-saved-draft) when a named input changes. Four agents have passed the opt-in supplier handoff. [The investigation experiment](#investigation-experiment) uses Codex with search and batched reads. Use [ask codex](README.md#ask-codex-about-selected-notes) for a read-only question over explicitly selected notes on macOS. Kiro, Copilot and Antigravity remain test clients. [Resume work](README.md#resume-work) to see the brief, recent notes and changes that need attention.
+**Where to resume.** Run [the terminal demo](README.md#try-the-full-screen-terminal) to compare a draft with updated evidence. Use [Send to BRN captures](README.md#import-send-to-brn-captures) and [PDF extraction](README.md#read-an-attached-pdf) for evidence. [Codex and Kiro](README.md#agent-access) can investigate selected notes and write cited articles. Copilot and Antigravity remain test clients. Keep the desktop app parked.
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -181,6 +181,12 @@ Send to BRN is a separate menu-bar helper. Its Outlook path publishes one EML co
 
 [The inbox tests](tests/email.rs) cover repeats, changed attachments, interrupted saves, failed decoding, retry and recovery. BRN keeps originals in SQLite, exposes searchable email text and attachment names, and leaves incoming files alone. Keep real captures out of fixtures and provider experiments.
 
+### PDF evidence and articles
+
+With the [two-page fixture](examples/order.eml), Poppler kept the table columns aligned. Both PDFKit and Poppler missed the checked box and the text on the scanned page. The [PDF journey](tests/pdf.rs) keeps the original in SQLite and makes a separate searchable note. Inspect page images on demand. A page may need visual verification even if it has text.
+
+Codex and Kiro can investigate the same snapshots. A read-only answer stays in the terminal. An explicit article request checks citations against the revisions actually opened and rechecks the target and sources before saving. The [article journey](tests/knowledge.rs) covers concurrent edits. We also used Codex to create and refresh a fictional delivery article, then Kiro to revise it after a request changed.
+
 ## Next change
 
-Check the Outlook export itself with a fictional message selected by the owner. The helper marks the selected email after capture. Verify the body and PDF against the originals before considering any inbox cleanup. Then test page-labelled text extraction from the stored PDF, including an image-only page. Keep page access independent of the desktop app.
+Test visual evidence from Terminal. The sample asks for 15 November, confirms 22 November on page 1, marks Ferry and specifies gate 7 on a scanned page. Compare page text alone with selected page images or local OCR. Check the cited answers, what each provider saw, time and usage before expanding the tool set. Keep inbox files intact and leave the Mac app deferred.

@@ -194,3 +194,65 @@ fn interrupted_import_leaves_no_orphan_and_can_be_retried() {
     w.run(&["original", "report", "broken.eml"], "", 1);
     assert!(!w.dir.path().join("broken.eml").exists());
 }
+
+#[test]
+fn routine_scans_respect_annotations_and_undo() {
+    let w = Workspace::new();
+    let dir = w.dir.path().join("Inbox");
+    fs::create_dir(&dir).unwrap();
+    let path = dir.join("Outlook - Test - ab12.eml");
+    let teams = dir.join("Teams - Planning - 9f.md");
+    let scan = ["inbox", "Inbox"];
+    fs::write(&path, message("AP8B")).unwrap();
+    fs::write(&teams, "First").unwrap();
+    w.run(&scan, "", 0);
+    fs::write(&teams, "Second").unwrap();
+    w.run(&scan, "", 0);
+    w.run(&["restore", "teams-9f", "1", "2"], "", 0);
+    assert_eq!(w.run(&scan, "", 0)["unchanged"], 2);
+    assert_eq!(w.run(&["read", "teams-9f"], "", 0)["text"], "First");
+    w.run(&["save", "outlook-ab12", "1"], "Owner annotation", 0);
+    assert_eq!(w.run(&scan, "", 0)["unchanged"], 2);
+    fs::write(&path, message("AP8C")).unwrap();
+    fs::write(&teams, "Third").unwrap();
+    assert_eq!(w.run(&scan, "", 2)["failed"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        w.run(&["read", "outlook-ab12"], "", 0)["text"],
+        "Owner annotation"
+    );
+    assert_eq!(w.run(&["read", "teams-9f"], "", 0)["text"], "First");
+}
+
+#[test]
+fn a_generic_capture_cannot_become_the_brief_or_shadow_a_helper_key() {
+    let w = Workspace::new();
+    for file in ["brief.eml", "Outlook - Order - abc.eml", "outlook-abc.eml"] {
+        fs::write(w.dir.path().join(file), message("AP8B")).unwrap();
+    }
+    assert_eq!(
+        w.run(&["inbox", "."], "", 0)["imported"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+    assert!(w.run(&["resume"], "", 0)["brief"].is_null());
+}
+
+#[test]
+fn empty_attachment_is_still_exportable() {
+    let w = Workspace::new();
+    fs::write(
+        w.dir.path().join("empty.eml"),
+        message("")
+            .replace("application/pdf", "text/plain")
+            .replace("delivery.pdf", "empty.txt"),
+    )
+    .unwrap();
+    w.run(&["import", "empty", "empty.eml"], "", 0);
+    w.run(&["attachment", "empty", "1", "empty.txt"], "", 0);
+    assert_eq!(
+        fs::metadata(w.dir.path().join("empty.txt")).unwrap().len(),
+        0
+    );
+}

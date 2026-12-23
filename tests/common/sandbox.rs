@@ -2,6 +2,7 @@ use crate::common::Workspace;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
+#[allow(dead_code)]
 #[path = "../../src/sandbox.rs"]
 mod profile;
 

@@ -119,7 +119,7 @@ fn inbox_accepts_older_email_names_and_skips_hidden_files() {
     std::fs::write(folder.join(".partial.eml"), raw).unwrap();
     let output = session(
         &w,
-        "inbox BRN Inbox\nread Earlier report\ninbox BRN Inbox\nquit\n",
+        "inbox BRN Inbox\nread email-Earlier report\ninbox BRN Inbox\nquit\n",
         "exit 1",
     );
     assert!(

@@ -1,0 +1,18 @@
+#!/bin/sh
+# A private, disposable workspace for exploring the TUI. No sign-in required.
+set -eu
+cd "$(dirname "$0")"
+cargo build --quiet --locked --target-dir target
+demo=$(mktemp -d "${TMPDIR:-/tmp}/brn2.XXXXXXXX")/Supplier
+mkdir "$demo"
+save_note() {
+    target/debug/brn2 --data-dir "$demo" save "$@" >/dev/null
+}
+target/debug/brn2 --data-dir "$demo" import Request examples/order.eml >/dev/null
+printf '%s' 'Delivery confirmed for 22 November. Route via Tallinn.' | save_note Delivery 0
+printf '%s\n' '# Supplier reply' '' 'Thank you for checking whether we could deliver earlier.' '' 'We can confirm 22 November for the 48 units.' '' 'Please let us know if that works for you.' | save_note Reply 0 --if-current Delivery 1 --if-current Request 1
+printf '%s\n' '# Order AX-729' '' 'Compare the delivery update with the earlier request.' 'Revise the reply before sending it.' | save_note brief 0
+printf '%s' 'Delivery moved to 30 November. The route and quantity are unchanged.' | save_note Delivery 1
+export EDITOR="${EDITOR:-nano}"
+target/debug/brn2 --data-dir "$demo" tui
+printf 'Reopen this sample with\n  target/debug/brn2 --data-dir "%s" tui\n' "$demo"

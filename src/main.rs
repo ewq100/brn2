@@ -3,12 +3,18 @@ mod backup;
 mod codex;
 mod email;
 mod inbox;
+#[cfg(target_os = "macos")]
+mod investigation;
+#[cfg(target_os = "macos")]
+mod knowledge;
 mod notes;
+mod pdf;
 #[cfg(target_os = "macos")]
 mod sandbox;
 #[cfg(target_os = "macos")]
 mod scope;
 mod shell;
+mod tui;
 
 use notes::{Edit, Notes};
 use serde_json::{Value, json};
@@ -21,14 +27,18 @@ use std::{
 
 const HELP: &str = "BRN 2 • local note experiment
 
+  brn2 --data-dir DIR tui
   brn2 --data-dir DIR shell
   brn2 --data-dir DIR resume
-  brn2 --data-dir DIR ask codex KEY...  (macOS, sends selected notes via Codex)
+  brn2 --data-dir DIR ask AGENT KEY...  (macOS, question from stdin)
+  brn2 --data-dir DIR article AGENT KEY SOURCE...  (macOS, instructions from stdin)
   brn2 --data-dir DIR inbox CAPTURE_DIR
   brn2 --data-dir DIR import KEY FILE
   brn2 --data-dir DIR export KEY NEW_FILE [REV]
   brn2 --data-dir DIR original KEY NEW_EML [REV]
   brn2 --data-dir DIR attachment KEY NUMBER NEW_FILE [REV]
+  brn2 --data-dir DIR extract KEY NUMBER NEW_KEY
+  brn2 --data-dir DIR page KEY NUMBER PAGE NEW_PNG [REV]
   brn2 --data-dir DIR backup DEST_DIR
   brn2 --data-dir DIR recover BACKUP_DIR
   brn2 --data-dir DIR search TEXT
@@ -38,6 +48,7 @@ const HELP: &str = "BRN 2 • local note experiment
   brn2 --data-dir DIR save KEY BASE [--if-current INPUT REV]...
   brn2 --data-dir DIR restore KEY FROM BASE
 
+Agents: codex or kiro. PDF commands require Poppler on PATH.
 Use an existing, disposable directory. BASE is the revision you read, or 0 for
 a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
 existing note the text depends on. Read reports stale_inputs if those notes
@@ -53,6 +64,14 @@ fn usage() -> Failure {
 
 fn revision(s: &str) -> Result<i64, Failure> {
     s.parse().ok().filter(|&n| n >= 0).ok_or_else(usage)
+}
+
+fn positive(number: &str) -> Result<usize, Failure> {
+    number
+        .parse()
+        .ok()
+        .filter(|n| *n > 0 && *n <= i32::MAX as usize)
+        .ok_or_else(usage)
 }
 
 fn storage(err: notes::Error) -> Failure {
@@ -118,24 +137,14 @@ fn run(args: &[String]) -> Result<Value, Failure> {
     let open = || Notes::open(Path::new(dir)).map_err(storage);
     match (command.as_str(), args) {
         #[cfg(target_os = "macos")]
-        ("ask", [agent, keys @ ..]) if agent == "codex" && !keys.is_empty() => {
+        ("ask", [agent, keys @ ..]) if !keys.is_empty() => {
             let question = io::read_to_string(io::stdin()).map_err(input_error)?;
-            if question.trim().is_empty() || keys.iter().any(|k| k.trim().is_empty()) {
-                return Err(usage());
-            }
-            let mut scope = scope::Scope::default();
-            let notes = open()?.snapshot(keys).map_err(storage)?;
-            for (key, note) in keys.iter().zip(notes) {
-                scope.add(note_json(key, note));
-            }
-            let prompt = format!("Selected note keys: {}\nQuestion: {question}", json!(keys));
-            let mut result = codex::turn(Path::new(dir), &prompt, |tool, args| {
-                Some(scope.call(tool, args))
-            })
-            .map_err(|e| (5, "agent", format!("Codex: {e}")))?
-            .ok_or((5, "agent", "Codex interrupted".into()))?;
-            result["opened"] = summary(scope.opened.into_iter().collect());
-            return Ok(result);
+            return investigation::ask(Path::new(dir), agent, keys, &question);
+        }
+        #[cfg(target_os = "macos")]
+        ("article", [agent, key, sources @ ..]) if !sources.is_empty() => {
+            let instruction = io::read_to_string(io::stdin()).map_err(input_error)?;
+            return knowledge::article(Path::new(dir), agent, key, sources, &instruction);
         }
         ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
         ("resume", []) => {
@@ -193,19 +202,15 @@ fn run(args: &[String]) -> Result<Value, Failure> {
             let (revision, changed) = inbox::import(&mut open()?, key, Path::new(file))?;
             return Ok(json!({"key":key,"revision":revision,"changed":changed}));
         }
-        ("export" | "original" | "attachment", args) => {
-            let (number, args) = if command == "attachment" {
-                let [number, args @ ..] = args else {
-                    return Err(usage());
-                };
-                let number = number
-                    .parse::<usize>()
-                    .ok()
-                    .filter(|n| *n > 0)
-                    .ok_or_else(usage)?;
-                (Some(number), args)
-            } else {
-                (None, args)
+        ("extract", [number, target]) if !target.trim().is_empty() => {
+            return pdf::extract(&mut open()?, key, positive(number)?, target);
+        }
+        ("export" | "original" | "attachment" | "page", args) => {
+            let (number, page, args) = match (command.as_str(), args) {
+                ("page", [n, p, rest @ ..]) => (Some(positive(n)?), Some(positive(p)?), rest),
+                ("attachment", [n, rest @ ..]) => (Some(positive(n)?), None, rest),
+                ("export" | "original", args) => (None, None, args),
+                _ => return Err(usage()),
             };
             let [file, rest @ ..] = args else {
                 return Err(usage());
@@ -229,6 +234,11 @@ fn run(args: &[String]) -> Result<Value, Failure> {
                     Some(n) => email::attachment(&raw, n)?,
                     None => raw,
                 }
+            };
+            let data = if let Some(page) = page {
+                pdf::page(&data, page)?
+            } else {
+                data
             };
             let dir = Path::new(file)
                 .parent()
@@ -284,9 +294,12 @@ fn main() -> ExitCode {
         if let [flag, dir, cmd] = args.as_slice()
             && flag == "--data-dir"
             && !dir.is_empty()
-            && cmd == "shell"
         {
-            return shell::start(Path::new(dir)).map(|()| None);
+            match cmd.as_str() {
+                "shell" => return shell::start(Path::new(dir)).map(|()| None),
+                "tui" => return tui::start(Path::new(dir)).map(|()| None),
+                _ => {}
+            }
         }
         run(&args).map(Some)
     });
