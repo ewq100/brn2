@@ -549,3 +549,42 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
     drop(app);
     assert!(!image.exists());
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_rejected_article_keeps_the_request_and_previous_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Report", 0, "Draft", &[]);
+    save(&mut app.db, "Brief", 0, "Owner text", &[]);
+    app.reload(Some("Report")).unwrap();
+    app.answer = "Earlier answer".into();
+    press(&mut app, &[Char('w')]);
+    app.paste("Brief");
+    press(&mut app, &[Enter]);
+    app.paste("Check the signed dispatch date.");
+    assert_eq!(app.handle(KeyEvent::from(Enter), 80).unwrap_err().0, 3);
+    assert!(app.prompt == Some(Prompt::Ask));
+    assert_eq!(app.article_key.as_deref(), Some("Brief"));
+    assert_eq!(app.input.text, "Check the signed dispatch date.");
+    assert_eq!(app.answer, "Earlier answer");
+    assert!(app.pending.is_none());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_background_change_cannot_replace_the_marked_evidence_at_send() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Report", 0, "Original", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char(' '), Char('a')]);
+    app.paste("Find dates");
+    save(&mut app.db, "Report", 1, "Late import", &[]);
+    assert!(draw(&mut app, 95, 24).contains("Report  ·  v1"));
+    assert_eq!(app.handle(KeyEvent::from(Enter), 95).unwrap_err().0, 3);
+    assert!(app.pending.is_none());
+    press(&mut app, &[Esc, Char('R'), Char('a')]);
+    assert!(draw(&mut app, 95, 24).contains("Report  ·  v2"));
+    assert_eq!(app.input.text, "Find dates");
+}

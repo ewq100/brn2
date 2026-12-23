@@ -103,8 +103,8 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     let name = if ask {
         subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.scope().len());
         lines.push_line("Evidence    ^O  Change selection".fg(SKY).bold());
-        for key in app.scope() {
-            lines.push_line(format!("  ◆  {}", label(&key)).fg(INK));
+        for (key, revision) in app.selected() {
+            lines.push_line(format!("  ◆  {}  ·  v{revision}", label(&key)).fg(INK));
         }
         lines.push_line("");
         lines.push_line("A selected PDF can share individual page images.".fg(MUTED));

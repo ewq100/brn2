@@ -2,6 +2,9 @@
 # A private, disposable workspace for exploring the TUI. No sign-in required.
 set -eu
 cd "$(dirname "$0")"
+if [ -x .local/poppler/bin/pdftoppm ]; then
+    export PATH="$PWD/.local/poppler/bin:$PATH"
+fi
 cargo build --quiet --locked --target-dir target
 demo=$(mktemp -d "${TMPDIR:-/tmp}/brn2.XXXXXXXX")/Supplier
 mkdir "$demo"

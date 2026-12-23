@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod kiro;
 
 pub fn ask(dir: &Path, agent: &str, keys: &[String], question: &str) -> Result<Value, Failure> {
-    ask_cancellable(dir, agent, keys, question, &AtomicBool::new(false))
+    ask_cancellable(dir, agent, keys, question, &AtomicBool::new(false), None)
 }
 
 pub fn ask_cancellable(
@@ -19,6 +19,7 @@ pub fn ask_cancellable(
     keys: &[String],
     question: &str,
     cancel: &AtomicBool,
+    selected: Option<Vec<crate::notes::Note>>,
 ) -> Result<Value, Failure> {
     if cancel.load(Ordering::Acquire) {
         return Err((5, "agent", "Investigation cancelled.".into()));
@@ -32,7 +33,11 @@ pub fn ask_cancellable(
     }
     let mut scope = scope::Scope::default();
     let mut db = Notes::open(dir).map_err(storage)?;
-    let notes = db.snapshot(keys).map_err(storage)?;
+    // A terminal request already captured the revisions shown in its composer.
+    let notes = match selected {
+        Some(notes) => notes,
+        None => db.snapshot(keys).map_err(storage)?,
+    };
     let mut tools = scope::tools().to_vec();
     let mut prompt = String::new();
     if notes.iter().any(|n| n.pdf.is_some_and(|p| p.pages > 0)) {

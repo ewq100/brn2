@@ -19,7 +19,7 @@ use ratatui::crossterm::{
     terminal::{EnterAlternateScreen, enable_raw_mode},
 };
 use std::{
-    collections::BTreeSet,
+    collections::BTreeMap,
     io::{IsTerminal, stdout},
     path::{Path, PathBuf},
     sync::{
@@ -103,7 +103,7 @@ struct App<'a> {
     sources: ratatui::text::Text<'static>,
     notice: String,
     undo: Option<(String, i64)>,
-    marked: BTreeSet<String>,
+    marked: BTreeMap<String, i64>,
     agent: &'static str,
     pending: Option<JoinHandle<Turn>>,
     cancel: Arc<AtomicBool>,
@@ -154,7 +154,7 @@ impl<'a> App<'a> {
             sources: Default::default(),
             notice: String::new(),
             undo: None,
-            marked: BTreeSet::new(),
+            marked: BTreeMap::new(),
             agent: "codex",
             pending: None,
             cancel: Arc::default(),
@@ -229,28 +229,48 @@ impl<'a> App<'a> {
         Ok(())
     }
 
-    fn scope(&self) -> Vec<String> {
+    fn selected(&self) -> BTreeMap<String, i64> {
         if self.marked.is_empty() {
-            self.key().map(str::to_owned).into_iter().collect()
+            self.key()
+                .zip(self.note.as_ref())
+                .map(|(key, n)| (key.to_owned(), n.revision))
+                .into_iter()
+                .collect()
         } else {
-            self.marked.iter().cloned().collect()
+            self.marked.clone()
         }
+    }
+
+    fn scope(&self) -> Vec<String> {
+        self.selected().into_keys().collect()
     }
 
     fn ask(&mut self, question: String) -> Result<(), Failure> {
         #[cfg(target_os = "macos")]
         {
+            let selected = self.selected();
             let keys = self.scope();
+            let notes = self.db.snapshot(&keys).map_err(storage)?;
+            for ((key, revision), note) in selected.iter().zip(&notes) {
+                if *revision != note.revision {
+                    return Err((
+                        3,
+                        "stale",
+                        format!("{key} changed. Esc to pause, R to reload, then reopen."),
+                    ));
+                }
+            }
+            self.article = self
+                .article_key
+                .as_deref()
+                .map(|key| crate::knowledge::Article::prepare(&mut self.db, key, &keys, &question))
+                .transpose()?;
+            self.article_key = None;
             let agent = self.agent;
             let dir = self.dir.to_owned();
             self.preview.answer.clear();
             self.preview.index = 0;
             self.answer = format!("{agent}  ·  {}\n\n{question}\n\n", keys.join(", "));
-            self.article = self
-                .article_key
-                .take()
-                .map(|key| crate::knowledge::Article::prepare(&mut self.db, &key, &keys, &question))
-                .transpose()?;
             let question = self
                 .article
                 .as_ref()
@@ -263,7 +283,14 @@ impl<'a> App<'a> {
             let stop = Arc::clone(&self.cancel);
             self.started = Instant::now();
             self.pending = Some(std::thread::spawn(move || {
-                crate::investigation::ask_cancellable(&dir, agent, &keys, &question, &stop)
+                crate::investigation::ask_cancellable(
+                    &dir,
+                    agent,
+                    &keys,
+                    &question,
+                    &stop,
+                    Some(notes),
+                )
             }));
         }
         #[cfg(not(target_os = "macos"))]
@@ -472,12 +499,13 @@ impl<'a> App<'a> {
                 }
             }
             Kind::Evidence => {
-                let mut selected: BTreeSet<_> = self.scope().into_iter().collect();
-                if selected.len() == 1 && selected.contains(&name) {
+                let mut selected = self.selected();
+                if selected.len() == 1 && selected.contains_key(&name) {
                     self.notice = "Keep one note selected".into();
                 } else {
-                    if !selected.remove(&name) {
-                        selected.insert(name);
+                    if selected.remove(&name).is_none() {
+                        let note = self.db.read(&name, None).map_err(storage)?;
+                        selected.insert(name, note.revision);
                     }
                     self.marked = selected;
                 }
@@ -618,7 +646,9 @@ impl<'a> App<'a> {
                     if text.is_empty() && !matches!(prompt, Prompt::Search | Prompt::Import) {
                         return Ok(None);
                     }
-                    self.prompt = None;
+                    if prompt != Prompt::Ask {
+                        self.prompt = None;
+                    }
                     match prompt {
                         Prompt::Import => self.queue_import(&text)?,
                         Prompt::Search => {
@@ -634,7 +664,10 @@ impl<'a> App<'a> {
                             self.article_key = Some(text);
                             self.prompt(Prompt::Ask);
                         }
-                        Prompt::Ask => self.ask(text)?,
+                        Prompt::Ask => {
+                            self.ask(text)?;
+                            self.prompt = None;
+                        }
                         Prompt::Capture => unreachable!(),
                     }
                 }
@@ -728,7 +761,12 @@ impl<'a> App<'a> {
             }
             Char('/') => self.prompt(Prompt::Search),
             Char('n') => self.prompt(Prompt::Create),
-            Char('R') => self.reload(current.as_deref())?,
+            Char('R') => {
+                self.reload(current.as_deref())?;
+                for (key, rev) in &mut self.marked {
+                    *rev = self.db.read(key, None).map_err(storage)?.revision;
+                }
+            }
             Char('e' | 'r')
                 if matches!(self.page, Page::Note | Page::Sources)
                     && let Some(name) = current =>
@@ -748,8 +786,10 @@ impl<'a> App<'a> {
                 }
             }
             Char(' ') if let Some(name) = current => {
-                if !self.marked.remove(&name) {
-                    self.marked.insert(name);
+                if self.marked.remove(&name).is_none()
+                    && let Some(note) = &self.note
+                {
+                    self.marked.insert(name, note.revision);
                 }
             }
             Char('x') if self.pending.is_some() => {

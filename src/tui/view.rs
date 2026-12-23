@@ -257,7 +257,7 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
             ));
         }
         let current = i == app.index;
-        let glyph = if app.marked.contains(key) {
+        let glyph = if app.marked.contains_key(key) {
             " ◆ ".fg(MINT)
         } else if current {
             " ▸ ".fg(SKY)

@@ -84,7 +84,10 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 **Esc** pauses an unsent question or article prompt for this session. BRN
 keeps the most recent paused prompt. Open it again with the same selection
 and, for an article, the same article name. Changing evidence with **Ctrl+O**
-updates the marked notes. Check the selection before pressing **Enter** to send.
+updates the marked notes. The composer shows the revision of each selection.
+If an inbox update or another edit changes it before you send, BRN keeps your
+prompt and stops the request. Press **Esc** to pause, **R** to reload the
+marked revisions, then reopen the prompt and check the evidence.
 
 Agent requests are independent. To try
 a handoff, mark Request and Delivery, press **w**, name the article Status
