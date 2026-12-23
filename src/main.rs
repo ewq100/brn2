@@ -32,7 +32,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 init      create your library and Inbox
   brn2 doctor    check locations, agent CLIs and PDF tools without signing in
   brn2 --version
-  brn2 tui
+  brn2 tui [CAPTURE_DIR]
   brn2 shell
   brn2 resume
   brn2 ask AGENT KEY...  (macOS, question from stdin)
@@ -317,11 +317,11 @@ fn dispatch(args: &[String]) -> Result<Option<Value>, Failure> {
     match (command, args) {
         ("doctor", []) => return Ok(Some(setup::doctor(&dir))),
         ("init", []) => return setup::init(&dir).map(Some),
-        ("tui", []) => {
+        ("tui", [] | [_]) => {
             if terminal {
                 setup::init(&dir)?;
             }
-            return tui::start(&dir).map(|()| None);
+            return tui::start(&dir, args.first().map(Path::new)).map(|()| None);
         }
         ("shell", []) if explicit || dir.join("brn2.sqlite3").is_file() => {
             return shell::start(&dir).map(|()| None);

@@ -137,7 +137,7 @@ fn sections(text: &str) -> (String, usize, Vec<usize>) {
     (body, pages, missing)
 }
 
-fn text(data: &[u8]) -> Result<(String, usize, Vec<usize>), Failure> {
+fn text(data: &[u8], cancel: &AtomicBool) -> Result<(String, usize, Vec<usize>), Failure> {
     if !data[..data.len().min(1024)]
         .windows(5)
         .any(|s| s == b"%PDF-")
@@ -148,7 +148,7 @@ fn text(data: &[u8]) -> Result<(String, usize, Vec<usize>), Failure> {
         "pdftotext",
         &["-layout", "-enc", "UTF-8", "-", "-"],
         data,
-        &AtomicBool::new(false),
+        cancel,
     )?;
     let text = std::str::from_utf8(&output).map_err(|_| problem("Invalid text from pdftotext."))?;
     Ok(sections(text))
@@ -181,6 +181,7 @@ pub fn standalone(
     previous: Option<&Note>,
     file: Import,
     result: &mut Processing,
+    cancel: &AtomicBool,
 ) -> Result<(i64, bool), Failure> {
     let bytes = file
         .original
@@ -197,8 +198,9 @@ pub fn standalone(
             .push(json!({"key":key,"revision":base,"changed":false,"pages":doc.pages}));
         return Ok((base, false));
     }
-    let (body, pages, missing) = match text(bytes) {
+    let (body, pages, missing) = match text(bytes, cancel) {
         Ok((body, pages, missing)) => (format!("PDF text. {CHECK}{body}"), pages, missing),
+        Err(err) if cancel.load(Ordering::Acquire) => return Err(err),
         Err((_, _, message)) => {
             result
                 .warnings
@@ -228,6 +230,7 @@ pub fn standalone(
 }
 
 pub fn process(db: &mut Notes, key: &str) -> Result<Processing, Failure> {
+    let cancel = &AtomicBool::new(false);
     let note = db.read(key, None).map_err(storage)?;
     let raw = original(db, &note)?;
     let mut result = Processing::default();
@@ -239,10 +242,10 @@ pub fn process(db: &mut Notes, key: &str) -> Result<Processing, Failure> {
                 .ok_or_else(|| problem("Missing PDF import."))?,
             original: Some(raw),
         };
-        standalone(db, key, Some(&note), file, &mut result)?;
+        standalone(db, key, Some(&note), file, &mut result, cancel)?;
         return Ok(result);
     }
-    process_email(db, key, note.revision, &raw)
+    process_email(db, key, note.revision, &raw, cancel)
 }
 
 pub fn process_email(
@@ -250,6 +253,7 @@ pub fn process_email(
     key: &str,
     revision: i64,
     raw: &[u8],
+    cancel: &AtomicBool,
 ) -> Result<Processing, Failure> {
     let mut result = Processing::default();
     let mut pending = db.managed_attachments(key).map_err(storage)?;
@@ -261,11 +265,15 @@ pub fn process_email(
             number,
             raw,
         };
-        match part.save(db, &target, true) {
+        if cancel.load(Ordering::Acquire) {
+            return Err(problem("Processing stopped."));
+        }
+        match part.save(db, &target, true, cancel) {
             Ok(document) => {
                 result.documents.push(document);
                 pending.retain(|n| *n != number);
             }
+            Err(err) if cancel.load(Ordering::Acquire) => return Err(err),
             Err((_, _, message)) => result.warnings.push(format!("{target}: {message}")),
         }
     }
@@ -316,7 +324,13 @@ struct Attachment<'a> {
 }
 
 impl Attachment<'_> {
-    fn save(&self, db: &mut Notes, target: &str, automatic: bool) -> Result<Value, Failure> {
+    fn save(
+        &self,
+        db: &mut Notes,
+        target: &str,
+        automatic: bool,
+        cancel: &AtomicBool,
+    ) -> Result<Value, Failure> {
         let Self {
             source,
             used,
@@ -348,7 +362,7 @@ impl Attachment<'_> {
             }
         };
         let data = email::attachment(raw, number)?;
-        let (sections, pages, missing) = text(&data)?;
+        let (sections, pages, missing) = text(&data, cancel)?;
         let body =
             format!("PDF text from [[{source}@{used}]], attachment {number}.\n{CHECK}{sections}");
         let pdf = Pdf {
@@ -379,7 +393,7 @@ pub fn extract(
         number,
         raw: &raw,
     }
-    .save(db, target, false)
+    .save(db, target, false, &AtomicBool::new(false))
 }
 #[test]
 fn keep_page_numbers_and_table_spacing() {

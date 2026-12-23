@@ -1,4 +1,5 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
+mod imports;
 mod input;
 mod picker;
 mod search;
@@ -18,7 +19,7 @@ use ratatui::crossterm::{
 use std::{
     collections::BTreeSet,
     io::{IsTerminal, stdout},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -32,12 +33,14 @@ enum Page {
     Note,
     Sources,
     History,
+    Inbox,
     Answer,
     Help,
 }
 
 #[derive(PartialEq, Copy, Clone)]
 enum Prompt {
+    Import,
     Search,
     Create,
     Capture,
@@ -62,6 +65,9 @@ type Turn = Result<serde_json::Value, Failure>;
 struct App<'a> {
     dir: &'a Path,
     db: Notes,
+    inbox: PathBuf,
+    imports: Option<crate::inbox::watch::Watch>,
+    last_import: String,
     keys: Vec<String>,
     attention: usize,
     brief: Option<String>,
@@ -107,6 +113,9 @@ impl<'a> App<'a> {
         let mut app = Self {
             dir,
             db: Notes::open(dir).map_err(storage)?,
+            inbox: dir.join("Inbox"),
+            imports: None,
+            last_import: String::new(),
             keys: vec![],
             attention: 0,
             brief: None,
@@ -304,6 +313,24 @@ impl<'a> App<'a> {
                                     n["key"].as_str().unwrap_or("?"),
                                     n["revision"]
                                 ));
+                            }
+                        }
+                        if let Some(pages) = reply["pages"].as_array() {
+                            for p in pages {
+                                self.answer.push_str(&format!(
+                                    "\nViewed  {}@{}  ·  page {}",
+                                    p["key"].as_str().unwrap_or("?"),
+                                    p["revision"],
+                                    p["page"]
+                                ));
+                                if let Some(email) = p.get("email") {
+                                    self.answer.push_str(&format!(
+                                        "  ·  {}@{} attachment {}",
+                                        email["key"].as_str().unwrap_or("?"),
+                                        email["revision"],
+                                        p["attachment"]
+                                    ));
+                                }
                             }
                         }
                         self.answer.push_str("\n\n");
@@ -573,11 +600,12 @@ impl<'a> App<'a> {
                 }
                 Enter => {
                     let text = self.input.text.trim().to_owned();
-                    if text.is_empty() && prompt != Prompt::Search {
+                    if text.is_empty() && !matches!(prompt, Prompt::Search | Prompt::Import) {
                         return Ok(None);
                     }
                     self.prompt = None;
                     match prompt {
+                        Prompt::Import => self.queue_import(&text)?,
                         Prompt::Search => {
                             self.query = Some(text);
                             self.reload(None)?;
@@ -672,6 +700,8 @@ impl<'a> App<'a> {
                 self.scroll = 0;
             }
             Char('c') => self.prompt(Prompt::Capture),
+            Char('i') => self.prompt(Prompt::Import),
+            Char('I') => self.show(Page::Inbox),
             Char('/') => self.prompt(Prompt::Search),
             Char('n') => self.prompt(Prompt::Create),
             Char('R') => self.reload(current.as_deref())?,
@@ -785,11 +815,18 @@ impl<'a> App<'a> {
     }
 }
 
-pub fn start(dir: &Path) -> Result<(), Failure> {
+pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
     if !std::io::stdin().is_terminal() || !stdout().is_terminal() {
         return Err((2, "input", "Open tui in an interactive terminal.".into()));
     }
     let mut app = App::open(dir)?;
+    if let Some(folder) = inbox {
+        if !folder.is_dir() {
+            return Err((2, "input", "Choose an existing inbox folder.".into()));
+        }
+        app.inbox = folder.to_owned();
+    }
+    app.imports = Some(crate::inbox::watch::Watch::start(dir, app.inbox.clone())?);
     let result = run(&mut app);
     let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
@@ -805,10 +842,15 @@ fn run(app: &mut App) -> std::io::Result<()> {
     execute!(stdout(), EnableBracketedPaste, EnableMouseCapture)?;
     loop {
         app.finish();
+        app.check_inbox();
         terminal.draw(|frame| view::draw(frame, app))?;
         let event = loop {
-            if app.pending.is_some() && !event::poll(Duration::from_millis(100))? {
-                break None;
+            let timeout = if app.pending.is_some() { 100 } else { 350 };
+            if !event::poll(Duration::from_millis(timeout))? {
+                if app.pending.is_some() || app.check_inbox() {
+                    break None;
+                }
+                continue;
             }
             let event = event::read()?;
             if !matches!(

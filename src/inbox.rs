@@ -1,7 +1,10 @@
-//! Explicit imports only. Leave the capture folder and the helper's receipts alone.
+//! Only deliberate imports and the chosen inbox. Leave the capture folder and the helper's receipts alone.
 use crate::{Edit, Failure, Notes, email, input_error, notes, pdf, storage, usage};
 use sha2::Digest;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub mod watch;
 
 pub fn import(
     db: &mut Notes,
@@ -9,7 +12,14 @@ pub fn import(
     file: &Path,
 ) -> Result<(i64, bool, pdf::Processing), Failure> {
     let mut processing = pdf::Processing::default();
-    let (revision, changed) = import_file(db, key, file, false, &mut processing)?;
+    let (revision, changed) = import_file(
+        db,
+        key,
+        file,
+        false,
+        &mut processing,
+        &AtomicBool::new(false),
+    )?;
     Ok((revision, changed, processing))
 }
 
@@ -19,6 +29,7 @@ fn import_file(
     file: &Path,
     scanning: bool,
     processing: &mut pdf::Processing,
+    cancel: &AtomicBool,
 ) -> Result<(i64, bool), Failure> {
     let path = file.canonicalize().map_err(input_error)?;
     let source = path.to_str().ok_or_else(usage)?;
@@ -70,7 +81,7 @@ fn import_file(
     let extension = path.extension().unwrap_or_default();
     if extension.eq_ignore_ascii_case("pdf") {
         source.original = Some(std::fs::read(&path).map_err(input_error)?);
-        return pdf::standalone(db, key, previous.as_ref(), source, processing);
+        return pdf::standalone(db, key, previous.as_ref(), source, processing, cancel);
     }
     let is_email = extension.eq_ignore_ascii_case("eml");
     let body = if is_email {
@@ -100,7 +111,7 @@ fn import_file(
     // complete missing documents without duplicating successful extractions.
     if let Some(hash) = hash {
         let raw = db.original(hash).map_err(storage)?;
-        let mut result = pdf::process_email(db, key, rev, &raw)?;
+        let mut result = pdf::process_email(db, key, rev, &raw, cancel)?;
         processing.documents.append(&mut result.documents);
         processing.warnings.append(&mut result.warnings);
     }
@@ -138,6 +149,10 @@ pub struct Batch {
 }
 
 pub fn sync(db: &mut Notes, dir: &Path) -> Result<Batch, Failure> {
+    Ok(capture(db, files(dir)?, &AtomicBool::new(false)))
+}
+
+fn files(dir: &Path) -> Result<Vec<(String, PathBuf)>, Failure> {
     let mut files = Vec::new();
     for entry in std::fs::read_dir(dir).map_err(input_error)? {
         let entry = entry.map_err(input_error)?;
@@ -148,13 +163,20 @@ pub fn sync(db: &mut Notes, dir: &Path) -> Result<Batch, Failure> {
         }
     }
     files.sort();
+    Ok(files)
+}
+
+fn capture(db: &mut Notes, files: Vec<(String, PathBuf)>, cancel: &AtomicBool) -> Batch {
     let mut batch = Batch::default();
     for (key, file) in files {
-        match import_file(db, &key, &file, true, &mut batch.processing) {
+        if cancel.load(Ordering::Acquire) {
+            break;
+        }
+        match import_file(db, &key, &file, true, &mut batch.processing, cancel) {
             Ok((revision, true)) => batch.imported.push((key, revision)),
             Ok((_, false)) => batch.unchanged += 1,
             Err(error) => batch.failed.push((key, error)),
         }
     }
-    Ok(batch)
+    batch
 }

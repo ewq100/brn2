@@ -28,6 +28,10 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
     if let Some(mode) = app.prompt {
         app.targets.clear();
         let (caption, hints) = match mode {
+            Prompt::Import => (
+                "Import  ·  Paste a path or leave blank for Inbox",
+                "Enter Import   Esc Cancel",
+            ),
             Prompt::Capture => (
                 "Capture  ·  Name on first line",
                 "^S Save   Esc Pause   ^D Discard   Enter New line",

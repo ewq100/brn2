@@ -21,6 +21,8 @@ Esc             Back · leave search · clear marks
 R               Reload from disk
 
 WRITE
+i               Import a file or scan a folder
+I               Inbox location and latest results
 c               Capture a note or resume a draft
 Ctrl S          Save capture
 Ctrl D twice    Discard draft
@@ -104,6 +106,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             lines.push_line(format!("  ◆  {}", label(&key)).fg(INK));
         }
         lines.push_line("");
+        lines.push_line("A selected PDF can share individual page images.".fg(MUTED));
         if let Some(key) = &app.article_key {
             lines.push_line(
                 "Sends instructions and evidence access. Includes the existing article on update."
@@ -116,6 +119,19 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             );
             format!("Ask {}", app.agent)
         }
+    } else if app.page == Page::Inbox {
+        lines.push_line("Watching this folder while BRN is open".fg(SKY).bold());
+        lines.push_line(label(&app.inbox.display().to_string()));
+        lines.push_line("");
+        lines.push_line("Drop in PDF, EML or Send to BRN captures. Originals stay in place.");
+        lines.push_line("Press i to import another file or scan a folder.".fg(MUTED));
+        lines.push_line("");
+        if app.last_import.is_empty() {
+            lines.push_line("Waiting for files…".fg(MUTED));
+        } else {
+            lines.extend(Text::raw(body(&app.last_import)));
+        }
+        "Inbox".into()
     } else if app.page == Page::Help {
         for line in HELP.lines() {
             if let Some((at, _)) = line.char_indices().nth(16) {
@@ -134,6 +150,9 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if let Some(note) = &app.note {
         let key = label(app.key().unwrap());
         subtitle = format!("v{}", note.revision);
+        if let Some(doc) = note.pdf {
+            subtitle.push_str(&format!("  ·  PDF  ·  {} pages", doc.pages));
+        }
         if !note.inputs.is_empty() {
             subtitle.push_str(&format!(
                 "  ·  {} source{}",
@@ -239,6 +258,8 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         lines.push_line("Capture your first note".fg(SKY).bold());
         lines.push_line("");
         lines.push_line("Press c and give it a name. Start writing on the next line, then press Ctrl+S to save.");
+        lines.push_line("");
+        lines.push_line("Press i to import a PDF or email, or I to see your automatic Inbox.");
         lines.push_line("");
         lines.push_line("Press : to explore commands.".fg(MUTED));
         "Welcome to BRN 2".into()
@@ -366,6 +387,15 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     }
     for input in &note.inputs {
         let key = label(&input.key);
+        if !input.pages.is_empty() {
+            lines.push_line(
+                format!(
+                    "Viewed {key}  ·  v{}  ·  pages {:?}",
+                    input.used, input.pages
+                )
+                .fg(SKY),
+            );
+        }
         if !app.full_sources && input.used == input.current {
             continue;
         }

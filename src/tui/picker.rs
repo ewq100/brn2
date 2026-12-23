@@ -22,6 +22,8 @@ impl Picker {
             ('@', "Open a note"),
             ('/', "Search all text"),
             ('c', "Capture a note"),
+            ('i', "Import a file or scan a folder"),
+            ('I', "Inbox location and processing results"),
             ('n', "New note in editor"),
         ];
         if app.note.is_some() {
