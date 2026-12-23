@@ -1,0 +1,96 @@
+# Knowledge evaluation · 24 December 2026
+
+**Use Codex with `gpt-6.3-astra` as the default for this workflow.** It
+answered all 48 read-only tasks with the required sources. Kiro with
+`claude-opus-5.5` passed 42. Four of those six misses concerned the output
+format. The other two involved applying evidence and selecting the right
+citation. Kiro remains a useful alternative. One run cannot establish how
+often either client will fail.
+
+## Full run
+
+One `./check-knowledge --live both full` run took 908 seconds. The
+[protocol](README.md) counts every scheduled task. The [cases](core.json),
+[link pairs](links.json), [grader](score.rs) and client adapters matched the
+versions at `b56f346`. The workspace included ongoing document import work.
+Both clients used one isolated binary built before the newer PDF page tool
+and article instructions landed. This comparison covers text evidence.
+
+| Task | Codex | Kiro |
+| --- | ---: | ---: |
+| Update a plan | 7/7 | 7/7 |
+| Recall after 180 simulated days | 7/7 | 7/7 |
+| Review a proposal | 6/6 | 4/6 |
+| Scope, conflicts and effective dates | 8/8 | 8/8 |
+| Follow connected notes | 20/20 | 16/20 |
+| Create an article | Pass | Error |
+| Refresh the other client's article after recovery | Blocked | Pass |
+| **Scheduled tasks** | **49/50** | **43/50** |
+
+Both clients passed the same 42 questions. Codex alone passed six. All
+96 read-only turns opened the required notes within budget. Both variants
+passed on 10/10 link pairs with Codex and 6/10 with Kiro. These repeat the
+same underlying projects. The linked-note prompts explicitly guide search
+and traversal. The tests do not measure independent link creation.
+
+Across the 48 matched questions, the recorded times totalled 437.4 seconds
+for Codex and 433.5 for Kiro. Codex made 129 tool calls and Kiro made 119.
+The 20 link questions used 100 and 90 calls respectively. They accounted for
+84,221 of 116,407 reported Codex question tokens. Kiro token counts were
+unavailable. The clients ran sequentially, Codex questions first. There is
+little basis here for picking a client on speed or cost.
+
+## Where the scores were lost
+
+* **One handoff affected both scores.** Codex wrote the first brief and Kiro
+  refreshed it after recovery. In the reverse direction, Kiro returned an
+  agent error before saving. Codex had no article to refresh, so 99 of the
+  100 scheduled turns ran. The harness printed only the error category.
+  The original cause is unknown.
+* **Cedar B.** Kiro opened all three notes but returned unknown. The rename
+  pointed to East, whose signed rule specifies nine minutes. The citation
+  omitted the rule.
+* **Dune cabin B.** Kiro correctly withheld the name but cited the desk log
+  instead of the ledger documenting the missing booking number.
+* **Four formatting failures.** Kiro added fields for the loan and bike
+  reviews, used `transport_mode` instead of `answer` on Pearl B, and used
+  curly quotation marks around one Finch B citation. The last response
+  failed JSON parsing. Manual inspection found the expected values and
+  references in all four. They still fail strict grading.
+
+### Separate diagnostics
+
+Six additional live turns used the same binary and fresh synthetic notes.
+Repeating just the Kiro creation and Codex refresh succeeded, including
+reopening the saved revisions and checking sources after backup and recovery.
+For the four formatting misses, replacing “Return field X” with “Return
+exactly one JSON key named X. No other fields.” produced four strict passes.
+These were selected failures with one follow-up apiece. They do not replace
+any original score or isolate the effect of wording from run-to-run variation.
+
+## What to fix first
+
+1. **Carry freshness warnings through a chain.** In an offline CLI probe with
+   a simulated provider, a report changed from 22 to 30 November. The brief
+   was flagged, but an existing reply based on it looked current. BRN also
+   saved a new reply using the stale brief. Test both paths, keep the direct
+   input history and surface indirect changes without exposing unselected
+   notes. A fresh article should require rechecking stale evidence.
+2. **Check the claim and the source together.** The same probe saved a
+   15 November confirmation citing a report that said 22 November. For dates,
+   commitments and task completion, require supporting passages and test
+   mismatches against source text. Preserve uncertainty when the evidence
+   does not decide the issue. The current validator checks revision identity.
+3. **Make failures diagnosable.** Preserve a safe failure reason in the
+   evaluation and distinguish a blocked handoff from a wrong answer. Ask
+   for the exact response keys in every structured task. Keep strict scoring
+   and report invalid JSON separately from unsupported statements.
+4. **Increase the difficulty before declaring success.** Add unseen cases
+   with competing aliases, source changes behind linked articles, scanned
+   evidence and long free-form articles. Test whether the writer creates
+   useful navigation links. In the tested build, adding a plain navigation
+   link to a generated article caused citation validation to reject it.
+
+Rerun the same cases and the new ones separately. Require successful handoffs
+in both directions and inspect every unsupported commitment, even if the
+aggregate score is high.

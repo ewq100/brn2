@@ -83,8 +83,8 @@ answered Cedar using three notes. On Tidepool both kept Olive pending clarificat
 and cited both conflicting notices. Both used the key `cover ink` instead of
 `decision`. The original instruction said “Return field decision.” The prompt now
 names the exact JSON key. We retained the original failures and added a grader
-test. The revised prompt and the additional saved-input check have no new live
-score. The sample is too small to rank providers.
+test. The [full comparison](RESULTS.md) covers the revised prompt and the
+additional saved-input check.
 
 ## How to use a perfect score
 
