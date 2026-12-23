@@ -1,4 +1,4 @@
-//! SQLite experiment. The latest revision is the current note.
+//! SQLite owns note history. The latest revision is the current note.
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 

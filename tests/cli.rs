@@ -29,6 +29,35 @@ fn late_edit_cannot_erase_the_new_delivery_date() {
 }
 
 #[test]
+fn failed_insert_leaves_the_previous_revision_ready_for_retry() {
+    let w = Workspace::new();
+    w.run(&["save", "draft", "0"], "Original", 0);
+    // FAIL preserves the insert until the surrounding transaction rolls back.
+    rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER fail_save AFTER INSERT ON revisions
+             WHEN NEW.body = 'Interrupted'
+             BEGIN SELECT RAISE(FAIL, 'injected failure'); END;",
+        )
+        .unwrap();
+
+    let failed = w.run(&["save", "draft", "1"], "Interrupted", 1);
+    assert!(
+        failed["message"]
+            .as_str()
+            .unwrap()
+            .contains("injected failure")
+    );
+    assert_eq!(
+        w.run(&["read", "draft"], "", 0),
+        json!({"key":"draft","revision":1,"text":"Original"})
+    );
+    assert_eq!(w.run(&["save", "draft", "1"], "Retry", 0)["revision"], 2);
+    assert_eq!(w.run(&["read", "draft"], "", 0)["text"], "Retry");
+}
+
+#[test]
 fn restore_creates_a_revision_and_keeps_later_work_recoverable() {
     let w = Workspace::new();
     w.run(&["save", "draft", "0"], "Õun 🍎\n", 0);

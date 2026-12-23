@@ -4,17 +4,21 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
-pub struct Workspace(TempDir);
+pub struct Workspace {
+    pub dir: TempDir,
+}
 
 impl Workspace {
     pub fn new() -> Self {
-        Self(tempfile::tempdir().unwrap())
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+        }
     }
 
     pub fn run(&self, args: &[&str], input: &str, status: i32) -> Value {
         let mut child = Command::new(env!("CARGO_BIN_EXE_brn2"))
             .env_clear()
-            .current_dir(self.0.path())
+            .current_dir(self.dir.path())
             .args(["--data-dir", "."])
             .args(args)
             .stdin(Stdio::piped())

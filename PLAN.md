@@ -2,7 +2,7 @@
 
 **One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
 
-**Where to resume.** [The CLI](README.md#run-it) saves, reads and restores notes in SQLite. [The supplier handoff](README.md#replay-the-supplier-handoff) works with scripted participants and as an opt-in Codex to Kiro experiment. The test drives the official CLIs. In-app provider connections are still ahead. Next, [compare storage](#next-change).
+**Where to resume.** [The CLI](README.md#run-it) saves, reads and restores notes in SQLite. [The supplier handoff](README.md#replay-the-supplier-handoff) works with scripted participants and as an opt-in Codex to Kiro experiment. The test drives the official CLIs. In-app provider connections are still ahead. [SQLite is the storage choice](#3-storage-decision). Next, [extend the handoff to Copilot and Antigravity](#next-change).
 
 You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
 
@@ -30,27 +30,25 @@ A project brief should distinguish what someone reported, what you confirmed, wh
 
 Exclude teams, invites, user roles, shared ownership, branch management, collaboration queues and server administration. Keep working offline for local reads, writing, search and recovery. Online agents still receive the context you authorize.
 
-## 3. Choose how knowledge is stored
+## 3. Storage decision
 
-**Start with SQLite as the sole authority.** Store human-readable Markdown with stable IDs. Save each meaningful edit and its prior state in one transaction. Group related edits under one change with a short reason. Start search with SQLite FTS5, ordinary links and exact source reads. Make indexes rebuildable from accepted knowledge. Provide a readable Markdown export and a separate restorable backup.
+**Keep SQLite as the sole authority for notes and history.** A save checks the target and the inputs it relies on, then writes a revision in one transaction. Keep Markdown as the readable content format. Build search from accepted notes. Future exports should be ordinary files, with explicit import against the last observed revision if edited elsewhere. A restorable backup must include history.
 
-The competing design worth trying is **Markdown in a private local Git repository**, with one accepted branch and one commit per meaningful change. In that experiment Git owns accepted knowledge and its history. SQLite can hold a disposable search index and separate local app state such as drafts and running jobs. Never keep two independently writable copies of a note. Keep credentials, raw provider logs, private sessions and working files out of the repository. No remote or automatic push.
+### Why SQLite won
 
-| Question | SQLite with simple history | Git with Markdown |
-| --- | --- | --- |
-| What can I open outside BRN? | A fresh Markdown export | The live files, if the working folder is exposed |
-| What is one accepted change? | One transaction covering related records | One commit covering related files |
-| How does Undo work? | Restore the previous content as a new revision after checking for later edits | Reverse the relevant change in a new commit and surface overlaps |
-| What complicates recovery? | Keeping backup, restore and export reliable | Unsaved files, changes outside BRN, interrupted commits and app state kept outside Git |
-| What happens when evidence changes while the agent works? | Recheck the relevant inputs | Recheck the relevant inputs |
+We ran the same six offline CLI and [supplier handoff](tests/handoff.rs) tests on a Mac using three disposable builds based on `525fb13`. Only the storage code changed. Both Git variants used one local branch with Markdown files and per-file revision counts. All three builds passed, including stale inputs and overlapping restores. The difference appeared when another process edited a file or stopped a save.
 
-### What the Git experiment established
+| Experiment | SQLite | Git with editable Markdown | Git with a private checkout per save |
+| --- | --- | --- | --- |
+| Owner changes the decision before save | Saving an edited copy through BRN invalidated the pending draft. | A dirty file check caught the edit. The owner had to commit it before BRN could read it. | Publishing the owner's commit advanced the branch and blocked the stale save. |
+| Owner edits after BRN checks revisions | The transaction held the writer lock. A retry against a changed target failed as stale. | An editor could change the decision while the old draft still committed. Editing the target in that window lost the owner's text. | The local push failed and preserved the owner's edit. Even an unrelated commit rejected the draft. |
+| Kill the process before publication | After the insert and before commit, reopening returned the last saved revision. Retry worked. | After staging and before commit, the file differed from history. Reads blocked until we reconciled it. | After the private commit and before push, reopening returned the last saved revision. A scratch checkout remained. |
 
-In a disposable local repository with fictional notes, reverting an agent edit kept a later owner edit to another file. Reverting an edit to a line you had since changed produced a conflict. More importantly, Git cleanly merged a draft promising the 29th after the decision in another file changed to the 30th. Deleting a file also left its earlier text readable in history.
+A test-only pause made each interruption repeatable. The file edit race is a property of the prototype. Git could handle it with more coordination. The private checkout avoided the overwrite but gave up direct editing of one live folder and required handling branch conflicts. That cost buys little for one owner.
 
-A clean merge tells us the files fit together. BRN still has to check whether a draft rests on an outdated decision. Keep private history out of the agent's reach. A local Git history also needs a backup on a different device or storage location. See [Git revert](https://git-scm.com/docs/git-revert) and [Git's notes on read access](https://git-scm.com/docs/gitnamespaces#_security).
+We also restored a SQLite backup and local Git bundles into fresh directories, recovered earlier revisions and rebuilt disposable FTS5 indexes from current notes. These checks used external test tools. Backup and search commands are still future work. We removed both Git prototypes and kept a [rollback and retry test](tests/cli.rs) that injects a failure after insertion.
 
-**Decision rule.** Choose Git if editing the live library in other tools and keeping portable history are central to daily use, and a small prototype handles the recovery tests below with less overall complexity. Otherwise keep SQLite. If portable history alone proves valuable, allow explicitly selected exports into an owner-managed Git folder. Avoid background synchronization between two stores.
+The storage decision leaves one product question open. A decision can change **after** a valid draft was saved. Surfacing that stale draft requires remembering which evidence it used.
 
 ## 4. Remove routine approval work
 
@@ -106,7 +104,7 @@ Keep prompts short. Give the agent a goal, accessible commands, scope and a way 
 | Stage | Deliverable | Move on when |
 | --- | --- | --- |
 | 1. One working journey | Isolated Rust terminal prototype on a synthetic workspace, first scripted, then with Codex and Kiro | Complete the supplier example, restart, switch agents, recover the decision and undo an update without losing a later edit. |
-| 2. Storage decision | Repeat the same task with a disposable Markdown and Git prototype | Compare external editing, stale evidence, overlapping Undo, interrupted save, restore and search rebuild. Pick one authority and retire the other experiment. |
+| 2. Storage decision | [Completed the comparison](#3-storage-decision) | SQLite retained. Both Git prototypes removed. |
 | 3. All four agents | Add Copilot and Antigravity using official interfaces | Each qualified route can identify its selected model, read permitted evidence, produce a draft, stop cleanly and report denial without switching providers. |
 | 4. Smallest useful tool set | Compare the three investigation approaches on the same frozen library | Select the simplest reliable approach per task. Check private scope, stale edits, Stop and recovery independently of answer quality. |
 | 5. Daily terminal use | Import, current work briefs, attention list, reliable editing, backup and restore | A restored workspace can explain earlier decisions and resume work. Repeated reports add useful exceptions without creating repetitive notes or reviews. |
@@ -140,4 +138,6 @@ Without an input check the old draft saved successfully. Now the caller can name
 
 ## Next change
 
-Run the same scripted journey against a disposable Markdown and Git prototype. Include a direct file edit between the read and save. Check the recovery cases in stage 2 and apply the [storage decision rule](#3-choose-how-knowledge-is-stored). Keep one implementation after the comparison.
+Extend the [opt-in supplier handoff](tests/handoff.rs) to GitHub Copilot and Google Antigravity through their official local clients. Start with one fictional decision and one draft per client. Keep the scripted version account-free.
+
+For each route, check the selected model, what the agent can read, a declined request and Stop during a turn. Verify a fresh process sees the saved result after success and no late changes after Stop. Keep sign-in failures explicit. Reuse the same checks across the four agents where their protocols allow it.

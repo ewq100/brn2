@@ -4,8 +4,9 @@ A terminal-first experiment in personal knowledge for **one owner**. The goal is
 to resume work with a different AI agent and still know what you decided, why,
 and what needs your attention.
 
-Today the executable saves, reads and restores local text notes. Use disposable
-data. The optional handoff test runs two live clients. The app itself stays local.
+The CLI saves, reads and restores local text notes. [SQLite stores notes and
+history](PLAN.md#3-storage-decision). Use disposable data. The optional handoff
+test runs two live clients. The app itself stays local.
 
 ## Run it
 
