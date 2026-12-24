@@ -47,7 +47,9 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
 }
 
 pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: String, color: Color) {
-    let input = if app.page == Page::Chat {
+    let input = if let Some(review) = &app.review {
+        review.input()
+    } else if app.page == Page::Chat {
         &app.chat.draft
     } else {
         &app.input
@@ -233,12 +235,11 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         } else {
             &back
         };
-        shortcuts(
-            frame,
-            app,
-            area,
-            &[(Char('l'), "l", "Links"), (Esc, "Esc", back)],
-        );
+        let mut actions = vec![(Char('l'), "l", "Links"), (Esc, "Esc", back)];
+        if app.edit_from_link() {
+            actions.push((Char('e'), "e", "Edit"));
+        }
+        shortcuts(frame, app, area, &actions);
     } else if app.page == Page::History {
         shortcuts(
             frame,
@@ -420,6 +421,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Commands => "Commands",
         Kind::ChatActions => "Conversation",
         Kind::Chats(_) => "Resume a conversation",
+        Kind::Documents => "Edit a document",
+        Kind::Passages { .. } => "Choose a passage",
+        Kind::Suggestions(_) => "Review a suggested edit",
         Kind::Scope => "Scope · changing starts fresh",
         Kind::Open => "Open note",
         Kind::Evidence => "Toggle evidence",

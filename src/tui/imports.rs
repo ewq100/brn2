@@ -109,6 +109,9 @@ impl App<'_> {
             && !self.reading
             && self.query.is_none();
         self.inbox_changed |= changed;
+        if self.review.is_some() {
+            return Ok(());
+        }
         if self.page == Page::Chat && changed {
             // The chat draft and scope live independently of the library list.
             let current = self.key().map(str::to_owned);

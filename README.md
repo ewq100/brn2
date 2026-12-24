@@ -60,6 +60,9 @@ to return, then type another question.
 | Tab | Switch between Codex and Kiro. The next send includes recent chat context. |
 | Ctrl+O | Choose library, a single note or the current marks. |
 | Ctrl+P | Browse conversation actions, including capture and import. |
+| Ctrl+E | Edit a document in this scope. Use End to reach the end of the question line. |
+| Ctrl+Q | Review a suggested edit. Choose one if there are several. |
+| Ctrl+Z | Review undo of the last edit made in this conversation. |
 | Ctrl+L | Show revisions opened across this conversation, newest turn first. Includes wrapped citations. |
 | Ctrl+G / Ctrl+Y | Preview the last reply’s inspected images / copy its Markdown on Mac. |
 | PgUp / PgDn / Ctrl+B | Scroll the conversation / return to the latest reply. |
@@ -70,7 +73,7 @@ to return, then type another question.
 | Ctrl+C | Quit. Repeat to discard an unsent question. |
 
 **History on** stores completed questions, answers, model settings, warnings
-and evidence references in this library. A temporary chat lives only in
+and evidence references in this library, including suggestions. A temporary chat lives only in
 memory until replaced or you quit. Both modes use the selected provider,
 whose retention and billing rules still apply. Opening BRN, inspecting a
 source and reading history work offline.
@@ -80,6 +83,38 @@ To use several notes, press **Esc**, mark them with **Space**, then
 and each turn uses their current revisions. A single selected-note question
 with **a** also offers **f** to follow up in a temporary chat with that
 selection. Browsing a link or changing the library cursor never adds access.
+
+### Edit from a conversation
+
+Try “Please change the advertised start in the Programme to 20:30. Keep
+everything else the same.” Click **Review edit** or press **Ctrl+Q**.
+Compare the original wording, proposed replacement and reason. Press **e**
+to refine the text. If you change it, use **Tab** to add your own reason
+if you want one. **Enter** returns to review. Only **a** or a click on
+**Apply** saves a revision. Ask “Has it been sent to the printer?” The
+printer task is still open. The local edit tells you nothing about delivery.
+
+To edit it yourself, press **Ctrl+E** or **e** on a source opened from
+the conversation. Pick the document and filter its paragraphs by typing.
+The cursor lands after the first literal match in the passage.
+**Ctrl+N** adds a line. To ask
+for a rewrite instead, leave the text alone, type instructions under
+**Tab** and press **Ctrl+R**. This fills an empty question draft for you
+to review before sending. **Esc** returns without applying. The original
+chat, position and unsent question stay in place.
+
+Each suggestion targets one unique passage in a revision the client opened.
+BRN checks the document and the revisions opened for that suggestion again
+at Apply. If anything changed, review the current sources and ask again.
+You can still use the ordinary library editor. Emails and PDFs are
+references here. Editing an imported text note changes only the library copy.
+
+Click **Applied** to see the saved version. **Ctrl+Z** previews the reverse
+edit. Press **a** to restore the previous text as a new revision. A later
+edit blocks undo. On a saved conversation, pending suggestions and the last
+edit survive a restart. In a temporary conversation, Apply still saves the
+document and credits the writer. BRN omits the conversation, reason and
+list of opened notes from that record. Undo there lasts for this session.
 
 ### Browse the library
 
@@ -141,7 +176,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | d | See who wrote the article, the BRN version and its writing instructions. Works in history too. |
 | Tab | Switch Codex and Kiro in the agent prompt. Enter sends. |
 | Ctrl+O | Add or remove evidence while composing. Keep at least one note selected. |
-| Ctrl+A, Ctrl+E | Move to the start or end of the line. |
+| Ctrl+A, Ctrl+E | Move to the start or end of the line in library prompts and the passage editor. |
 | Ctrl+U, Ctrl+K, Ctrl+W | Erase to the start of the line, to the end or back one word. |
 | Ctrl+N | Add a line to the agent prompt. Paste preserves line breaks. |
 | PgUp, PgDn | Scroll the selected evidence list while composing. |
@@ -427,6 +462,8 @@ client to check the fictional order, the saved article and both viewed pages.
 Use `./check-knowledge --north-pier` for a four-turn conversation on a Mac.
 It alternates between Codex and Kiro and changes the ferry notice before
 the final question. Each client uses two paid turns.
+Use `./check-knowledge --edit` for six paid turns covering a what-if,
+suggestion, explicit application and delivery check in both directions.
 
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
@@ -544,12 +581,21 @@ Use the returned `conversation` number instead of 1 in an existing library.
 conversation, including its scope. A null selection means library access.
 Use `ask` with explicit keys for a question without local chat history.
 
+When a reply includes `proposal`, inspect its `key`, `base`, `before`,
+`after` and `reason`. The client cannot apply it. To accept the proposal
+unchanged, run `brn2 apply ID TURN` with the returned conversation number
+and 1-based turn. A changed target or source returns exit 3. Use
+`brn2 sources KEY REV` to see the edit record, including the BRN version
+and the client, model and effort that produced a suggestion. The terminal
+also shows these details under Sources and History.
+
 ### Evidence access
 
 Each conversation turn starts a new client session. BRN includes the latest
 complete exchanges that fit within 12 turns and 24,000 bytes of JSON, newest
-first when choosing what fits. This includes earlier questions, replies and
-opened revision identifiers even when you change clients. BRN asks the client
+first when choosing what fits. This includes earlier questions, replies,
+suggestions and opened revision identifiers even when you change clients.
+BRN also identifies the last local change in the conversation. It asks the client
 to reopen evidence for factual claims. Conversation history stays out of
 note search, article sources and the attention list.
 

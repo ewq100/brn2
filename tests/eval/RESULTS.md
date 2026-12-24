@@ -227,3 +227,20 @@ receipt in `Printer@2`, it confirmed delivery and kept the public listing
 at 21:00. In the earlier answer it still inferred that the printer owed a
 confirmation. The record asked the organiser to save one. Check inferred
 responsibilities against the sources.
+
+### Editing the programme
+
+On 24 December 2026, `./check-knowledge --edit` passed both directions
+using Codex (`gpt-6.3-astra`, persistent) and Kiro
+(`claude-opus-5.5`, medium). Each client considered 20:30 without
+proposing a change. The other client then proposed an edit on request.
+The programme stayed at 21:00 until Apply. Only the time changed. The
+first client reopened the programme and printing task and reported
+delivery unconfirmed. Neither run changed the task.
+
+In a separate live terminal run we asked Codex for a rewrite from the
+selected passage, changed its suggested 20:30 to 20:25 and applied it.
+Kiro reported the saved 20:25, identified the missing cinema clearance
+for that time and distinguished it from unconfirmed printer delivery.
+The test covers a specific schedule and handoff. Other edits still need
+judgment about facts, approvals and downstream consequences.

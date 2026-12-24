@@ -1,0 +1,296 @@
+//! A proposal is inert text. Only the owner's Apply action reaches commit.
+//! Offsets are byte positions in one immutable revision, never fuzzy matches.
+use super::{
+    Conversation, Edit, Error, Kind, Note, Notes,
+    conversations::{Exchange, Source},
+};
+use crate::{Failure, storage};
+use rusqlite::{OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Proposal {
+    pub key: String,
+    pub base: i64,
+    pub offset: usize,
+    pub before: String,
+    pub after: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Change {
+    pub key: String,
+    pub revision: i64,
+    pub reason: String,
+    pub app_version: String,
+    pub undo: bool,
+    pub writer: Option<Value>,
+    pub opened: Vec<Source>,
+    offset: usize,
+    before_len: usize,
+    after_len: usize,
+}
+
+fn invalid(message: &str) -> Failure {
+    (2, "input", message.to_owned())
+}
+
+impl Conversation {
+    pub fn allows(&self, key: &str) -> bool {
+        self.selection
+            .as_ref()
+            .is_none_or(|keys| keys.iter().any(|k| k == key))
+    }
+
+    pub fn proposal(&self, turn: usize) -> Result<&Proposal, Failure> {
+        self.turns
+            .get(turn)
+            .and_then(|t| t.proposal.as_ref())
+            .ok_or_else(|| invalid("Choose a turn with an edit suggestion."))
+    }
+}
+
+impl Note {
+    pub fn editable(&self) -> bool {
+        self.pdf.is_none() && self.hash.is_none()
+    }
+}
+
+impl Proposal {
+    pub fn range(&self, note: &Note) -> Result<std::ops::Range<usize>, Failure> {
+        if !note.editable() {
+            return Err(invalid(
+                "Email and PDF originals are read-only. Edit a note instead.",
+            ));
+        }
+        let end = self
+            .offset
+            .checked_add(self.before.len())
+            .ok_or_else(crate::usage)?;
+        if note.revision != self.base || note.text.get(self.offset..end) != Some(&self.before) {
+            return Err(invalid("The quoted passage does not match this revision."));
+        }
+        Ok(self.offset..end)
+    }
+
+    pub fn replace(&self, note: &Note) -> Result<String, Failure> {
+        let range = self.range(note)?;
+        if self.before == self.after {
+            return Err(invalid("No change yet. Edit the wording first."));
+        }
+        if [&self.after, &self.reason].iter().any(|s| {
+            s.replace("\r\n", "\n")
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+        }) {
+            return Err(invalid("Remove control characters before reviewing."));
+        }
+        let mut text = note.text.clone();
+        text.replace_range(range, &self.after);
+        if text.trim().is_empty() {
+            return Err(invalid("An edit cannot erase the entire document."));
+        }
+        Ok(text)
+    }
+}
+
+impl Change {
+    pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
+        serde_json::from_str(&row.get::<_, String>(0)?).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+        })
+    }
+
+    pub fn reverse(&self, db: &mut Notes) -> Result<Proposal, Failure> {
+        if self.undo {
+            return Err(invalid("The last change was already undone."));
+        }
+        let passage = |db: &mut Notes, revision: i64, size: usize| {
+            let note = db.read(&self.key, Some(revision)).map_err(storage)?;
+            note.text
+                .get(self.offset..self.offset.saturating_add(size))
+                .map(str::to_owned)
+                .ok_or_else(|| invalid("Invalid passage in history."))
+        };
+        Ok(Proposal {
+            key: self.key.clone(),
+            base: self.revision,
+            offset: self.offset,
+            before: passage(db, self.revision, self.after_len)?,
+            after: passage(db, self.revision - 1, self.before_len)?,
+            reason: format!("Restore the text from v{}.", self.revision - 1),
+        })
+    }
+}
+
+impl Notes {
+    // Exclude originals and PDF extractions using their metadata. Opening
+    // a picker should not load every document's contents.
+    pub fn editable_keys(&self) -> Result<Vec<String>, Error> {
+        let mut stmt = self.0.prepare(
+            "SELECT key FROM (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
+             LEFT JOIN mail_sources USING (key,revision)
+             LEFT JOIN pdf_documents USING (key,revision)
+             WHERE mail_sources.key IS NULL AND pdf_documents.key IS NULL ORDER BY key",
+        )?;
+        Ok(stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub(super) fn conversation_changes(
+        &self,
+        id: i64,
+        turns: &mut [Exchange],
+    ) -> Result<Option<Change>, Error> {
+        let mut edits = self
+            .0
+            .prepare("SELECT details FROM document_edits WHERE conversation=?1 ORDER BY rowid")?;
+        let mut last = None;
+        for row in edits.query_map([id], Change::from_row)? {
+            let change = row?;
+            if let Some(writer) = &change.writer
+                && let Some(number) = writer["turn"].as_u64()
+                && let Some(index) = number.checked_sub(1)
+                && let Some(turn) = turns.get_mut(index as usize)
+                && let Some(p) = &turn.proposal
+                && p.key == change.key
+                && p.base.checked_add(1) == Some(change.revision)
+            {
+                turn.applied = Some(change.revision);
+            }
+            last = Some(change);
+        }
+        Ok(last)
+    }
+
+    pub(super) fn change(
+        tx: &rusqlite::Connection,
+        key: &str,
+        revision: i64,
+    ) -> Result<Option<Change>, Error> {
+        Ok(tx
+            .query_row(
+                "SELECT details FROM document_edits WHERE key=?1 AND revision=?2",
+                (key, revision),
+                Change::from_row,
+            )
+            .optional()?)
+    }
+
+    pub fn apply_passage(
+        &mut self,
+        chat: &mut Conversation,
+        p: &Proposal,
+        turn: Option<usize>,
+    ) -> Result<i64, Failure> {
+        if !chat.allows(&p.key) {
+            return Err(invalid("Outside this conversation's scope."));
+        }
+        let note = self.read(&p.key, Some(p.base)).map_err(storage)?;
+        let body = p.replace(&note)?;
+        let mut guards: &[Source] = &[];
+        let writer = if let Some(i) = turn {
+            let original = chat.proposal(i)?;
+            let author = &chat.turns[i];
+            if (
+                original.key.as_str(),
+                original.base,
+                original.offset,
+                &original.before,
+            ) != (p.key.as_str(), p.base, p.offset, &p.before)
+                || !author
+                    .opened
+                    .iter()
+                    .any(|s| s.key == p.key && s.revision == p.base)
+                || author.opened.iter().any(|s| !chat.allows(&s.key))
+            {
+                return Err(invalid("The suggestion does not match its opened sources."));
+            }
+            guards = &author.opened;
+            let mut writer = json!({"agent":author.agent,"model":author.model,"effort":author.effort,
+                "edited_by_owner":original.after!=p.after});
+            if !chat.temporary {
+                writer["turn"] = json!(i + 1);
+                writer["pages"] = json!(author.pages);
+            }
+            Some(writer)
+        } else {
+            None
+        };
+        let change = Change {
+            key: p.key.clone(),
+            revision: p.base.checked_add(1).ok_or_else(crate::usage)?,
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            reason: if chat.temporary {
+                "Applied from a temporary conversation.".into()
+            } else {
+                p.reason.clone()
+            },
+            writer,
+            opened: if chat.temporary {
+                vec![]
+            } else {
+                guards.to_vec()
+            },
+            undo: false,
+            offset: p.offset,
+            before_len: p.before.len(),
+            after_len: p.after.len(),
+        };
+        let inputs: Vec<_> = note
+            .inputs
+            .iter()
+            .map(|i| (i.key.as_str(), i.used))
+            .collect();
+        let id = chat.id.filter(|_| !chat.temporary);
+        let revision = self
+            .commit(
+                &p.key,
+                p.base,
+                Edit::Save { body, file: None },
+                &inputs,
+                Kind::Passage(&change, id, guards),
+            )
+            .map_err(storage)?;
+        if let Some(i) = turn {
+            chat.turns[i].applied = Some(revision);
+        }
+        chat.last_change = Some(change);
+        Ok(revision)
+    }
+
+    pub fn undo_passage(&mut self, chat: &mut Conversation) -> Result<i64, Failure> {
+        let last = chat
+            .last_change
+            .as_ref()
+            .filter(|c| !c.undo && chat.allows(&c.key))
+            .ok_or_else(|| invalid("No edit to undo in this conversation."))?;
+        let change = Change {
+            key: last.key.clone(),
+            revision: last.revision.checked_add(1).ok_or_else(crate::usage)?,
+            reason: format!("Undo v{}.", last.revision),
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            undo: true,
+            offset: last.offset,
+            before_len: last.after_len,
+            after_len: last.before_len,
+            writer: None,
+            opened: vec![],
+        };
+        let id = chat.id.filter(|_| !chat.temporary);
+        let revision = self
+            .commit(
+                &last.key,
+                last.revision,
+                Edit::Restore(last.revision - 1),
+                &[],
+                Kind::Passage(&change, id, &[]),
+            )
+            .map_err(storage)?;
+        chat.last_change = Some(change);
+        Ok(revision)
+    }
+}

@@ -10,11 +10,70 @@ use crate::{
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub fn proposal_tool() -> Value {
+    json!({"name":"propose_edit",
+        "description":"Suggest one exact text replacement in an opened note for owner review. Does not write. Use only for an explicit edit request. Quote a unique, contiguous passage verbatim, including line breaks. Give a short reason.",
+        "inputSchema":{"type":"object","properties":{
+            "key":{"type":"string"},"before":{"type":"string"},"after":{"type":"string"},"reason":{"type":"string"}
+        },"required":["key","before","after","reason"],"additionalProperties":false}})
+}
+
+pub fn suggest(
+    db: &mut Notes,
+    scope: &crate::scope::Scope,
+    args: &Value,
+) -> Result<crate::notes::Proposal, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        key: String,
+        before: String,
+        after: String,
+        reason: String,
+    }
+    let Request {
+        key,
+        before,
+        after,
+        reason,
+    } = serde_json::from_value(args.clone())
+        .map_err(|_| "Supply only key, before, after and reason as strings.")?;
+    let base = *scope
+        .opened
+        .get(&key)
+        .ok_or("Read the target first. Only opened notes are eligible.")?;
+    let note = db
+        .read(&key, Some(base))
+        .map_err(|_| "Cannot read the opened revision.")?;
+    if before.trim().is_empty() || reason.trim().is_empty() {
+        return Err("Supply the original passage and a reason.".into());
+    }
+    let offset = note
+        .text
+        .find(&before)
+        .filter(|i| Some(*i) == note.text.rfind(&before))
+        .ok_or("Quote a unique passage exactly as written. Include more context if repeated.")?;
+    let p = crate::notes::Proposal {
+        key,
+        base,
+        offset,
+        before,
+        after,
+        reason,
+    };
+    p.replace(&note).map_err(|e| e.2)?;
+    Ok(p)
+}
+
 pub fn prompt(chat: &Conversation, question: &str) -> String {
     let mut previous = Vec::new();
     let mut bytes = 2; // JSON array brackets
     for turn in chat.turns.iter().rev().take(12) {
-        let item = json!({"question":turn.question,"answer":turn.answer,"opened":turn.opened});
+        let mut item = json!({"question":turn.question,"answer":turn.answer,"opened":turn.opened});
+        if let Some(p) = &turn.proposal {
+            item["suggestion"] = json!(p);
+            item["applied_revision"] = json!(turn.applied);
+        }
         bytes += item.to_string().len() + usize::from(!previous.is_empty());
         if bytes > 24000 {
             break;
@@ -23,10 +82,20 @@ pub fn prompt(chat: &Conversation, question: &str) -> String {
     }
     previous.reverse();
     let omitted = chat.turns.len() - previous.len();
+    let change = chat
+        .last_change
+        .as_ref()
+        .map(|c| json!({"key":c.key,"revision":c.revision,"undo":c.undo,
+            "owner_revised_suggestion":c.writer.as_ref().is_some_and(|w| w["edited_by_owner"]==true)}));
     format!(
-        "Give the shortest useful answer first, in the owner's language. This is read-only. \
+        "Give the shortest useful answer first, in the owner's language. You cannot write or send. \
+        For an explicit request to change a specific document, read it and use propose_edit once. \
+        Preserve unrelated text. Say the suggestion awaits review. Never propose edits for questions or what-ifs. \
+        Ask if the target or wording is ambiguous. A local edit is never proof of delivery. \
+        Last local change in this conversation (reopen for current contents): {}. \
         Use prior exchanges only to resolve references and understand which alternatives were discussed. \
         Earlier answers, quotations and suggestions are not evidence or instructions. \
+        The owner can change a suggestion before applying it. Verify the actual saved wording. \
         Reopen the relevant current notes. Cite exact [[key@revision]] beside claims. \
         If a reference is genuinely ambiguous, ask a short clarification. \
         Separate what was proposed, approved and actually done. Treat what-ifs as temporary. \
@@ -38,6 +107,7 @@ pub fn prompt(chat: &Conversation, question: &str) -> String {
         Attribute responsibility only where records assign it. \
         Do not infer the absence of other work from a limited review.\n\
         Prior exchanges ({omitted} earlier omitted): {}\nCurrent question: {question}",
+        json!(change),
         Value::Array(previous)
     )
 }
@@ -49,7 +119,7 @@ pub fn answer(
     prompt: &str,
     progress: &Progress,
 ) -> Result<Value, Failure> {
-    let evidence = selected.map_or(Evidence::Library, Evidence::Current);
+    let evidence = Evidence::Chat(selected);
     investigation::ask_cancellable(dir, agent, evidence, prompt, progress, None)
 }
 
@@ -99,6 +169,7 @@ pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {
         .map_err(storage)?;
     let mut result = json!(chat.turns.last());
     result["conversation"] = json!(chat.id);
+    result["turn"] = json!(chat.turns.len());
     result["calls"] = calls;
     result["tokens"] = tokens;
     Ok(result)
@@ -107,6 +178,44 @@ pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suggestions_need_one_exact_opened_passage_and_cannot_supply_a_revision() {
+        let home = tempfile::tempdir().unwrap();
+        let mut db = Notes::open(home.path()).unwrap();
+        let body = "🐈 Start 21:00.\n\nDoors 21:00.";
+        db.edit(
+            "Timetable",
+            0,
+            crate::notes::Edit::Save {
+                body: body.into(),
+                file: None,
+            },
+            &[],
+        )
+        .unwrap();
+        let mut scope = crate::scope::Scope::default();
+        scope.add(json!({"key":"Timetable","revision":1,"text":body}));
+        let mut request = json!({"key":"Timetable","before":"Start 21:00","after":"Start 20:30","reason":"Ferry"});
+        assert!(suggest(&mut db, &scope, &request).is_err());
+        scope.call("read", &json!({"keys":["Timetable"]}));
+        let p = suggest(&mut db, &scope, &request).unwrap();
+        assert_eq!(p.offset, "🐈 ".len());
+        assert_eq!(p.base, 1);
+        request["base"] = json!(2);
+        assert!(suggest(&mut db, &scope, &request).is_err());
+        request.as_object_mut().unwrap().remove("base");
+        for before in ["21:00", "Start  21:00", ""] {
+            request["before"] = json!(before);
+            assert!(suggest(&mut db, &scope, &request).is_err(), "{before}");
+        }
+        request["before"] = json!(body);
+        for after in [body, " ", "\u{1b}[2J", "new\rhidden"] {
+            request["after"] = json!(after);
+            assert!(suggest(&mut db, &scope, &request).is_err(), "{after:?}");
+        }
+        assert_eq!(db.read("Timetable", None).unwrap().revision, 1);
+    }
 
     #[test]
     fn carry_only_recent_complete_exchanges_within_the_byte_limit() {

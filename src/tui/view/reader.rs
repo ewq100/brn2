@@ -41,6 +41,11 @@ u               Undo last revision in this session
 
 ASK  ·  macOS
 Q               Return to the conversation
+Ctrl E          Edit a passage from the conversation
+Ctrl R          Draft a rewrite request in Edit
+Ctrl Q          Review a chat suggestion
+Ctrl Z          Review undo of the last chat edit
+e   a           Refine or apply on the review screen
 Space           Mark or unmark a note for the agent
 a               Ask about marked notes or the active one
 w               Write a cited article from those notes
@@ -254,7 +259,11 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         } else if app.page == Page::History {
             let old = app.history.as_ref().unwrap();
             subtitle = format!("v{} of {}  ·  Read only", old.revision, note.revision);
-            lines = markdown(&body(&old.text), app.markdown);
+            if old.change.is_some() {
+                writing_details(old, &mut lines, false);
+                lines.push_line("");
+            }
+            lines.extend(markdown(&body(&old.text), app.markdown));
             format!("History  /  {key}")
         } else {
             for i in &note.inputs {
@@ -555,11 +564,53 @@ pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {
 }
 
 fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: bool) {
+    let value = |v: &serde_json::Value| label(v.as_str().unwrap_or("?"));
+    if let Some(change) = &note.change {
+        let action = if change.undo {
+            "Undone by you"
+        } else {
+            "Applied by you"
+        };
+        lines.push_line(
+            format!("{action}  ·  BRN {}", label(&change.app_version))
+                .fg(LILAC)
+                .bold(),
+        );
+        if let Some(writer) = &change.writer {
+            let refinement = if writer["edited_by_owner"] == true {
+                "  ·  edited by you"
+            } else {
+                ""
+            };
+            lines.push_line(
+                format!(
+                    "Suggested by {}  ·  {}  ·  {} effort{refinement}",
+                    value(&writer["agent"]),
+                    value(&writer["model"]),
+                    value(&writer["effort"])
+                )
+                .fg(MUTED),
+            );
+        }
+        if !change.reason.trim().is_empty() {
+            lines.extend(Text::raw(body(&change.reason)).fg(INK));
+        }
+        if !change.opened.is_empty() {
+            let opened = change
+                .opened
+                .iter()
+                .map(|s| format!("{}@{}", label(&s.key), s.revision))
+                .collect::<Vec<_>>();
+            lines.push_line(format!("Opened for this edit  ·  {}", opened.join("  ·  ")).fg(MUTED));
+        }
+        if note.provenance.is_none() {
+            return;
+        }
+    }
     let Some(p) = &note.provenance else {
         lines.push_line("Writing details unavailable for this older article.".fg(MUTED));
         return;
     };
-    let value = |v: &serde_json::Value| label(v.as_str().unwrap_or("?"));
     let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
     let skill = &p["skill"];
     let instructions = &p["instructions"];
@@ -675,7 +726,7 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     let Some(note) = &app.note else {
         return lines;
     };
-    if note.is_article {
+    if note.is_article || note.change.is_some() {
         writing_details(note, &mut lines, false);
         lines.push_line("");
     }

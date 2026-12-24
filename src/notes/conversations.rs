@@ -5,7 +5,7 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Source {
     pub key: String,
     pub revision: i64,
@@ -24,6 +24,17 @@ pub struct Exchange {
     pub opened: Vec<Source>,
     #[serde(default)]
     pub pages: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proposal: Option<super::Proposal>,
+    // Derived exclusively from committed document revisions on load.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<i64>,
+}
+
+impl Exchange {
+    pub fn pending(&self) -> bool {
+        self.proposal.is_some() && self.applied.is_none()
+    }
 }
 
 #[derive(Default)]
@@ -34,6 +45,7 @@ pub struct Conversation {
     pub selection: Option<Vec<String>>,
     pub turns: Vec<Exchange>,
     pub temporary: bool,
+    pub last_change: Option<super::Change>,
 }
 
 impl Notes {
@@ -63,10 +75,13 @@ impl Notes {
         let invalid = |e| {
             rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
         };
+        let mut turns: Vec<Exchange> = serde_json::from_str(&turns).map_err(invalid)?;
+        let last_change = self.conversation_changes(id, &mut turns)?;
         Ok(Conversation {
             id: Some(id),
             selection: serde_json::from_str(&scope).map_err(invalid)?,
-            turns: serde_json::from_str(&turns).map_err(invalid)?,
+            turns,
+            last_change,
             temporary: false,
         })
     }
@@ -162,6 +177,8 @@ mod tests {
             opened: vec![],
             warnings: vec![],
             pages: vec![],
+            proposal: None,
+            applied: None,
         }
     }
     #[test]

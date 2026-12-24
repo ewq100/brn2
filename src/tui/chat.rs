@@ -159,7 +159,6 @@ impl App<'_> {
                 .scroll_by(key.code == PageDown, self.page_size.into()),
             Char('n') if ctrl => self.chat.draft.insert("\n"),
             Char('a') if ctrl => self.chat.draft.edit(Home, width),
-            Char('e') if ctrl => self.chat.draft.edit(End, width),
             Char('u' | 'w' | 'k') if ctrl => self.chat.draft.erase(key.code),
             Char(c) if ctrl => self.chat_command(c)?,
             code => self.chat.draft.edit(code, width),
@@ -181,8 +180,32 @@ impl App<'_> {
             #[cfg(target_os = "macos")]
             'g' => self.preview_pdf(preview::open)?,
             'b' => self.chat.follow = true,
-            'o' | 'r' | 't' | 'd' if self.pending.is_some() => {
+            'o' | 'r' | 't' | 'd' | 'e' | 'q' | 'z' if self.pending.is_some() => {
                 self.notice = "Stop or finish the active turn first.".into();
+            }
+            'e' => self.documents()?,
+            'z' if chat.last_change.as_ref().is_some_and(|c| !c.undo) => {
+                self.review_proposal(None)?
+            }
+            'z' => self.notice = "No edit to undo in this conversation.".into(),
+            'q' => {
+                let (indices, labels): (Vec<_>, Vec<_>) = chat
+                    .turns
+                    .iter()
+                    .enumerate()
+                    .rev()
+                    .filter(|(_, t)| t.pending())
+                    .filter_map(|(i, t)| {
+                        t.proposal
+                            .as_ref()
+                            .map(|p| (i, format!("{} · {}  {}", i + 1, p.key, p.reason)))
+                    })
+                    .unzip();
+                match indices.as_slice() {
+                    [] => self.notice = "No pending suggestions.".into(),
+                    [i] => self.review_proposal(Some(*i))?,
+                    _ => self.picker = Some(Picker::notes(Kind::Suggestions(indices), labels)),
+                }
             }
             'o' => {
                 let mut options = vec!["All library notes".to_string()];

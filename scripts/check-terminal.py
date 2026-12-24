@@ -98,6 +98,26 @@ def exercise(binary, sample, root):
         show(b"\x1b", b"History")
         print("Watched email, searchable attachment and pasted path passed.")
 
+        # Keep a question in the composer while editing the imported text.
+        # Waiting for the review screen before applying also catches input
+        # routed to the wrong field by the installed terminal.
+        show(b"Q", b"Send")
+        show(b"\x1b[200~Next?\x1b[201~", b"Next?")
+        show(b"\x05", b"document")
+        show(b"Plan one\r", b"passage")
+        show(b"\r", b"Replacement")
+        show(b"\x15Emergency stock 42\r", b"Apply")
+        assert brn("read", "Plan one (1)")["revision"] == 1
+        show(b"a", b"Next?")
+        assert brn("read", "Plan one (1)")["text"] == "Emergency stock 42"
+        show(b"\x1a", b"Original")
+        show(b"a", b"Next?")
+        restored = brn("read", "Plan one (1)")
+        assert restored["revision"] == 3 and restored["text"] == "Emergency stock 41"
+        assert note.read_text() == "Emergency stock 41"
+        show(b"\x15\x1b", b"History")
+        print("Edited and undid a passage from chat. Draft and original file survived.")
+
         # A stuck processor must not hold the terminal open or lose the message.
         tool = tools / "pdftotext"
         tool.write_text('#!/bin/sh\necho $$ > "$HOME/started"\nexec /bin/sleep 45\n')

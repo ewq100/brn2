@@ -79,6 +79,21 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         }
     };
     action("Esc Library", Target::Key(Esc), SKY);
+    if !checking {
+        if app.chat.history.turns.iter().any(|t| t.pending()) {
+            action("^Q Review", Target::Control('q'), GOLD);
+        }
+        if app
+            .chat
+            .history
+            .last_change
+            .as_ref()
+            .is_some_and(|c| !c.undo)
+        {
+            action("^Z Undo", Target::Control('z'), SKY);
+        }
+        action("^E Edit", Target::Control('e'), SKY);
+    }
     if checking {
         action(
             if stopping { "Stopping…" } else { "^X Stop" },
@@ -139,11 +154,18 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         (format!("Only  ·  {}", label(&keys.join("  ·  "))), SKY)
     } else if app.chat.history.temporary {
         ("No BRN history · provider rules apply".into(), GOLD)
+    } else if let Some(edit) = &app.chat.history.last_change {
+        let action = if edit.undo { "Restored" } else { "Saved" };
+        let name = key_label(&edit.key, status.width, 26);
+        (
+            format!("Last edit  ·  {action} {name} v{}", edit.revision),
+            MINT,
+        )
     } else if narrow {
         ("Can read library notes and PDF pages".into(), MUTED)
     } else {
         (
-            "Read only  ·  Can search library notes and open PDF pages".into(),
+            "Can search notes and PDF pages  ·  Edits need Apply".into(),
             MUTED,
         )
     };
@@ -253,8 +275,9 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     let chat = &mut app.chat;
     let mut lines = Text::default();
     let mut ranges = Vec::new();
+    let mut reviews = Vec::new();
     let mut rows = 0;
-    for turn in &chat.history.turns {
+    for (index, turn) in chat.history.turns.iter().enumerate() {
         let first = lines.lines.len();
         lines.push_line("");
         lines.extend(
@@ -292,6 +315,16 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         let line = Line::from(label(&info).fg(MUTED));
         rows += reader::wrapped_height(&line, area.width);
         lines.push_line(line);
+        if let Some(p) = &turn.proposal {
+            let key = key_label(&p.key, area.width, 21);
+            let line = Line::from(match turn.applied {
+                Some(rev) => format!("✓ Applied  ·  {key} v{rev}").fg(MINT).bold(),
+                None => format!("▸ Review edit  ·  {key}").fg(GOLD).bold(),
+            });
+            reviews.push((index, rows, line.width() as u16));
+            rows += reader::wrapped_height(&line, area.width);
+            lines.push_line(line);
+        }
     }
     if let Some(request) = &chat.sending {
         lines.push_line("");
@@ -321,6 +354,14 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     frame.render_widget(page, area);
     app.targets.push((area, Target::Reader));
+    for (index, at, width) in reviews {
+        if (chat.scroll..chat.scroll + usize::from(area.height)).contains(&at) {
+            app.targets.push((
+                Rect::new(area.x, area.y + (at - chat.scroll) as u16, width, 1),
+                Target::SuggestionReview(index),
+            ));
+        }
+    }
     // Match the exact, rendered citation against this turn's successful opens.
     // The source picker also covers a citation wrapped across screen lines.
     for (turn, range) in ranges.into_iter().enumerate() {

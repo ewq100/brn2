@@ -10,6 +10,7 @@ use ratatui::{
 mod chat;
 mod controls;
 mod reader;
+mod review;
 pub(super) use reader::sources;
 
 const PAPER: Color = Color::Indexed(233);
@@ -49,6 +50,7 @@ pub(super) enum Target {
     Key(KeyCode),
     Suggestion(&'static str),
     Citation(usize, usize),
+    SuggestionReview(usize),
     Control(char),
     Editor(usize, usize),
     Note(usize),
@@ -128,7 +130,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
-    if app.page == Page::Chat {
+    if app.review.is_some() {
+        review::draw(frame, app, area);
+    } else if app.page == Page::Chat {
         chat::draw(frame, app, area);
     } else {
         library(frame, app, area);

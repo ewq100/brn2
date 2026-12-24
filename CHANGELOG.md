@@ -11,6 +11,22 @@ Run the release checks, record the changes here and tag the tested commit
 as `vMAJOR.MINOR.PATCH`. Keep published tags fixed. During development
 include the commit from `git rev-parse --short HEAD` in bug reports.
 
+## 0.4.0 · 24 December 2026
+
+- Edit a passage without leaving the conversation. Start with **Ctrl+E**
+  or **e** on an opened source. In the editor **Ctrl+R** prepares a rewrite
+  request for you to send. Use **End** to reach the end of a chat line.
+- Codex and Kiro can suggest one exact replacement. **Ctrl+Q** opens
+  review. Refine the text or reason, then press **a** to apply. BRN checks
+  the target and evidence again. **Ctrl+Z** previews a safe undo.
+- Reopen the applied revision, inspect its writing details or resume a
+  pending suggestion. The CLI adds `apply ID TURN`. Existing libraries
+  gain a `document_edits` table automatically. Older builds can read the
+  text but do not display the new edit history.
+- Temporary conversations stay in memory. An explicit Apply in either
+  mode saves a document revision. A temporary edit omits the chat,
+  reasoning and list of opened sources from its record.
+
 ## 0.3.0 · 24 December 2026
 
 - Launch at a question. Conversations stream through Codex or Kiro, can

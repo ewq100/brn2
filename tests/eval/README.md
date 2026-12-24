@@ -9,6 +9,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge` | All offline tests, plus PDF extraction and rendering when Poppler is available | 0 |
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
 | `./check-knowledge --north-pier` | Follow a question across both clients and a corrected source | 4 |
+| `./check-knowledge --edit` | Propose, apply and check delivery with both client orders | 6 |
 | `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
 | `./check-knowledge --refresh both` | Refresh the citation for an unchanged decision in both client directions | 4 |
 | `./check-knowledge --case codex review-6` | Diagnose one read-only question with one client | 1 |
@@ -131,3 +132,13 @@ checks times, citations, recorded opens, history and unchanged records.
 Read the answers to judge how clearly they describe a one-minute margin,
 the need for clearance and the later seven-minute miss. It does not
 change the 50-task benchmark.
+
+Run `./check-knowledge --edit` for the follow-on edit. Start with a
+fresh copy of North Pier for each client order. One client considers
+20:30. The other proposes it. The test verifies both records are unchanged,
+applies the proposal using a separate CLI process and compares the entire
+programme. The first client then checks delivery. The test requires an
+actual open and citation of `Printer@1`, the word “unconfirmed” and an
+unchanged printer record. Read the answers as well. This wording check
+can miss a contradiction or reject an accurate synonym. Each client uses
+three subscription turns. No original library or real email is involved.

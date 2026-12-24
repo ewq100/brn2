@@ -52,7 +52,24 @@ to the conversation. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
 **Ctrl+D** starts over. **Ctrl+T** starts a fresh temporary conversation,
 which BRN keeps only in memory. Provider retention still applies. Recent
 questions and answers go to the client you choose on the next send.
-Chat never edits your documents. **Ctrl+C** quits.
+Asking a question cannot change your notes. **Ctrl+C** quits.
+
+## Try a change
+
+In the North Pier demo ask “Change the advertised start in the Programme
+to 20:30. Leave the other wording alone.” Click **Review edit** or press
+**Ctrl+Q**. You can press **e** to adjust the wording, **Tab** to add a
+reason and **Enter** to review. Press **a** to apply or **Esc** to leave.
+Then ask “Has it been sent to the printer?” Look for the printing record.
+Saving a new time leaves the delivery task open.
+
+To try this offline, press **Ctrl+E**, choose **Programme**, type
+`21:00` and press **Enter**. The cursor lands after the time. Backspace
+five times, type `20:30` and press **Enter**
+to compare and **a** to apply. **Ctrl+Z** shows the undo. Press **a** to
+restore the prior text as a new revision. If another edit arrived, BRN
+shows the conflict and leaves the newer version alone. Even in temporary
+chat, applying an edit changes the document.
 
 **Esc** opens the library and its shortcuts. **Q** brings you back to
 the conversation. Press **Esc** before trying the order below.

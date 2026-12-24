@@ -3,8 +3,10 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
+mod changes;
 mod conversations;
 mod links;
+pub use changes::{Change, Proposal};
 pub use conversations::Conversation;
 #[cfg(any(target_os = "macos", test))]
 pub use conversations::Exchange;
@@ -51,6 +53,7 @@ pub struct Note {
     pub pdf: Option<Pdf>,
     pub is_article: bool,
     pub provenance: Option<serde_json::Value>,
+    pub change: Option<Change>,
 }
 
 // Only an actual extraction can grant page access. Markdown, filenames and
@@ -62,8 +65,9 @@ pub struct Pdf {
     pub automatic: bool,
 }
 
-enum Kind {
+enum Kind<'a> {
     Note,
+    Passage(&'a Change, Option<i64>, &'a [conversations::Source]),
     #[cfg(target_os = "macos")]
     Article(Vec<(String, u32)>, String),
     Pdf(Pdf),
@@ -119,6 +123,13 @@ impl Notes {
             updated TEXT NOT NULL DEFAULT (datetime('now')),
             scope TEXT NOT NULL CHECK(json_valid(scope)),
             turns TEXT NOT NULL CHECK(json_type(turns) = 'array')
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS document_edits (
+            key TEXT NOT NULL, revision INTEGER NOT NULL,
+            conversation INTEGER REFERENCES conversations,
+            details TEXT NOT NULL CHECK(json_valid(details)),
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES revisions
         ) STRICT;
         CREATE TABLE IF NOT EXISTS revision_inputs (
             key TEXT NOT NULL,
@@ -325,6 +336,7 @@ impl Notes {
             pdf,
             is_article,
             provenance,
+            change: Self::change(tx, key, revision)?,
         })
     }
 
@@ -499,13 +511,20 @@ impl Notes {
         base: i64,
         edit: Edit,
         inputs: &[(&str, i64)],
-        kind: Kind,
+        kind: Kind<'_>,
     ) -> Result<i64, Error> {
         // Check the target and its inputs under the same writer lock as the insert.
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for (note, expected) in std::iter::once((key, base)).chain(inputs.iter().copied()) {
+        let guards = match kind {
+            Kind::Passage(_, _, guards) => guards,
+            _ => &[],
+        };
+        for (note, expected) in std::iter::once((key, base))
+            .chain(inputs.iter().copied())
+            .chain(guards.iter().map(|s| (s.key.as_str(), s.revision)))
+        {
             let current: i64 = tx.query_row(
                 "SELECT coalesce(max(revision), 0) FROM revisions WHERE key = ?1",
                 [note],
@@ -516,9 +535,13 @@ impl Notes {
             }
             // An unchanged brief can still depend on a superseded PDF. Recheck
             // every selected input inside the write lock, including its ancestry.
-            #[cfg(target_os = "macos")]
-            if matches!(kind, Kind::Article(..))
-                && note != key
+            let check_sources = match kind {
+                Kind::Passage(change, ..) => !change.undo,
+                #[cfg(target_os = "macos")]
+                Kind::Article(..) => note != key,
+                _ => false,
+            };
+            if check_sources
                 && tx
                     .prepare_cached("SELECT 1 FROM inputs WHERE key=?1 AND revision=?2 AND stale")?
                     .exists(params![note, expected])?
@@ -545,8 +568,21 @@ impl Notes {
                         )?;
                     }
                 }
-                match kind {
+                match &kind {
                     Kind::Note => (),
+                    Kind::Passage(..) => {
+                        // Keep the existing evidence and page links. The original
+                        // writing instructions belong only to the earlier article.
+                        tx.execute(
+                            "INSERT INTO articles SELECT key, ?3 FROM articles WHERE key=?1 AND revision=?2",
+                            params![key,base,next],
+                        )?;
+                        tx.execute(
+                            "INSERT INTO inspected_pages SELECT key, ?3, input_key, page
+                             FROM inspected_pages WHERE key=?1 AND revision=?2",
+                            params![key, base, next],
+                        )?;
+                    }
                     #[cfg(target_os = "macos")]
                     Kind::Article(pages, details) => {
                         tx.execute("INSERT INTO articles VALUES (?1, ?2)", params![key, next])?;
@@ -646,6 +682,12 @@ impl Notes {
                     params![key, from, next],
                 )?;
             }
+        }
+        if let Kind::Passage(change, conversation, _) = kind {
+            tx.execute(
+                "INSERT INTO document_edits (key,revision,conversation,details) VALUES (?1,?2,?3,?4)",
+                params![key,next,conversation,serde_json::to_string(change).unwrap()],
+            )?;
         }
         tx.commit()?;
         Ok(next)

@@ -449,11 +449,9 @@ fn live_questions() {
     );
 }
 
-// Separate from the fixed benchmark. Use a library containing only the
-// fictional demo records and unrelated filler. No preselected keys.
-#[test]
-#[ignore = "four subscription turns, run through ./check-knowledge --north-pier"]
-fn live_north_pier() {
+// Separate from the fixed benchmark. Give library access only to the
+// fictional demo records, without preselecting keys.
+fn north_pier() -> Library {
     let db = Library(tempfile::tempdir().unwrap());
     for path in std::fs::read_dir("examples/north-pier").unwrap() {
         let path = path.unwrap().path();
@@ -465,6 +463,13 @@ fn live_north_pier() {
             );
         }
     }
+    db
+}
+
+#[test]
+#[ignore = "four subscription turns, run through ./check-knowledge --north-pier"]
+fn live_north_pier() {
+    let db = north_pier();
     for n in 0..15 {
         db.save(
             &format!("Background-{n}"),
@@ -481,6 +486,7 @@ fn live_north_pier() {
         }
         let reply = turn(&db, &args, question, id);
         assert_eq!(reply["conversation"], 1);
+        assert!(reply.get("proposal").is_none());
         let text = reply["answer"].as_str().unwrap();
         println!("  {text}");
         for value in required {
@@ -521,4 +527,66 @@ fn live_north_pier() {
     assert_eq!(history["turns"].as_array().unwrap().len(), 4);
     assert_eq!(db.run(&["read", "Programme"], ""), programme);
     assert_eq!(db.run(&["read", "Printer"], ""), printer);
+}
+
+#[test]
+#[ignore = "six subscription turns, run through ./check-knowledge --edit"]
+fn live_review_edit() {
+    for (first, second) in [("codex", "kiro"), ("kiro", "codex")] {
+        let db = north_pier();
+        let programme = || db.run(&["read", "Programme"], "");
+        let printer = || db.run(&["read", "Printer"], "");
+        let advertised = programme();
+        let open = printer();
+        let reply = turn(
+            &db,
+            &["chat", first],
+            "Could we do 20:30 at North Pier? Would people make the last ferry?",
+            "what-if",
+        );
+        assert_eq!(reply["conversation"], 1);
+        assert!(reply.get("proposal").is_none());
+        assert!(reply["answer"].as_str().unwrap().contains("20:30"));
+        let suggestion = turn(
+            &db,
+            &["chat", second, "resume", "1"],
+            "Please change the advertised start in the Programme to that time. Keep all other wording exactly the same.",
+            "suggest",
+        );
+        assert_eq!(suggestion["proposal"]["key"], "Programme");
+        assert_eq!(suggestion["proposal"]["base"], 1);
+        assert!(
+            !suggestion["proposal"]["reason"]
+                .as_str()
+                .unwrap()
+                .trim()
+                .is_empty()
+        );
+        assert_eq!(programme(), advertised);
+        assert_eq!(printer(), open);
+        assert_eq!(db.run(&["apply", "1", "2"], "")["revision"], 2);
+        assert_eq!(
+            programme()["text"],
+            advertised["text"]
+                .as_str()
+                .unwrap()
+                .replace("21:00", "20:30")
+        );
+        assert_eq!(db.run(&["chats", "1"], "")["turns"][1]["applied"], 2);
+        let status = turn(
+            &db,
+            &["chat", first, "resume", "1"],
+            "Has that change been sent to the printer? Check the records.",
+            "delivery",
+        );
+        assert!(status.get("proposal").is_none());
+        let opened = status["opened"].as_array().unwrap();
+        assert!(opened.contains(&json!({"key":"Printer","revision":1})));
+        let answer = status["answer"].as_str().unwrap();
+        println!("  {answer}");
+        assert!(answer.contains("[[Printer@1]]"));
+        assert!(answer.to_lowercase().contains("unconfirmed"));
+        assert_eq!(programme()["revision"], 2);
+        assert_eq!(printer(), open);
+    }
 }

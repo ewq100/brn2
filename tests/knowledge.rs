@@ -42,6 +42,13 @@ fn simulate(
     let dir = tempfile::tempdir().unwrap();
     let read = json!({"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":keys}}});
     std::fs::write(dir.path().join("read"), format!("{read}\n")).unwrap();
+    if answer == "Review the new time." {
+        let proposal = json!({"id":11,"method":"item/tool/call","params":{
+            "tool":"propose_edit","arguments":{"key":"Programme","before":"21:00",
+                "after":"20:30","reason":"Allow time to walk to the ferry."}
+        }});
+        std::fs::write(dir.path().join("proposal"), format!("{proposal}\n")).unwrap();
+    }
     let shim = dir.path().join("codex");
     std::fs::write(
         &shim,
@@ -65,6 +72,10 @@ printf '%s\n' "$thread" > "$HOME/thread"
 read -r turn
 /bin/cat "$HOME/read"
 read -r result
+if [ -f "$HOME/proposal" ]; then
+    /bin/cat "$HOME/proposal"
+    read -r result
+fi
 printf '%s\n' "$result" > "$HOME/evidence"
 printf '%s\n' "$turn" > "$HOME/turn"
 while [ -f "$HOME/pause" ]; do /bin/sleep 0.01; done
@@ -725,4 +736,64 @@ fn library_discovery_opens_records_outside_recent_without_sending_the_catalogue(
     assert!(evidence.contains("Friday ferry 22:40"));
     assert_eq!(result["opened"][0]["key"], "Old port notice");
     assert_eq!(w.run(&["read", "Old port notice"], "", 0)["revision"], 1);
+}
+
+#[test]
+fn an_agent_can_only_propose_a_passage_it_read_and_an_owner_applies_it_once() {
+    let w = Workspace::new();
+    w.run(
+        &["save", "Programme", "0"],
+        "Friday at 21:00.\n\nCredit: Mira.\n",
+        0,
+    );
+    w.run(&["save", "Printer", "0"], "Still open", 0);
+    let request = ["chat", "codex", "only", "Printer"];
+    let (_, _, denied) = simulate(&w, &request, &["Printer"], "Review the new time.", 0, None);
+    assert!(!denied.contains("Friday"));
+    assert!(w.run(&["chats", "1"], "", 0)["turns"][0]["proposal"].is_null());
+    let request = ["chat", "codex", "only", "Programme", "Printer"];
+    let (review, _, _) = simulate(
+        &w,
+        &request,
+        &["Programme", "Printer"],
+        "Review the new time.",
+        0,
+        None,
+    );
+    assert_eq!(review["proposal"]["base"], 1);
+    assert_eq!(review["proposal"]["before"], "21:00");
+    assert_eq!(review["proposal"]["after"], "20:30");
+    assert_eq!(w.run(&["read", "Programme"], "", 0)["revision"], 1);
+    w.run(&["save", "Printer", "1"], "A new receipt", 0);
+    assert_eq!(w.run(&["apply", "2", "1"], "", 3)["error"], "stale");
+    assert_eq!(w.run(&["read", "Programme"], "", 0)["revision"], 1);
+    simulate(
+        &w,
+        &request,
+        &["Programme", "Printer"],
+        "Review the new time.",
+        0,
+        None,
+    );
+    assert_eq!(w.run(&["apply", "3", "1"], "", 0)["revision"], 2);
+    assert_eq!(
+        w.run(&["read", "Programme"], "", 0)["text"],
+        "Friday at 20:30.\n\nCredit: Mira.\n"
+    );
+    assert_eq!(w.run(&["read", "Printer"], "", 0)["revision"], 2);
+    assert_eq!(w.run(&["apply", "3", "1"], "", 3)["error"], "stale");
+    let edit = w.run(&["sources", "Programme"], "", 0);
+    assert_eq!(edit["change"]["reason"], "Allow time to walk to the ferry.");
+    assert_eq!(edit["change"]["writer"]["model"], "gpt-6.3-astra");
+    assert_eq!(edit["change"]["app_version"], env!("CARGO_PKG_VERSION"));
+    let history = w.run(&["chats", "3"], "", 0);
+    assert_eq!(history["turns"][0]["applied"], 2);
+    assert_eq!(history["last_change"], edit["change"]);
+    assert!(
+        w.run(&["chats", "2"], "", 0)["turns"][0]
+            .get("applied")
+            .is_none()
+    );
+    assert_eq!(w.run(&["apply", "3", "0"], "", 2)["error"], "usage");
+    assert_eq!(w.run(&["apply", "3", "2"], "", 2)["error"], "input");
 }

@@ -42,6 +42,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
   brn2 chat AGENT [OPTIONS] [only KEY... | resume ID]  (macOS, saved locally, library scope by default)
   brn2 chats [ID]  (list or read saved conversations)
+  brn2 apply ID TURN  (apply one reviewed chat suggestion, turns start at 1)
   brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
   brn2 article AGENT [OPTIONS] KEY SOURCE...  (macOS, instructions from stdin)
   brn2 fact-check AGENT [OPTIONS] KEY [REV]  (macOS, read only)
@@ -170,8 +171,16 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         ("chats", [id]) => {
             let chat = open()?.conversation(revision(id)?).map_err(storage)?;
             return Ok(
-                json!({"conversation":chat.id, "selection":chat.selection, "turns":chat.turns}),
+                json!({"conversation":chat.id, "selection":chat.selection, "turns":chat.turns, "last_change":chat.last_change}),
             );
+        }
+        ("apply", [id, turn]) => {
+            let mut db = open()?;
+            let mut chat = db.conversation(revision(id)?).map_err(storage)?;
+            let index = positive(turn)? - 1;
+            let proposal = chat.proposal(index)?.clone();
+            let revision = db.apply_passage(&mut chat, &proposal, Some(index))?;
+            return Ok(json!({"key":proposal.key,"revision":revision}));
         }
         #[cfg(target_os = "macos")]
         ("chat", _) => return conversation::run(dir, args),
@@ -333,12 +342,16 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         }
         ("read" | "sources", [] | [_]) => {
             let at = rest.first().map(|s| revision(s)).transpose()?;
-            let note = open()?.read(key, at).map_err(storage)?;
+            let mut db = open()?;
+            let note = db.read(key, at).map_err(storage)?;
             if command == "sources" {
                 let inputs: Vec<_> = note.inputs.iter().map(input_json).collect();
                 let mut sources = json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file});
                 if note.is_article {
                     sources["provenance"] = json!(note.provenance);
+                }
+                if let Some(change) = note.change {
+                    sources["change"] = json!(change);
                 }
                 return Ok(sources);
             }

@@ -324,18 +324,20 @@ Run [the release check](check-release) on a Mac. It exercises setup, automatic c
 
 ## Next change
 
-[0.3.0](CHANGELOG.md) covers the first North Pier conversation. Ask without
-selecting a note, follow up through the other client, inspect the recorded
-revision and resume after restarting. The [live exercise](tests/eval/RESULTS.md#north-pier-conversation)
-changes the notice mid-conversation without touching the programme.
+[0.4.0](CHANGELOG.md) takes a discussion to a passage. Try the
+[North Pier edit](README.md#edit-from-a-conversation) in either direction
+between Codex and Kiro. A question can end with an answer. A suggestion
+can wait. The owner can change the wording, apply it or leave it alone.
+Review and undo both check the revision again. See the [live results](tests/eval/RESULTS.md#editing-the-programme).
 
-Next, take a discussion to a passage. From the 20:30 recommendation, open
-the exact programme revision, show the proposed wording and reason, and
-return to the same conversation with the draft intact. Applying the change
-must be a separate action. Refuse a stale proposal, prove undo, and answer
-“Has it been sent?” from delivery evidence. Keep the printer task open.
-Test a second terminal editing the paragraph during review. Keep ordinary
-note editing simple.
+Next, make “What am I waiting for?” trustworthy. Start with the open
+printing task. Distinguish the organiser's obligation to send the programme,
+the cinema's clearance and evidence of delivery. Keep the task open when
+the programme changes. Then add a dated receipt and check that both clients
+can explain what was delivered, when and on what evidence. Test a receipt
+for an earlier version and a later correction. Start with the existing
+records and add structure only for questions that cannot be answered
+reliably. Track actual change times before promising a timeline.
 
 Keep distribution verification separate. Rehearse the [first-run guide](GETTING_STARTED.md)
 on another Mac with its own library, Send to BRN, a scanned document, a

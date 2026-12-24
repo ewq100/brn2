@@ -6,6 +6,13 @@ pub(super) enum Kind {
     ChatActions,
     Scope,
     Chats(Vec<i64>),
+    Documents,
+    Passages {
+        key: String,
+        revision: i64,
+        ranges: Vec<std::ops::Range<usize>>,
+    },
+    Suggestions(Vec<usize>),
     Open,
     Evidence,
     Links(Vec<Link>),
@@ -31,7 +38,20 @@ impl Picker {
         if app.pending.is_some() {
             actions.push(('x', "Stop agent"));
         } else {
+            if app.chat.history.turns.iter().any(|t| t.pending()) {
+                actions.push(('q', "Review suggested edits"));
+            }
+            if app
+                .chat
+                .history
+                .last_change
+                .as_ref()
+                .is_some_and(|c| !c.undo)
+            {
+                actions.push(('z', "Review undo of last edit"));
+            }
             actions.extend([
+                ('e', "Edit a document"),
                 ('o', "Choose scope · starts fresh"),
                 ('r', "Resume a saved conversation"),
                 ('d', "New conversation"),
@@ -163,6 +183,9 @@ impl Picker {
         ]);
         if app.page == Page::Linked {
             items.retain(|(key, _)| super::links::reader_key(*key));
+            if app.edit_from_link() {
+                items.push(('e', "Edit a passage"));
+            }
         }
         Self::new(
             Kind::Commands,
