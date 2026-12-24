@@ -62,6 +62,14 @@ impl Find {
         std::mem::take(self)
     }
 
+    pub fn jump(&mut self, forward: bool) {
+        if self.hits > 0 {
+            let step = if forward { 1 } else { self.hits - 1 };
+            self.hit = (self.hit + step) % self.hits;
+            self.follow = true;
+        }
+    }
+
     pub(super) fn page(
         &mut self,
         prefix: Text<'static>,

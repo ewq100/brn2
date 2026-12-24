@@ -23,7 +23,7 @@ F10             Quote changed lines in the draft
 
 NAVIGATE
 :   Ctrl P      Search commands
-Ctrl F          Find in this note or linked revision
+Ctrl F          Find here · note, history or linked revision
 / in a source   Find here · [ and ] move between hits
 N in a source   Open the newest revision · Esc returns
 @               Open a note by name
@@ -46,6 +46,7 @@ PgUp   PgDn     Scroll text from either pane
 Home   End      Jump to first or last
 /               Search all notes · blank lists everything
 [ ]             Previous or next match in note
+, .             Previous or next match in history
 Esc             Back · leave search · clear marks
 R               Reload from disk
 
@@ -213,7 +214,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         if app.find.terms.is_empty() {
             subtitle.push_str("  ·  Read only");
         }
-        content = Some((&visit.note.text, &link.key));
+        content = Some((&visit.note.text, &link.key, &mut app.find));
         format!("{direction}  /  {}", label(&link.key))
     } else if app.page == Page::Inbox {
         lines.push_line("Watching this folder while BRN is open".fg(SKY).bold());
@@ -238,47 +239,17 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         "Keyboard guide".into()
     } else if app.page == Page::Answer {
-        if let Some(response) = &app.response {
+        let stopping = app.stopping();
+        if let Some(response) = &mut app.response {
             subtitle = if response.outcome == Outcome::Ready {
                 format!("{} opened", app.opened.len())
             } else {
                 "No answer saved".into()
             };
-            if !response.report.is_empty() {
-                lines.extend(Text::raw(body(&response.report)).fg(GOLD).bold());
+            if response.panel.is_none() {
+                response.panel = Some(response_lines(response, &app.answer, app.markdown).into());
             }
-            if response.outcome == Outcome::Ready {
-                #[cfg(target_os = "macos")]
-                if let Some(update) = &response.update {
-                    lines.push_line(
-                        format!(
-                            "Review update  ·  {}  ·  v{}",
-                            label(&update.key),
-                            update.base
-                        )
-                        .fg(GOLD)
-                        .bold(),
-                    );
-                    diff_lines(
-                        &mut lines,
-                        &body(&update.previous),
-                        &body(&update.body),
-                        true,
-                    );
-                    lines.push_line("");
-                    lines.push_line("Proposed article".fg(LILAC).bold());
-                }
-                if response.body.trim().is_empty() {
-                    lines.push_line("No answer.".fg(GOLD));
-                } else {
-                    lines.extend(markdown(&body(&response.body), app.markdown));
-                }
-                lines.push_line("");
-                lines.push_line("Request & evidence".fg(LILAC).bold());
-                lines.extend(Text::raw(body(&app.answer)).fg(MUTED));
-            } else {
-                lines.extend(Text::raw(body(&app.answer)));
-            }
+            measured = response.panel.as_mut();
         } else {
             lines.push_line(
                 format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC),
@@ -290,7 +261,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             let pages = app.progress.pages.load(Ordering::Relaxed);
             subtitle = format!("Notes opened  {opened}  ·  PDF pages  {pages}");
             let partial = app.progress.partial.lock().unwrap();
-            if !app.stopping()
+            if !stopping
                 && app.submitted.as_ref().is_some_and(|q| q.article.is_none())
                 && !partial.is_empty()
             {
@@ -323,14 +294,15 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             };
             format!("{caption}  /  {key}")
         } else if app.page == Page::History {
-            let old = app.history.as_ref().unwrap();
-            subtitle = format!("v{} of {}  ·  Read only", old.revision, note.revision);
+            let history = app.history.as_mut().unwrap();
+            let old = &history.note;
+            subtitle = format!("v{} of {} · Read only", old.revision, note.revision);
             lines.push_line(saved_at(old));
             if old.change.is_some() {
                 writing_details(old, &mut lines, false);
                 lines.push_line("");
             }
-            lines.extend(markdown(&body(&old.text), app.markdown));
+            content = Some((&old.text, &app.keys[app.index], &mut history.find));
             format!("History  /  {key}")
         } else {
             for i in &note.inputs {
@@ -363,7 +335,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 lines.push_line(label(file).fg(MUTED));
                 lines.push_line("");
             }
-            content = Some((&note.text, &app.keys[app.index]));
+            content = Some((&note.text, &app.keys[app.index], &mut app.find));
             key
         }
     } else if app.query.is_some() {
@@ -380,12 +352,9 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         lines.push_line("Press : to explore commands.".fg(MUTED));
         "Welcome to BRN 2".into()
     };
-    let (page, max) = if let Some((raw, key)) = content {
-        let page = app
-            .find
-            .page(lines, raw, app.markdown, text, &mut app.scroll);
-        if !app.find.terms.is_empty() {
-            let find = &app.find;
+    let (page, max) = if let Some((raw, key, find)) = content {
+        let page = find.page(lines, raw, app.markdown, text, &mut app.scroll);
+        if !find.terms.is_empty() {
             let info = if find.hits > 0 {
                 format!("Match {}/{}", find.hit + 1, find.hits)
             } else if find.terms.iter().any(|q| key.to_lowercase().contains(q)) {
@@ -468,6 +437,52 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             .thumb_style(SKY);
         frame.render_stateful_widget(track, inset(area, 0, 1), &mut state);
     }
+}
+
+// A finished turn changes only when the owner resolves a proposal or
+// toggles Markdown. Keep its diff and wrapped lines for keyboard and wheel.
+fn response_lines(
+    response: &super::super::Response,
+    request: &str,
+    preview: bool,
+) -> Text<'static> {
+    let mut lines = Text::default();
+    if !response.report.is_empty() {
+        lines.extend(Text::raw(body(&response.report)).fg(GOLD).bold());
+    }
+    if response.outcome == Outcome::Ready {
+        #[cfg(target_os = "macos")]
+        if let Some(update) = &response.update {
+            lines.push_line(
+                format!(
+                    "Review update  ·  {}  ·  v{}",
+                    label(&update.key),
+                    update.base
+                )
+                .fg(GOLD)
+                .bold(),
+            );
+            diff_lines(
+                &mut lines,
+                &body(&update.previous),
+                &body(&update.body),
+                true,
+            );
+            lines.push_line("");
+            lines.push_line("Proposed article".fg(LILAC).bold());
+        }
+        if response.body.trim().is_empty() {
+            lines.push_line("No answer.".fg(GOLD));
+        } else {
+            lines.extend(markdown(&body(&response.body), preview));
+        }
+        lines.push_line("");
+        lines.push_line("Request & evidence".fg(LILAC).bold());
+        lines.extend(Text::raw(body(request)).fg(MUTED));
+    } else {
+        lines.extend(Text::raw(body(request)));
+    }
+    lines
 }
 
 // Hit-test complete tokens in the visible rows only. The caller supplies

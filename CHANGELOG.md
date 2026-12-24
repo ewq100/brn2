@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Find a passage in History and follow it across versions. Scrolling
+  through a long history entry or article proposal reuses the layout.
+
 - Replace an article's sources from **Update article → Choose sources**.
   Review the evidence list, preview the article and apply the change.
   Undo restores the previous citations and dependencies together.

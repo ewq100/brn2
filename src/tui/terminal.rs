@@ -75,7 +75,7 @@ impl App<'_> {
                     self.index.saturating_sub(1)
                 })?;
             } else {
-                self.find.follow = false;
+                self.active_find().follow = false;
                 self.scroll = if down {
                     self.scroll.saturating_add(3)
                 } else {

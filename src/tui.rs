@@ -45,6 +45,12 @@ enum Page {
     Help,
 }
 
+struct History {
+    note: notes::Note,
+    find: view::Find,
+    from: (Page, usize, bool),
+}
+
 #[derive(PartialEq, Copy, Clone)]
 enum Prompt {
     #[cfg(target_os = "macos")]
@@ -83,6 +89,7 @@ enum Outcome {
 }
 
 struct Response {
+    panel: Option<view::Panel>,
     #[cfg(target_os = "macos")]
     update: Option<crate::knowledge::Update>,
     editable: bool,
@@ -132,7 +139,7 @@ struct App<'a> {
     review: Option<review::Review>,
     reading: bool,
     picker: Option<Picker>,
-    history: Option<notes::Note>,
+    history: Option<History>,
     comparison: Option<catchup::Comparison>,
     check: agents::Check,
     source_choice: BTreeMap<String, i64>,
@@ -517,18 +524,31 @@ impl<'a> App<'a> {
         Ok(())
     }
 
+    fn active_find(&mut self) -> &mut view::Find {
+        if self.page == Page::History {
+            &mut self.history.as_mut().unwrap().find
+        } else {
+            &mut self.find
+        }
+    }
+
     fn browse_revision(&mut self, step: i64) -> Result<(), Failure> {
         let Some(note) = &self.note else {
             return Ok(());
         };
-        let from = if self.page == Page::History {
-            self.history.as_ref().map_or(note.revision, |n| n.revision)
+        let (revision, find, from) = if self.page == Page::History {
+            let h = self.history.as_ref().unwrap();
+            (h.note.revision, view::Find::all(&h.find.terms), h.from)
         } else {
-            note.revision
+            (
+                note.revision,
+                view::Find::default(),
+                (self.page, self.scroll, self.reading),
+            )
         };
-        let rev = (from + step).clamp(1, note.revision);
-        let key = self.keys[self.index].clone();
-        self.history = Some(self.db.read(&key, Some(rev))?);
+        let rev = (revision + step).clamp(1, note.revision);
+        let note = self.db.read(&self.keys[self.index], Some(rev))?;
+        self.history = Some(History { note, find, from });
         self.page = Page::History;
         self.reading = true;
         self.scroll = 0;
@@ -679,7 +699,7 @@ impl<'a> App<'a> {
                     }
                     Prompt::Import => self.queue_import(&text)?,
                     Prompt::Within => {
-                        self.find = view::Find::new(&text);
+                        *self.active_find() = view::Find::new(&text);
                         self.reading = true;
                     }
                     Prompt::Search | Prompt::Words => {
@@ -732,7 +752,7 @@ impl<'a> App<'a> {
         if (self.reading || matches!(code, PageUp | PageDown))
             && scroll_key(&mut self.scroll, code, self.page_size)
         {
-            self.find.follow = false;
+            self.active_find().follow = false;
             return Ok(None);
         }
         match code {
@@ -757,14 +777,10 @@ impl<'a> App<'a> {
                 self.picker = Some(Picker::past(hits));
             }
             Char('C') => self.compare()?,
-            Char('/') if self.page == Page::Linked => self.prompt(Prompt::Within),
-            Char('f')
-                if ctrl
-                    && matches!(self.page, Page::Linked | Page::Note)
-                    && self.reader_note().is_some() =>
-            {
+            Char('/') if matches!(self.page, Page::Linked | Page::History) => {
                 self.prompt(Prompt::Within)
             }
+            Char('f') if ctrl && self.reader_note().is_some() => self.prompt(Prompt::Within),
             Char('N') if self.page == Page::Linked => self.newest()?,
             Esc | Backspace if self.page == Page::Linked => self.return_from_link(),
             Char('1') if self.page == Page::Linked => {
@@ -774,6 +790,14 @@ impl<'a> App<'a> {
             #[cfg(target_os = "macos")]
             Char('S' | 'D') if self.page == Page::Answer && self.reviewing_article() => {
                 self.resolve_update(code == Char('S'))?;
+            }
+            Esc | Char('1' | 'h') if self.page == Page::History => {
+                let (from, scroll, reading) = self.history.take().unwrap().from;
+                if code == Char('1') && from != Page::Note {
+                    self.show(Page::Note);
+                } else {
+                    (self.page, self.scroll, self.reading) = (from, scroll, reading);
+                }
             }
             Char('1') if self.note.is_some() => self.show(Page::Note),
             Char('e') if self.edit_from_link() => {
@@ -799,7 +823,12 @@ impl<'a> App<'a> {
                 );
             }
             Char('b') => self.sidebar = !self.sidebar,
-            Char('m') => self.markdown = !self.markdown,
+            Char('m') => {
+                self.markdown = !self.markdown;
+                if let Some(response) = &mut self.response {
+                    response.panel = None;
+                }
+            }
             Char('t') => self.light = !self.light,
             Char('M') => {
                 self.mouse = !self.mouse;
@@ -810,7 +839,6 @@ impl<'a> App<'a> {
                 }
                 .into();
             }
-            Char('h') if self.page == Page::History => self.show(Page::Note),
             Char('h') => self.browse_revision(-1)?,
             Char('[' | ']') if self.page == Page::History => {
                 self.browse_revision(if code == Char('[') { -1 } else { 1 })?
@@ -833,16 +861,11 @@ impl<'a> App<'a> {
             _ if scroll_key(&mut self.index, code, self.page_size) => self.select(self.index)?,
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,
             Enter | Tab => self.reading = !self.reading,
-            Char('[' | ']')
-                if matches!(self.page, Page::Note | Page::Linked) && self.find.hits > 0 =>
-            {
-                let step = if code == Char(']') {
-                    1
-                } else {
-                    self.find.hits - 1
-                };
-                self.find.hit = (self.find.hit + step) % self.find.hits;
-                self.find.follow = true;
+            Char('[' | ']') if matches!(self.page, Page::Note | Page::Linked) => {
+                self.find.jump(code == Char(']'));
+            }
+            Char(',' | '.') if self.page == Page::History => {
+                self.active_find().jump(code == Char('.'));
             }
             Char('f') if self.page == Page::Sources && self.changed() => {
                 self.full_sources = !self.full_sources;

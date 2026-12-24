@@ -499,12 +499,20 @@ fn an_article_preview_can_be_discarded_and_cannot_overwrite_a_late_edit() {
         }));
         finish_turn(&mut app);
         assert!(app.reviewing_article());
+        assert!(draw(&mut app, 98, 25).contains("Review update"));
+        press(&mut app, &[Char('m')]);
+        assert!(draw(&mut app, 78, 20).contains("# Trip"));
+        press(&mut app, &[Char('m')]);
+        assert!(draw(&mut app, 98, 25).contains("Proposed article"));
         match action {
             "discard" => {
                 press(&mut app, &[Esc, Char('U')]);
                 assert!(app.page == Page::Answer);
                 click_text(&mut app, "Discard");
                 assert!(!app.reviewing_article());
+                press(&mut app, &[Char('g')]);
+                let result = draw(&mut app, 98, 25);
+                assert!(result.contains("Discarded") && !result.contains("Review update"));
                 assert_eq!(other.read("Plan", None).unwrap().revision, 1);
                 continue;
             }
@@ -514,7 +522,9 @@ fn an_article_preview_can_be_discarded_and_cannot_overwrite_a_late_edit() {
         press(&mut app, &[Char('S')]);
         let display = draw(&mut app, 98, 25);
         assert!(
-            display.contains("No changes saved") && !app.reviewing_article(),
+            display.contains("No changes saved")
+                && !display.contains("Review update")
+                && !app.reviewing_article(),
             "{display}"
         );
         let plan = other.read("Plan", None).unwrap();
@@ -2210,6 +2220,51 @@ fn compact_link_picker_filters_missing_targets_and_honors_the_displayed_revision
     assert!(draw(&mut app, 42, 10).contains("Changed terms"));
     press(&mut app, &[Esc, Char('l'), Esc]);
     assert!(app.trail.is_empty() && app.picker.is_none() && !app.reading);
+}
+
+#[test]
+fn history_search_follows_revisions_and_keeps_the_current_notes_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    let lines = "Wait here\n".repeat(90);
+    for (n, gate) in ["West", "East", "South"].iter().enumerate() {
+        save(
+            &mut app.db,
+            "Dock",
+            n as i64,
+            &format!("Gate {gate}\n{lines}Gate closed {gate}\n{lines}Final {gate}"),
+            &[],
+        );
+    }
+    app.reload(Some("Dock")).unwrap();
+    let find = KeyEvent::new(Char('f'), KeyModifiers::CONTROL);
+    app.handle(find, 80).unwrap();
+    app.paste("Final");
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 80, 18).contains("Final South"));
+    press(&mut app, &[Char('h')]);
+    let small = draw(&mut app, 42, 10);
+    assert!(small.contains("Find here"), "{small}");
+    click_text(&mut app, "Find here");
+    app.paste("gate");
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 42, 10).contains("Gate East"));
+    click_text(&mut app, "Next");
+    assert!(draw(&mut app, 42, 10).contains("closed East"));
+    press(&mut app, &[Char('[')]);
+    assert!(draw(&mut app, 42, 10).contains("Gate West"));
+    press(&mut app, &[Char('.')]);
+    assert!(draw(&mut app, 42, 10).contains("closed West"));
+    press(&mut app, &[Char(']'), Char(']')]);
+    assert!(draw(&mut app, 42, 10).contains("Gate South"));
+    press(&mut app, &[Char('1')]);
+    assert!(draw(&mut app, 80, 18).contains("Final South"));
+    assert_eq!(app.find.terms, ["final"]);
+    press(&mut app, &[PageUp]);
+    let before = draw(&mut app, 80, 18);
+    assert!(app.scroll > 0);
+    press(&mut app, &[Char('h'), Down, Esc]);
+    assert_eq!(draw(&mut app, 80, 18), before);
 }
 
 #[test]

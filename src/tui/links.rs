@@ -152,7 +152,7 @@ impl App<'_> {
     pub(super) fn reader_note(&self) -> Option<&notes::Note> {
         match self.page {
             Page::Note => self.note.as_ref(),
-            Page::History => self.history.as_ref(),
+            Page::History => self.history.as_ref().map(|h| &h.note),
             Page::Linked => self.trail.last().map(|visit| &visit.note),
             _ => None,
         }

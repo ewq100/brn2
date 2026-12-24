@@ -76,8 +76,14 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
         && matches!(app.page, Page::Note | Page::Sources))
     .then_some((Char('K'), "K", "Updates"));
     let update = (article && app.can_refresh()).then_some((Char('U'), "U", "Update article"));
-    for (key, name, action) in page
+    let history = footer && app.page == Page::History && app.prompt.is_none();
+    let find = history.then_some((Char('/'), "/", "Find here"));
+    let matches = history && app.active_find().hits > 1;
+    for (key, name, action) in find
         .into_iter()
+        .chain(matches.then_some((Char('.'), ".", "Next")))
+        .chain(matches.then_some((Char(','), ",", "Prev")))
+        .chain(page)
         .chain(update)
         .chain(updates)
         .chain(check)
@@ -510,6 +516,17 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             actions.extend([(Char('@'), "@", "Open"), (Char('q'), "q", "Quit")]);
         }
         shortcuts(frame, app, footer, &actions);
+    } else if app.page == Page::History {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[
+                (Esc, "Esc", "Back"),
+                (Char('l'), "l", "Links"),
+                (Char('L'), "L", "Used by"),
+            ],
+        );
     } else if app.reading {
         shortcuts(
             frame,

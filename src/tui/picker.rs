@@ -188,7 +188,7 @@ impl Picker {
             ('@', "Open a note"),
             (
                 '/',
-                if app.page == Page::Linked {
+                if matches!(app.page, Page::Linked | Page::History) {
                     "Find here · inside this revision"
                 } else {
                     "Search all text"

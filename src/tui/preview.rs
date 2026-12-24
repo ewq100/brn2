@@ -190,7 +190,7 @@ impl App<'_> {
             return self.render_page(key, revision, page as usize);
         }
         let note = match self.page {
-            Page::History => self.history.as_ref(),
+            Page::History => self.history.as_ref().map(|h| &h.note),
             Page::Linked => self.trail.last().map(|visit| &visit.note),
             _ => self.note.as_ref(),
         };

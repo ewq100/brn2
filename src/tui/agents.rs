@@ -27,6 +27,7 @@ impl App<'_> {
     pub(super) fn resolve_update(&mut self, apply: bool) -> Result<(), Failure> {
         let response = self.response.as_mut().unwrap();
         let update = response.update.take().unwrap();
+        response.panel = None;
         if !apply {
             response.report = "Discarded. No changes saved.\n\n".into();
             self.select(self.index)?;
@@ -55,8 +56,8 @@ impl App<'_> {
 
     pub(super) fn visible_article(&self) -> Option<(&str, &notes::Note)> {
         let note = match self.page {
-            Page::Note | Page::Sources => self.note.as_ref(),
-            Page::History => self.history.as_ref(),
+            Page::Sources => self.note.as_ref(),
+            Page::Note | Page::History => self.reader_note(),
             _ => None,
         }?;
         note.is_article.then_some((self.key()?, note))
@@ -386,6 +387,7 @@ impl App<'_> {
         self.opened.clear();
         let request = self.submitted.take();
         let mut response = Response {
+            panel: None,
             #[cfg(target_os = "macos")]
             update: None,
             editable: request.is_some(),
