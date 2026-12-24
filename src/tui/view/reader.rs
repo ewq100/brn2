@@ -659,21 +659,28 @@ pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {
                     break;
                 }
             }
-            while let Some((at, open, close)) = [("**", "**"), ("`", "`"), ("[[", "]]")]
-                .into_iter()
-                .filter_map(|(a, b)| rest.find(a).map(|pos| (pos, a, b)))
-                .min_by_key(|t| t.0)
-            {
-                let tail = &rest[at + open.len()..];
+            // Scan once to the next marker. Searching the entire tail for
+            // each style became quadratic on a long line of citations.
+            while let Some((at, close)) = rest.match_indices(['*', '`', '[']).find_map(|(i, _)| {
+                let close = match &rest.as_bytes()[i..] {
+                    [b'*', b'*', ..] => "**",
+                    [b'`', ..] => "`",
+                    [b'[', b'[', ..] => "]]",
+                    _ => return None,
+                };
+                Some((i, close))
+            }) {
+                let tail = &rest[at + close.len()..];
                 let Some(end) = tail.find(close) else {
                     break;
                 };
-                row.push_span(rest[..at].to_owned());
-                let content = tail[..end].to_owned();
-                row.push_span(match open {
-                    "**" => content.bold().fg(INK),
-                    "`" => content.fg(MINT).bg(RAIL),
-                    _ => format!("[[{content}]]").fg(LILAC).underlined(),
+                if at > 0 {
+                    row.push_span(rest[..at].to_owned());
+                }
+                row.push_span(match close {
+                    "**" => tail[..end].to_owned().bold().fg(INK),
+                    "`" => tail[..end].to_owned().fg(MINT).bg(RAIL),
+                    _ => format!("[[{}]]", &tail[..end]).fg(LILAC).underlined(),
                 });
                 rest = &tail[end + close.len()..];
             }

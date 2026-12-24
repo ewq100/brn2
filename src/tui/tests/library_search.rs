@@ -501,14 +501,16 @@ fn markdown_preview_and_small_panes_keep_plain_text_available() {
         "# Order AX-729\nTrack the ferry",
         &[],
     );
-    let raw = "- [x] **Arrived**";
+    let raw = "- [x] **Arrived**\n[1] 3 * 4 = `12` [[Põhja@1]] **OK**\nAn unmatched ** stays";
     save(&mut app.db, "Status", 0, raw, &[]);
     press(&mut app, &[Char('R')]);
     let screen = draw(&mut app, 80, 24);
     assert!(screen.contains("✓  Arrived") && screen.contains("Order AX-729"));
+    assert!(screen.contains("[1] 3 * 4 = 12 [[Põhja@1]] OK"));
+    assert!(screen.contains("An unmatched ** stays"));
     press(&mut app, &[Char('m'), Char('b')]);
     let screen = draw(&mut app, 80, 24);
-    assert!(screen.contains(raw) && !screen.contains("Library"));
+    assert!(raw.lines().all(|l| screen.contains(l)) && !screen.contains("Library"));
     for (width, height) in [(42, 10), (43, 11), (64, 16), (65, 17), (80, 24), (130, 36)] {
         press(&mut app, &[Char(':')]);
         assert!(draw(&mut app, width, height).contains("Library actions"));
