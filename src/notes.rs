@@ -10,8 +10,9 @@ mod evidence;
 mod links;
 mod projects;
 pub mod work;
+pub use crate::references::{Quote, Source};
 pub use changes::{Change, Proposal};
-pub use conversations::{Conversation, Exchange, Quote};
+pub use conversations::{Conversation, Exchange};
 pub use evidence::Dependent;
 pub use projects::{ChatScope, Project};
 
@@ -60,6 +61,7 @@ pub struct Note {
     pub hash: Option<[u8; 32]>,
     pub pdf: Option<Pdf>,
     pub is_article: bool,
+    pub comparison: Option<Quote>,
     pub work_status: Option<work::Status>,
     pub provenance: Option<serde_json::Value>,
     pub change: Option<Change>,
@@ -77,7 +79,7 @@ pub struct Pdf {
 enum Kind<'a> {
     Note,
     Work(&'a work::Work, Option<i64>),
-    Passage(&'a Change, Option<i64>, &'a [conversations::Source]),
+    Passage(&'a Change, Option<i64>, &'a [Source]),
     #[cfg(target_os = "macos")]
     Article(Vec<(String, u32)>, String),
     Pdf(Pdf),
@@ -404,8 +406,13 @@ impl Notes {
         } else {
             Vec::new()
         };
+        let comparison = provenance
+            .as_ref()
+            .and_then(|p: &serde_json::Value| p.get("comparison"))
+            .and_then(|q| serde_json::from_value(q.clone()).ok());
         Ok(Note {
             revision,
+            comparison,
             recorded_at,
             saved_local,
             text,

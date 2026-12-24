@@ -6,17 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
-pub struct Source {
-    pub key: String,
-    pub revision: i64,
-}
-
-#[derive(Clone, Serialize, Deserialize)]
-pub struct Quote {
-    pub text: String,
-    pub versions: Vec<Source>,
-}
+use super::{Quote, Source};
 
 #[derive(Serialize, Deserialize)]
 pub struct Exchange {

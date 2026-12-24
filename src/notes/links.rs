@@ -14,6 +14,23 @@ impl From<&super::Input> for Link {
     }
 }
 
+impl Note {
+    pub fn citations(&self) -> impl Iterator<Item = (&str, i64)> {
+        self.inputs.iter().map(|i| (i.key.as_str(), i.used)).chain(
+            self.comparison
+                .iter()
+                .flat_map(|q| &q.versions)
+                .filter(|s| {
+                    !self
+                        .inputs
+                        .iter()
+                        .any(|i| i.key == s.key && i.used == s.revision)
+                })
+                .map(|s| (s.key.as_str(), s.revision)),
+        )
+    }
+}
+
 impl Notes {
     pub fn links(&mut self, key: &str, at: Option<i64>) -> Result<Vec<Link>, Error> {
         let tx = self.0.transaction()?;

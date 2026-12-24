@@ -64,7 +64,7 @@ pub(super) fn quote(
     (text.len() > start).then(|| notes::Quote {
         text,
         versions: [before, after]
-            .map(|revision| notes::work::Source {
+            .map(|revision| notes::Source {
                 key: key.to_owned(),
                 revision,
             })
@@ -159,7 +159,7 @@ impl App<'_> {
                     self.comparison = None;
                     self.chat.catchup = None;
                     self.open_chat();
-                    self.notice = "Quoted changes. Add a question before sending.".into();
+                    self.notice = "Changes added to draft. Nothing sent.".into();
                 }
             }
             _ => {}

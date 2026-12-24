@@ -20,7 +20,7 @@ pub(super) enum Kind {
         quote_in: Option<notes::ChatScope>,
     },
     Documents,
-    WorkNote(Vec<super::notes::work::Source>),
+    WorkNote(Vec<notes::Source>),
     WorkVersion(Vec<i64>),
     Saves(String, Vec<i64>),
     Changes,

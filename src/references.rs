@@ -1,5 +1,32 @@
 //! Shared syntax for owner navigation and the selected agent snapshots.
 
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
+pub struct Source {
+    pub key: String,
+    pub revision: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Quote {
+    pub text: String,
+    pub versions: Vec<Source>,
+}
+
+impl Quote {
+    pub fn key(&self) -> Option<&str> {
+        match self.versions.as_slice() {
+            [from, to]
+                if from.key == to.key && from.revision > 0 && from.revision < to.revision =>
+            {
+                Some(&from.key)
+            }
+            _ => None,
+        }
+    }
+}
+
 pub fn in_text(text: &str) -> impl Iterator<Item = (&str, Option<i64>)> {
     text.split("[[").skip(1).filter_map(|tail| {
         let (reference, _) = tail.split_once("]]")?;

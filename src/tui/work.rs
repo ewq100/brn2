@@ -1,7 +1,10 @@
 //! The work list sits above the conversation or library. Opening a document
 //! uses the same pinned reader as citations. Going back never sends a question.
 use super::*;
-use notes::work::{Completion, Record, Source, Status, Work};
+use notes::{
+    Source,
+    work::{Completion, Record, Status, Work},
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Mode {

@@ -18,7 +18,8 @@ pub fn fact_check(
 
     // Neither links in the prose nor today's selection can change this scope.
     let mut keys = Vec::new();
-    let notes = db.pinned(&article.inputs)?;
+    let mut notes = db.pinned(&article.inputs)?;
+    notes.comparison = article.comparison;
     let mut images = Vec::new();
     for input in &article.inputs {
         keys.push(input.key.clone());

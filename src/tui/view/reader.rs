@@ -442,12 +442,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 app.opened.iter().map(|(k, r)| (k.as_str(), *r)),
             )
         } else if let Some(note) = app.reader_note() {
-            citations(
-                frame,
-                text,
-                None,
-                note.inputs.iter().map(|i| (i.key.as_str(), i.used)),
-            )
+            citations(frame, text, None, note.citations())
         } else {
             vec![]
         };
@@ -805,6 +800,11 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     }
     if let Some(file) = &note.file {
         lines.push_line(label(file).fg(MUTED));
+    }
+    if let Some(change) = &note.comparison {
+        lines.push_line("Quoted change".fg(LILAC).bold());
+        lines.extend(Text::raw(body(change.text.trim())));
+        lines.push_line("");
     }
     if note.inputs.is_empty() && note.file.is_none() {
         lines.push_line("No linked sources.".fg(MUTED));

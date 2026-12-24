@@ -86,6 +86,7 @@ pub struct Scope {
     long_pdf: bool,
     // Only the whole library has change times and reverse evidence paths.
     pub full_library: bool,
+    pub comparison: Option<crate::references::Quote>,
     pub opened: BTreeMap<String, i64>,
     pub parts: BTreeMap<String, (u64, std::collections::BTreeSet<u64>)>,
 }
@@ -187,6 +188,11 @@ impl Scope {
         page: Option<(&str, usize)>,
     ) -> Option<Value> {
         let mut note = read(self.note(db, key)?, page)?;
+        if let Some(q) = &self.comparison
+            && q.key() == Some(key)
+        {
+            note["comparison"] = json!(q);
+        }
         let revision = note["revision"].as_i64()?;
         let mut backlinks = Vec::new();
         self.candidates(db, &format!("[[{key}"), |source, text| {

@@ -658,7 +658,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         app.targets.push((rect, Target::Choice(index)));
         if let Some(link) = picker.link_at(index) {
-            let (direction, color) = if app.in_work() || app.page == Page::Sources {
+            let (direction, color) = if link.relation == crate::notes::Relation::Quoted {
+                ("Quoted", LILAC)
+            } else if app.in_work() || app.page == Page::Sources {
                 if link.revision == link.current {
                     ("Latest", MINT)
                 } else {
@@ -666,8 +668,6 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
                 }
             } else if link.relation == crate::notes::Relation::Updated {
                 ("Updated", GOLD)
-            } else if link.relation == crate::notes::Relation::Quoted {
-                ("Quoted", LILAC)
             } else if app.page == Page::Chat && link.relation == crate::notes::Relation::Source {
                 ("Cited", MINT)
             } else if matches!(app.page, Page::Answer | Page::Chat) {

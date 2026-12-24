@@ -200,8 +200,7 @@ pub fn keep(
     let mut keys = BTreeSet::new();
     for (name, revision) in crate::references::in_text(text) {
         if !turn
-            .opened
-            .iter()
+            .sources()
             .any(|s| s.key == name && Some(s.revision) == revision)
         {
             return Err((
@@ -252,7 +251,7 @@ pub fn keep(
     let saved = article
         .save(
             db,
-            json!({"answer":body,"opened":turn.opened,"pages":pages,"provenance":details}),
+            json!({"answer":body,"opened":turn.opened,"pages":pages,"provenance":details,"comparison":turn.comparison}),
         )
         .map_err(|e| {
             if e.0 != 3 {
@@ -342,7 +341,7 @@ impl Article {
         {
             return Err(usage());
         }
-        let (base, previous) = match db.read(key, None) {
+        let (base, previous, comparison) = match db.read(key, None) {
             Ok(note) => {
                 if !note.is_article {
                     return Err((
@@ -358,14 +357,15 @@ impl Article {
                         "Select every prior source. See Sources for the list.".into(),
                     ));
                 }
-                (note.revision, note.text)
+                (note.revision, note.text, note.comparison)
             }
-            Err(notes::Error::Missing) => (0, String::new()),
+            Err(notes::Error::Missing) => (0, String::new(), None),
             Err(e) => return Err(e.into()),
         };
 
         // Avoid spending a turn on a source that already needs review.
-        let evidence = db.snapshot(sources)?;
+        let mut evidence = db.snapshot(sources)?;
+        evidence.comparison = comparison;
         for source in sources {
             if evidence.stale(source) {
                 return Err((
@@ -430,7 +430,26 @@ impl Article {
                     .ok_or_else(|| invalid("Invalid page reference."))?;
                 pages.push((source.to_string(), page));
             }
-            validate(db, body, &inputs, &pages)?;
+            // A cited comparison preserves the historical lines. Only the
+            // separately opened source is a live dependency for future changes.
+            let quote: Option<notes::Quote> =
+                serde_json::from_value(result["comparison"].clone()).ok();
+            let mut cited = inputs.clone();
+            if let Some(q) = &quote
+                && let Some(key) = q.key()
+                && sources.iter().any(|k| k == key)
+            {
+                for s in &q.versions {
+                    if !cited.contains(&(key, s.revision))
+                        && crate::references::in_text(body)
+                            .any(|(k, r)| k == key && r == Some(s.revision))
+                    {
+                        cited.push((key, s.revision));
+                    }
+                }
+            }
+            validate(db, body, &cited, &pages)?;
+            let uses_quote = cited.len() > inputs.len();
             if previous != body {
                 let body = body.to_owned();
                 let details = result
@@ -438,6 +457,9 @@ impl Article {
                     .filter(|p| p.is_object())
                     .ok_or_else(|| invalid("Missing writing details."))?;
                 details["written_revision"] = json!(base.saturating_add(1));
+                if uses_quote {
+                    details["comparison"] = json!(quote);
+                }
                 return Ok(Some(Update {
                     key,
                     base,

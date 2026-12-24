@@ -398,3 +398,19 @@ Both reopened the current programme and calculated a 30-minute shift.
 The previous time came from the quote. Neither client had access to the
 earlier revision through its read tool. These examples test one fictional
 schedule and a small set of explicit links.
+
+### Keeping a comparison
+
+We compared v1 with v3 of a fictional timetable in a 42×10 terminal,
+kept a cited answer, closed the terminal and reopened the saved article.
+The reviewer could read v3 and the two changed lines. Neither v2 nor
+the owner's draft appeared in the comparison. A later v4 put the article
+in attention.
+
+On 24 December both live reviewers accepted “30 minutes earlier” for
+23:10 → 22:40 and corrected “40 minutes later”. We supplied the article
+wording locally to keep that test identical. Codex also challenged one
+version that implied an October schedule was current in December. Both
+questioned whether an unchanged heading in v3 also applied in v1.
+The old excerpt alone could not show that. Open the earlier revision to
+check details outside the quoted lines.

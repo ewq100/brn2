@@ -1,7 +1,6 @@
 //! A commitment is a readable, versioned note. Its structured fields are
 //! written with the text. An old receipt stays true of the version it names.
-pub use super::conversations::Source;
-use super::{Edit, Error, Kind, Notes};
+use super::{Edit, Error, Kind, Notes, Source};
 use crate::{Failure, revision, usage};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};

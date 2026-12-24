@@ -878,6 +878,69 @@ fn quoted_history_is_grounded_only_when_attached_and_untouched() {
     click_text(&mut app, "Port@1");
     assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
     press(&mut app, &[Esc]);
+    click_text(&mut app, "Keep");
+    app.paste("Schedule change");
+    control(&mut app, 's');
+    let view = draw(&mut app, 90, 22);
+    assert!(view.contains("Saved Schedule change"), "{view}");
+    let saved = app.db.read("Schedule change", None).unwrap();
+    assert_eq!(saved.inputs.len(), 1);
+    assert_eq!(saved.inputs[0].used, 2);
+    assert!(!saved.inputs[0].stale);
+    assert!(
+        !saved
+            .provenance
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .contains("Change?")
+    );
+    press(&mut app, &[Esc]);
+    click_text(&mut app, "Port@1");
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    press(&mut app, &[Esc, Char('s')]);
+    let sources = draw(&mut app, 95, 34);
+    assert!(
+        sources.contains("Quoted change") && sources.contains("23:10"),
+        "{sources}"
+    );
+    press(&mut app, &[Char('l')]);
+    let inputs = draw(&mut app, 80, 20);
+    assert!(
+        inputs.contains("Quoted  Port") && inputs.contains("Latest  Port"),
+        "{inputs}"
+    );
+    press(&mut app, &[Esc, Char('Q')]);
+    let (_, mut scope) = crate::knowledge::Article::prepare(
+        &mut app.db,
+        "Schedule change",
+        &["Port".into()],
+        "Update",
+    )
+    .unwrap();
+    let reply = app
+        .db
+        .library_tool(&mut scope, "read", &serde_json::json!({"keys":["Port"]}));
+    assert!(
+        reply["notes"][0]["comparison"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("23:10")
+    );
+    save(&mut app.db, "Port", 2, "Depart 22:15", &[]);
+    let saved = app.db.read("Schedule change", None).unwrap();
+    assert!(saved.inputs[0].stale);
+    let before = app.db.read("Schedule change", None).unwrap();
+    assert!(
+        crate::knowledge::keep(
+            &mut app.db,
+            "Out of date",
+            &app.chat.history.turns[0],
+            &before.text
+        )
+        .is_err()
+    );
+    assert!(app.db.latest("Out of date").is_err());
     control(&mut app, 'd');
     app.paste(&original);
     assert!(app.chat.comparison(&original).is_none());
@@ -1952,7 +2015,7 @@ fn live_source_changes_keep_drafts_and_recheck_the_answer_without_sending() {
     save(&mut db, "Weather", 0, "Sun", &[]);
     let mut chat = notes::Conversation::default();
     let mut answer = chat_exchange();
-    answer.opened.push(notes::work::Source {
+    answer.opened.push(notes::Source {
         key: "Weather".into(),
         revision: 1,
     });
@@ -2000,7 +2063,7 @@ fn live_source_changes_keep_drafts_and_recheck_the_answer_without_sending() {
     control(&mut app, 'u');
     let mut updated = chat_exchange();
     updated.answer = "Port listed 22:40 [[Port@1]]. The new notice says 22:25 [[Notice@2]].".into();
-    updated.opened.push(notes::work::Source {
+    updated.opened.push(notes::Source {
         key: "Notice".into(),
         revision: 2,
     });

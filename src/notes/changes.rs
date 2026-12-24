@@ -1,9 +1,6 @@
 //! A proposal is inert text. Only the owner's Apply action reaches commit.
 //! Offsets are byte positions in one immutable revision, never fuzzy matches.
-use super::{
-    Conversation, Edit, Error, Kind, Note, Notes,
-    conversations::{Exchange, Source},
-};
+use super::{Conversation, Edit, Error, Exchange, Kind, Note, Notes, Source};
 use crate::Failure;
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};

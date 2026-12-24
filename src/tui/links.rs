@@ -63,13 +63,12 @@ impl App<'_> {
     pub(super) fn citation(&mut self, turn: Option<usize>, index: usize) -> Result<(), Failure> {
         let (key, rev) = if let Some(i) = turn {
             let input = self.chat.history.turns[i].sources().nth(index).unwrap();
-            (&input.key, input.revision)
+            (input.key.as_str(), input.revision)
         } else if self.page == Page::Answer {
             let (key, rev) = &self.opened[index];
-            (key, *rev)
+            (key.as_str(), *rev)
         } else if let Some(note) = self.reader_note() {
-            let input = &note.inputs[index];
-            (&input.key, input.used)
+            note.citations().nth(index).unwrap()
         } else {
             return Ok(());
         };
@@ -206,7 +205,18 @@ impl App<'_> {
                 .iter()
                 .chain(&note.inputs)
                 .map(notes::Link::from);
-            self.picker = Some(Picker::links(versions(sources)));
+            let mut rows = versions(sources);
+            for source in note.comparison.iter().flat_map(|q| &q.versions) {
+                if !rows
+                    .iter()
+                    .any(|r| r.key == source.key && r.revision == source.revision)
+                {
+                    let mut link = self.opened_link(&source.key, source.revision)?;
+                    link.relation = notes::Relation::Quoted;
+                    rows.push(link);
+                }
+            }
+            self.picker = Some(Picker::links(rows));
             return Ok(());
         }
         if self.page == Page::Chat {

@@ -409,7 +409,9 @@ fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
         hint,
     );
     let description = if app.notice.is_empty() {
-        if app.chat.history.temporary {
+        if source.comparison.is_some() {
+            "Citing an earlier version saves the quoted lines too.".to_owned()
+        } else if app.chat.history.temporary {
             "Only this article will be saved.".to_owned()
         } else {
             format!(

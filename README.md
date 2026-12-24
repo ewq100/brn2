@@ -172,9 +172,12 @@ a new article in the library. **Esc** cancels. Both return to your question
 and leave the original answer intact. This runs locally and works offline.
 
 Keep at least one exact `[[name@revision]]` citation. Only sources cited
-in the edited text become dependencies. BRN checks that the agent actually
-opened those versions, records any pages it inspected for them and blocks
-the save if the evidence changed. A later correction flags the article for
+in the edited text become dependencies. BRN checks the opened versions,
+records any pages inspected and blocks the save if the evidence changed.
+When you cite an earlier version from a comparison, also cite the current
+one. BRN keeps the quoted lines in **Sources** for article checks and
+updates. Only the current version is tracked for future changes.
+A later correction flags the article for
 [review](#update-an-article). Review the wording yourself. A valid citation
 can still support a different conclusion.
 
