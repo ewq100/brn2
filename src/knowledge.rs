@@ -172,11 +172,11 @@ pub fn article(
     instruction: &str,
 ) -> Result<Value, Failure> {
     let mut db = Notes::open(dir).map_err(storage)?;
-    let article = Article::prepare(&mut db, key, sources, instruction)?;
+    let (article, evidence) = Article::prepare(&mut db, key, sources, instruction)?;
     let result = investigation::ask_cancellable(
         dir,
         agent,
-        investigation::Evidence::Current(sources),
+        investigation::Evidence::Pinned(sources, evidence),
         &article.prompt,
         &Default::default(),
         Some(WRITING_SKILL),
@@ -194,13 +194,48 @@ pub struct Article {
     pub prompt: String,
 }
 
+// Only a checked reply can become a proposal. Keep the exact base and
+// evidence intact while the owner compares it to the saved article.
+pub struct Update {
+    pub key: String,
+    pub base: i64,
+    pub previous: String,
+    pub body: String,
+    sources: Vec<(String, i64)>,
+    pages: Vec<(String, u32)>,
+    details: Value,
+}
+
+impl Update {
+    pub fn apply(self, db: &mut Notes) -> Result<i64, Failure> {
+        let inputs = self
+            .sources
+            .iter()
+            .map(|(k, r)| (k.as_str(), *r))
+            .collect::<Vec<_>>();
+        db.save_article(
+            &self.key,
+            self.base,
+            self.body,
+            &inputs,
+            self.pages,
+            &self.details,
+        )
+        .map_err(storage)
+    }
+}
+
 impl Article {
+    pub fn base(&self) -> i64 {
+        self.base
+    }
+
     pub fn prepare(
         db: &mut Notes,
         key: &str,
         sources: &[String],
         instruction: &str,
-    ) -> Result<Self, Failure> {
+    ) -> Result<(Self, Vec<notes::Note>), Failure> {
         if key.trim().is_empty()
             || instruction.trim().is_empty()
             || sources.is_empty()
@@ -237,7 +272,8 @@ impl Article {
         };
 
         // Avoid spending a turn on a source that already needs review.
-        for (source, note) in sources.iter().zip(db.snapshot(sources).map_err(storage)?) {
+        let evidence = db.snapshot(sources).map_err(storage)?;
+        for (source, note) in sources.iter().zip(&evidence) {
             if note.inputs.iter().any(|i| i.stale) {
                 return Err((
                     3,
@@ -251,16 +287,28 @@ impl Article {
             "\nPrevious article (context only): {}\nOwner request: {instruction}",
             json!(previous)
         );
-        Ok(Self {
-            key: key.to_owned(),
-            base,
-            previous,
-            sources: sources.to_vec(),
-            prompt,
-        })
+        Ok((
+            Self {
+                key: key.to_owned(),
+                base,
+                previous,
+                sources: sources.to_vec(),
+                prompt,
+            },
+            evidence,
+        ))
     }
 
     pub fn save(self, db: &mut Notes, mut result: Value) -> Result<Value, Failure> {
+        if let Some(update) = self.review(db, &mut result)? {
+            result["key"] = json!(update.key);
+            result["revision"] = json!(update.apply(db)?);
+            result["changed"] = json!(true);
+        }
+        Ok(result)
+    }
+
+    pub fn review(self, db: &mut Notes, result: &mut Value) -> Result<Option<Update>, Failure> {
         let Self {
             key,
             base,
@@ -269,7 +317,6 @@ impl Article {
             ..
         } = self;
         let body = result["answer"].as_str().unwrap_or_default().trim();
-        let mut revision = base;
         if body != "UNCHANGED" {
             // Only the local investigation log can establish what the model saw.
             let mut inputs = Vec::new();
@@ -304,47 +351,50 @@ impl Article {
                     .filter(|p| p.is_object())
                     .ok_or_else(|| invalid("Missing writing details."))?;
                 details["written_revision"] = json!(base.saturating_add(1));
-                revision = db
-                    .save_article(&key, base, body, &inputs, pages, details)
-                    .map_err(storage)?;
+                return Ok(Some(Update {
+                    key,
+                    base,
+                    previous,
+                    body,
+                    sources: inputs.into_iter().map(|(k, r)| (k.to_owned(), r)).collect(),
+                    pages,
+                    details: details.clone(),
+                }));
             }
         }
         // No write means no transaction checked the target or its dependencies.
         // Report the saved article's actual state, even after a late edit.
-        if revision == base {
-            // This turn didn't write the existing revision.
-            result.as_object_mut().unwrap().remove("provenance");
-            let inputs = match db.read(&key, None) {
-                Ok(note) if note.revision == base => note.inputs,
-                Ok(_) => return Err(storage(notes::Error::Stale(key))),
-                Err(notes::Error::Missing) if base == 0 => {
-                    return Err(invalid(
-                        "UNCHANGED requires an existing article. Ask for a new article with citations.",
-                    ));
-                }
-                Err(e) => return Err(storage(e)),
-            };
-            let stale: Vec<_> = inputs
-                .iter()
-                .filter(|i| i.stale)
-                .map(|i| format!("{}@{}", i.key, i.used))
-                .collect();
-            if !stale.is_empty() {
-                let warning = format!(
-                    "Article still needs review. Recheck {} and refresh the citations.",
-                    stale.join(", ")
-                );
-                if let Some(warnings) = result["warnings"].as_array_mut() {
-                    warnings.push(json!(warning));
-                } else {
-                    result["warnings"] = json!([warning]);
-                }
+        result.as_object_mut().unwrap().remove("provenance");
+        let inputs = match db.read(&key, None) {
+            Ok(note) if note.revision == base => note.inputs,
+            Ok(_) => return Err(storage(notes::Error::Stale(key))),
+            Err(notes::Error::Missing) if base == 0 => {
+                return Err(invalid(
+                    "UNCHANGED requires an existing article. Ask for a new article with citations.",
+                ));
+            }
+            Err(e) => return Err(storage(e)),
+        };
+        let stale: Vec<_> = inputs
+            .iter()
+            .filter(|i| i.stale)
+            .map(|i| format!("{}@{}", i.key, i.used))
+            .collect();
+        if !stale.is_empty() {
+            let warning = format!(
+                "Article still needs review. Recheck {} and refresh the citations.",
+                stale.join(", ")
+            );
+            if let Some(warnings) = result["warnings"].as_array_mut() {
+                warnings.push(json!(warning));
+            } else {
+                result["warnings"] = json!([warning]);
             }
         }
         result["key"] = json!(key);
-        result["revision"] = json!(revision);
-        result["changed"] = json!(revision != base);
-        Ok(result)
+        result["revision"] = json!(base);
+        result["changed"] = json!(false);
+        Ok(None)
     }
 }
 
@@ -365,7 +415,8 @@ fn article_keeps_only_the_pages_seen_by_the_tool_after_restore() {
         },
     )
     .unwrap();
-    let draft = Article::prepare(&mut db, "brief", &["report".into()], "Find the gate").unwrap();
+    let (draft, _) =
+        Article::prepare(&mut db, "brief", &["report".into()], "Find the gate").unwrap();
     draft
         .save(
             &mut db,

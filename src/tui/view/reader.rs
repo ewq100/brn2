@@ -54,6 +54,8 @@ n               Create in $EDITOR
 e               Edit in $EDITOR
 s               Compare sources · f toggles full text
 r               Review changed sources and edit
+U               Update an article from its current sources
+S / D           Apply or discard an article update
 u               Undo last revision in this session
 
 ASK  ·  macOS
@@ -225,6 +227,26 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 lines.extend(Text::raw(body(&response.report)).fg(GOLD).bold());
             }
             if response.outcome == Outcome::Ready {
+                #[cfg(target_os = "macos")]
+                if let Some(update) = &response.update {
+                    lines.push_line(
+                        format!(
+                            "Review update  ·  {}  ·  v{}",
+                            label(&update.key),
+                            update.base
+                        )
+                        .fg(GOLD)
+                        .bold(),
+                    );
+                    diff_lines(
+                        &mut lines,
+                        &body(&update.previous),
+                        &body(&update.body),
+                        true,
+                    );
+                    lines.push_line("");
+                    lines.push_line("Proposed article".fg(LILAC).bold());
+                }
                 if response.body.trim().is_empty() {
                     lines.push_line("No answer.".fg(GOLD));
                 } else {
@@ -769,6 +791,22 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
         .fg(LILAC)
         .bold(),
     );
+    if mode == Prompt::Refresh {
+        lines.push_line("Sends this article and only the sources below.".fg(INK));
+        lines.push_line("Review the proposed changes before saving.".fg(INK));
+        lines.push_line("");
+        lines.push_line("Current evidence".fg(SKY).bold());
+        for input in &note.inputs {
+            let mut line = format!("{}@{}", label(&input.key), input.current);
+            if input.used != input.current {
+                line.push_str(&format!("  ·  was v{}", input.used));
+            } else if input.stale {
+                line.push_str("  ·  review this source first");
+            }
+            lines.push_line(line.fg(if input.stale { GOLD } else { INK }));
+        }
+        return format!("Update article  /  {title}");
+    }
     lines.push_line(
         "Sends this article and gives access to its original sources. No edits.".fg(INK),
     );

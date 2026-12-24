@@ -168,6 +168,10 @@ the order below.
 7. Press **d** on the article to see the writer, model, effort, BRN version
    and writing instructions. This works offline, including on an earlier
    revision in **h** history. Articles written before 0.2.0-rc.5 lack this record.
+8. When a source changes, open the article and click **Update article**.
+   Check the source list and click **Preview**. Review the old and new
+   lines, then choose **Apply** or **Discard**. If BRN opens another
+   summary first, update that one and come back to this article.
 
 To change the model or effort, press **A**. Pick Codex or Kiro with **Tab**
 before editing. Replace the model ID and effort, keeping a space between

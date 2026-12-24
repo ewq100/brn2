@@ -2,11 +2,51 @@ use super::*;
 
 impl Prompt {
     pub(super) fn panel(self) -> bool {
-        matches!(self, Self::Check | Self::Details | Self::Agent(_))
+        matches!(
+            self,
+            Self::Check | Self::Refresh | Self::Details | Self::Agent(_)
+        )
     }
 }
 
 impl App<'_> {
+    pub(super) fn reviewing_article(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        return self.response.as_ref().is_some_and(|r| r.update.is_some());
+        #[cfg(not(target_os = "macos"))]
+        false
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn resolve_update(&mut self, apply: bool) -> Result<(), Failure> {
+        let response = self.response.as_mut().unwrap();
+        let update = response.update.take().unwrap();
+        if !apply {
+            response.report = "Discarded. No changes saved.\n\n".into();
+            self.select(self.index)?;
+            self.notice = "Update discarded".into();
+            return Ok(());
+        }
+        let name = update.key.clone();
+        let result = update.apply(&mut self.db);
+        match result {
+            Ok(rev) => {
+                response
+                    .report
+                    .push_str(&format!("Saved {name}  ·  v{rev}\n\n"));
+                self.query = None;
+                self.after_edit(name, Ok(Some(rev)))?;
+            }
+            Err((_, _, message)) => {
+                response.report =
+                    format!("No changes saved. {message}\nReload the article and try again.\n\n");
+                response.outcome = Outcome::Failed;
+                self.scroll = 0;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn visible_article(&self) -> Option<(&str, &notes::Note)> {
         let note = match self.page {
             Page::Note | Page::Sources => self.note.as_ref(),
@@ -74,7 +114,23 @@ impl App<'_> {
             PageDown => self.scroll = self.scroll.saturating_add(self.page_size.into()),
             Home => self.scroll = 0,
             End => self.scroll = usize::MAX,
-            Tab if mode == Prompt::Check => self.switch_agent()?,
+            Tab if mode != Prompt::Details => self.switch_agent()?,
+            #[cfg(target_os = "macos")]
+            Enter if mode == Prompt::Refresh => {
+                let Some((key, note)) = self.visible_article() else {
+                    return Ok(());
+                };
+                let (key, rev) = (key.to_owned(), note.revision);
+                let selected = note
+                    .inputs
+                    .iter()
+                    .map(|i| (i.key.clone(), i.current))
+                    .collect();
+                let question = "Update this article from the current sources. Keep its purpose, language and the owner's wording where still accurate. Preserve the structure. Change only what the evidence warrants and refresh citations.".to_string();
+                let job = self.investigate(selected, Some(key.clone()), Some(rev), question)?;
+                self.answer = format!("Update article  ·  {key}@{rev}  ·  {}\n\n", self.agent.name);
+                self.begin_response(job);
+            }
             #[cfg(target_os = "macos")]
             Enter if mode == Prompt::Check => {
                 let Some((key, note)) = self.visible_article() else {
@@ -96,5 +152,299 @@ impl App<'_> {
             _ => {}
         }
         Ok(())
+    }
+
+    pub(super) fn can_refresh(&self) -> bool {
+        cfg!(target_os = "macos")
+            && self.page != Page::History
+            && self
+                .visible_article()
+                .is_some_and(|(_, note)| !note.inputs.is_empty())
+    }
+
+    pub(super) fn refresh_article(&mut self) -> Result<(), Failure> {
+        let Some((name, article)) = self.visible_article() else {
+            return Ok(());
+        };
+        // A summary may depend on another summary. Show the first one
+        // needing work, without giving a client access to the whole chain.
+        for source in article.inputs.iter().filter(|i| i.stale) {
+            let (now, stale) = self
+                .db
+                .evidence_status(&source.key, source.current)
+                .map_err(storage)?;
+            if stale && now == source.current {
+                let message = format!("Review {} before {name}", source.key);
+                let key = source.key.clone();
+                self.query = None;
+                self.reload(Some(&key))?;
+                self.open_sources();
+                self.notice = message;
+                return Ok(());
+            }
+        }
+        self.agent = Agent::load(&self.db, self.agent.name)?;
+        self.prompt(Prompt::Refresh);
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    fn investigate(
+        &mut self,
+        selected: BTreeMap<String, i64>,
+        target: Option<String>,
+        expected: Option<i64>,
+        question: String,
+    ) -> Result<JoinHandle<Turn>, Failure> {
+        let keys = selected.keys().cloned().collect::<Vec<_>>();
+        let (article, notes) = if let Some(key) = target {
+            let (article, notes) =
+                crate::knowledge::Article::prepare(&mut self.db, &key, &keys, &question)?;
+            if expected.is_some_and(|base| article.base() != base) {
+                return Err(storage(notes::Error::Stale(key)));
+            }
+            (Some(article), notes)
+        } else {
+            (None, self.db.snapshot(&keys).map_err(storage)?)
+        };
+        for ((key, revision), note) in selected.iter().zip(&notes) {
+            if *revision != note.revision {
+                return Err((
+                    3,
+                    "stale",
+                    format!("{key} changed. Esc to go back, R to reload, then reopen."),
+                ));
+            }
+        }
+        let agent = self.agent.clone();
+        let dir = self.dir.to_owned();
+        let skill = article.as_ref().map(|_| crate::knowledge::WRITING_SKILL);
+        let question = article
+            .as_ref()
+            .map(|a| a.prompt.clone())
+            .unwrap_or(question);
+        self.article = article;
+        self.progress = Arc::default();
+        let progress = Arc::clone(&self.progress);
+        Ok(std::thread::spawn(move || {
+            crate::investigation::ask_cancellable(
+                &dir,
+                &agent,
+                crate::investigation::Evidence::Pinned(&keys, notes),
+                &question,
+                &progress,
+                skill,
+            )
+        }))
+    }
+    #[cfg(target_os = "macos")]
+    pub(super) fn start_turn(&mut self, job: JoinHandle<Turn>) {
+        // Keep the owner's editor contents, never the expanded article prompt.
+        let request = self.take_question();
+        self.answer = format!(
+            "{}  ·  {}\n\n{}\n\n",
+            self.agent.name,
+            request.scope.join(", "),
+            request.input.text.trim()
+        );
+        // Ctrl+O may have changed the selection since the editor opened.
+        self.question
+            .take_if(|q| q.scope == request.scope && q.article == request.article);
+        self.retry = None;
+        self.submitted = Some(request);
+        self.begin_response(job);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn begin_response(&mut self, job: JoinHandle<Turn>) {
+        self.response = None;
+        self.opened.clear();
+        self.preview.answer.clear();
+        self.preview.index = 0;
+        self.started = Instant::now();
+        self.pending = Some(job);
+        self.prompt = None;
+        self.page = Page::Answer;
+        self.reading = true;
+        self.scroll = 0;
+    }
+
+    pub(super) fn ask(&mut self, question: String) -> Result<(), Failure> {
+        #[cfg(target_os = "macos")]
+        {
+            let job =
+                self.investigate(self.selected(), self.article_key.clone(), None, question)?;
+            self.start_turn(job);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = question;
+            self.prompt = None;
+            self.notice = "Agents require macOS.".into();
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(&mut self) -> bool {
+        let Some(turn) = self.pending.take_if(|job| job.is_finished()) else {
+            return false;
+        };
+        let result = turn
+            .join()
+            .unwrap_or_else(|_| Err((5, "agent", "Agent stopped unexpectedly.".into())));
+        #[cfg(target_os = "macos")]
+        if let Some(request) = self.chat.sending.take() {
+            self.finish_chat(request, result);
+            return true;
+        }
+
+        self.opened.clear();
+        let request = self.submitted.take();
+        let mut response = Response {
+            #[cfg(target_os = "macos")]
+            update: None,
+            editable: request.is_some(),
+            follow_up: None,
+            outcome: Outcome::Ready,
+            elapsed: self.started.elapsed(),
+            body: String::new(),
+            report: String::new(),
+        };
+        #[cfg(target_os = "macos")]
+        let article = self.article.take();
+        if self.progress.cancel.load(Ordering::Acquire) {
+            response.outcome = Outcome::Stopped;
+            self.answer.push_str("Stopped.");
+            if request.is_some() {
+                self.retry = request;
+            }
+        } else {
+            #[cfg(target_os = "macos")]
+            let result = result.and_then(|mut reply| {
+                if let Some(article) = article {
+                    if article.base() == 0 {
+                        return article.save(&mut self.db, reply);
+                    }
+                    response.update = article.review(&mut self.db, &mut reply)?;
+                }
+                Ok(reply)
+            });
+            match result {
+                Ok(reply) => self.accept_response(&mut response, reply, request),
+                Err((_, _, message)) => {
+                    response.outcome = Outcome::Failed;
+                    self.answer.push_str(&message);
+                    if let Some(request) = request {
+                        let hint = match &request.article {
+                            Some(key) => format!("w  Enter “{key}” to edit the instruction"),
+                            None => "a  Edit question".into(),
+                        };
+                        self.answer
+                            .push_str(&format!("\n\nWith the same notes selected · {hint}"));
+                        self.retry = Some(request);
+                    }
+                }
+            }
+        }
+        self.response = Some(response);
+        if self.page == Page::Answer && self.prompt.is_none() {
+            self.scroll = 0;
+        }
+        true
+    }
+
+    fn accept_response(
+        &mut self,
+        response: &mut Response,
+        reply: serde_json::Value,
+        request: Option<Question>,
+    ) {
+        #[cfg(not(target_os = "macos"))]
+        let _ = request;
+        if let Some(warnings) = reply["warnings"].as_array() {
+            for warning in warnings.iter().filter_map(|s| s.as_str()) {
+                response.report.push_str(&format!("{warning}\n\n"));
+            }
+        }
+        if let Some(key) = reply["key"].as_str() {
+            if reply["changed"] == true {
+                let rev = reply["revision"].as_i64().unwrap();
+                self.undo = (rev > 1).then(|| (key.to_owned(), rev));
+                response
+                    .report
+                    .push_str(&format!("Saved {key}  ·  v{rev}\n\n"));
+                if self.page == Page::Answer && self.prompt.is_none() && self.picker.is_none() {
+                    self.query = None;
+                    if let Err((_, _, message)) = self.reload(Some(key)) {
+                        self.notice = message;
+                    }
+                    self.page = Page::Answer;
+                    self.reading = true;
+                }
+            } else {
+                response.report.push_str("No change saved.\n");
+            }
+        }
+        self.record_evidence(&reply);
+        response.body = reply["answer"].as_str().unwrap_or_default().to_owned();
+        // Only the explicit Follow up action carries a one-off
+        // question into chat. It keeps its original access.
+        #[cfg(target_os = "macos")]
+        if let Some(q) = request
+            && q.article.is_none()
+            && let Ok(exchange) = crate::conversation::completed(q.input.text, reply)
+        {
+            response.follow_up = Some(notes::Conversation {
+                selection: Some(q.scope),
+                temporary: true,
+                turns: vec![exchange],
+                ..Default::default()
+            });
+        }
+    }
+
+    fn record_evidence(&mut self, reply: &serde_json::Value) {
+        if let (Some(model), Some(route)) = (reply["model"].as_str(), reply["route"].as_str()) {
+            let effort = reply["effort"].as_str().unwrap_or("unknown");
+            self.answer
+                .push_str(&format!("{model}  ·  {effort} effort  ·  {route}\n"));
+        }
+        // Only the local investigation log can supply answer links.
+        for item in reply["opened"].as_array().into_iter().flatten() {
+            if let (Some(key), Some(revision)) = (item["key"].as_str(), item["revision"].as_i64())
+                && revision > 0
+                && !key.is_empty()
+            {
+                self.opened.push((key.to_owned(), revision));
+            }
+        }
+        if !self.opened.is_empty() {
+            self.answer.push_str("Opened");
+            for (key, revision) in &self.opened {
+                self.answer.push_str(&format!("  {key}@{revision}"));
+            }
+        }
+        if let Some(pages) = reply["pages"].as_array() {
+            #[cfg(target_os = "macos")]
+            self.preview.record(pages);
+            self.answer
+                .push_str("\nv  View inspected page · press again for next");
+            for p in pages {
+                self.answer.push_str(&format!(
+                    "\nViewed  {}@{}  ·  page {}",
+                    p["key"].as_str().unwrap_or("?"),
+                    p["revision"],
+                    p["page"]
+                ));
+                if let Some(email) = p.get("email") {
+                    self.answer.push_str(&format!(
+                        "  ·  {}@{} attachment {}",
+                        email["key"].as_str().unwrap_or("?"),
+                        email["revision"],
+                        p["attachment"]
+                    ));
+                }
+            }
+        }
     }
 }

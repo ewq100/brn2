@@ -157,6 +157,12 @@ impl Picker {
         if app.page == Page::Answer && !app.opened.is_empty() {
             items.push(('l', "Browse notes opened by the agent"));
         }
+        if app.page == Page::Answer && app.reviewing_article() {
+            items.extend([
+                ('S', "Apply article update"),
+                ('D', "Discard article update"),
+            ]);
+        }
         if app.page == Page::Answer && app.response.as_ref().is_some_and(|r| r.follow_up.is_some())
         {
             items.push(('f', "Follow up in a temporary conversation"));
@@ -210,6 +216,9 @@ impl Picker {
             }
         }
         if app.visible_article().is_some() {
+            if app.can_refresh() {
+                items.push(('U', "Update article from current sources"));
+            }
             items.push(('d', "Writing details · version and instructions"));
             if cfg!(target_os = "macos") && app.pending.is_none() {
                 items.push(('F', "Check facts against original sources"));

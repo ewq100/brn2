@@ -291,6 +291,8 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | s, f, R | Compare sources, toggle full text when evidence changed, reload. |
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |
 | a, w | Ask a read-only question or write a cited article on macOS. |
+| U | Update the current article using the latest versions of its own sources. |
+| S, D | Apply or discard a proposed article update. |
 | A | Edit the model ID and effort for a client. Tab switches clients before editing. |
 | F | Preview a fact check for the displayed article revision. Tab chooses the reviewer. Enter sends. |
 | d | See who wrote the article, the BRN version and its writing instructions. Works in history too. |
@@ -324,6 +326,24 @@ Library Ask, Write and Check each start an independent turn. To try
 a handoff, mark Request and Delivery, press **w**, name the article Status
 and ask for a short account of the dates. See [agent access](#agent-access)
 for what the provider receives. Use **a** for questions without saving.
+
+### Update an article
+
+When a source changes, open the article in the library and click
+**Update article**. BRN lists exactly which revisions the writer can read.
+Unrelated marks stay out. If a source itself needs review, BRN takes you
+there first. Use **Tab** to change the writer and **Preview** to send.
+
+Compare the removed and added lines and read the complete proposal below
+them. **Opened** shows what the writer read. **Apply** saves a revision
+after checking the article and its sources again. **Discard** leaves the
+library alone. **Esc** lets you browse while the proposal stays in memory.
+Click **Review** to return before quitting. **u** undoes a saved update.
+
+**Write article** saves a new article directly. When you use an existing
+article name, it offers the same review before replacement. Use this route
+to add sources or give specific instructions. The command-line `article`
+operation still writes directly.
 
 ## Run it
 

@@ -13,8 +13,14 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
         "Check facts",
     ));
     let details = article.then_some((Char('d'), "d", "Writing details"));
+    let update = (article && app.can_refresh() && app.pending.is_none()).then_some((
+        Char('U'),
+        "U",
+        "Update article",
+    ));
     for (key, name, action) in page
         .into_iter()
+        .chain(update)
         .chain(check)
         .chain(details)
         .chain(items.iter().copied())
@@ -37,7 +43,9 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
         }
         let rect = Rect::new(x, area.y, width, 1);
         let color = match key {
-            Char('a' | 'w' | 'E' | 'F') => LILAC,
+            Char('a' | 'w' | 'E' | 'F' | 'U') => LILAC,
+            Char('S') => MINT,
+            Char('D') => ROSE,
             _ => SKY,
         };
         frame.render_widget(
@@ -104,10 +112,19 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                     "Enter Save   Tab Agent   Esc Cancel   ^W Erase word   ^U Clear",
                 )
             }
-            Prompt::Check | Prompt::Details => {
+            Prompt::Check | Prompt::Refresh | Prompt::Details => {
                 let area = inset(bar, 2, 0);
-                if mode == Prompt::Check {
-                    let send = format!("Check with {}", app.agent.name);
+                if mode != Prompt::Details {
+                    let verb = if mode == Prompt::Refresh {
+                        "Preview"
+                    } else {
+                        "Check"
+                    };
+                    let send = if mode == Prompt::Refresh && area.width < 48 {
+                        verb.to_owned()
+                    } else {
+                        format!("{verb} with {}", app.agent.name)
+                    };
                     shortcuts(
                         frame,
                         app,
@@ -130,7 +147,9 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                         ],
                     );
                 }
-                let hint = if mode == Prompt::Check {
+                let hint = if mode == Prompt::Refresh {
+                    "Esc Cancel   ·   Review before saving"
+                } else if mode == Prompt::Check {
                     "Esc Cancel   ·   PgUp/Dn Review evidence"
                 } else {
                     "Local history   ·   No agent call"
@@ -159,7 +178,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             Prompt::Article => ("Name the article", "Enter Continue   Esc Cancel"),
             Prompt::Ask if app.article_key.is_some() => (
                 "Write article",
-                "Enter Send & save   Tab Agent   ^O Evidence   Esc Pause   ^N New line",
+                "Enter Write   Tab Agent   ^O Evidence   Esc Pause   ^N New line",
             ),
             Prompt::Ask => (
                 "Ask",
@@ -286,6 +305,12 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         let mut actions = vec![];
         if app.pending.is_some() {
             actions.push((Esc, "Esc", "Browse notes"));
+        } else if app.reviewing_article() {
+            actions.extend([
+                (Char('S'), "S", "Apply"),
+                (Char('D'), "D", "Discard"),
+                (Char('y'), "y", "Copy draft"),
+            ]);
         } else {
             if app.response.as_ref().is_some_and(|r| r.follow_up.is_some()) {
                 actions.push((Char('f'), "f", "Follow up"));

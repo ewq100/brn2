@@ -263,8 +263,16 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
         ("Inbox updated · R Reload".to_owned(), GOLD, None)
     } else if app.prompt == Some(Prompt::Ask) && app.article_key.is_some() {
         ("◆ Write article".to_owned(), GOLD, None)
+    } else if app.prompt == Some(Prompt::Refresh) {
+        ("◇ Preview only".to_owned(), GOLD, None)
     } else if matches!(app.prompt, Some(Prompt::Ask | Prompt::Check)) {
         ("◇ Read only".to_owned(), LILAC, None)
+    } else if app.reviewing_article() && can_act {
+        (
+            "Update ready".to_owned(),
+            GOLD,
+            (app.page != Page::Answer).then_some(('g', " g Review ", GOLD)),
+        )
     } else if !app.draft.text.is_empty() {
         ("c Resume draft".to_owned(), GOLD, None)
     } else if let Some(result) = &app.response
