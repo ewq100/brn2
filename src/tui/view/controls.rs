@@ -2,6 +2,62 @@ use super::*;
 use crate::tui::links;
 use ratatui::widgets::{BorderType, Clear};
 
+pub(super) type Targets = Vec<(Rect, Target)>;
+
+pub(super) fn button(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    x: &mut u16,
+    text: &str,
+    action: Target,
+    color: Color,
+) {
+    let width = Span::raw(text).width() as u16;
+    if *x + width <= area.right() {
+        let hit = Rect::new(*x, area.y, width, 1);
+        let label = if color == MINT {
+            text.fg(PAPER).bg(MINT).bold()
+        } else {
+            text.fg(color).bold()
+        };
+        frame.render_widget(Line::from(label), hit);
+        targets.push((hit, action));
+        *x += width + 2;
+    }
+}
+
+pub(super) fn button_row<'a>(
+    frame: &'a mut Frame,
+    targets: &'a mut Targets,
+    area: Rect,
+    mut x: u16,
+) -> impl FnMut(&str, Target, Color) + 'a {
+    move |name, action, tint| button(frame, targets, area, &mut x, name, action, tint)
+}
+
+// Layout and hit-testing use the same terminal-cell widths.
+pub(super) fn hints<'a>(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    area: Rect,
+    color: Color,
+    actions: impl IntoIterator<Item = (&'a str, &'a str, Target)>,
+) {
+    let mut line = Line::default();
+    for (key, name, target) in actions {
+        let width = (Span::raw(key).width() + Span::raw(name).width() + 1) as u16;
+        let x = area.x + line.width() as u16;
+        if x + width > area.right() {
+            continue;
+        }
+        targets.push((Rect::new(x, area.y, width, 1), target));
+        line.push_span(key.fg(color).bold());
+        line.push_span(format!(" {name}   ").fg(INK));
+    }
+    frame.render_widget(line, area);
+}
+
 fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &str, &str)]) {
     let footer = area.bottom() == frame.area().bottom();
     let mut x = area.x;
@@ -198,34 +254,17 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             label(&app.notice)
         };
         editor(frame, app, bar, caption, color);
-        let mut line = Line::default();
-        for pair in hints.split("   ") {
-            let Some((key, action)) = pair.split_once(' ') else {
-                continue;
-            };
-            if line.width() + pair.len() > footer.width.into() {
-                continue;
-            }
+        let actions = hints.split("   ").filter_map(|pair| {
+            let (key, action) = pair.split_once(' ')?;
             let target = match key {
                 "Enter" => Target::Key(Enter),
                 "Tab" => Target::Key(Tab),
                 "Esc" => Target::Key(Esc),
-                _ if let Some(c) = key.strip_prefix('^').and_then(|s| s.chars().next()) => {
-                    Target::Control(c.to_ascii_lowercase())
-                }
-                _ => continue,
+                _ => Target::Control(key.strip_prefix('^')?.chars().next()?.to_ascii_lowercase()),
             };
-            let rect = Rect::new(
-                footer.x + line.width() as u16,
-                footer.y,
-                pair.len() as u16,
-                1,
-            );
-            app.targets.push((rect, target));
-            line.push_span(key.fg(color).bold());
-            line.push_span(format!(" {action}   ").fg(INK));
-        }
-        frame.render_widget(line, footer);
+            Some((key, action, target))
+        });
+        self::hints(frame, &mut app.targets, footer, color, actions);
         return;
     }
     // Short notices leave the actions in place, so copying a passage never

@@ -1659,6 +1659,48 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
 }
 
 #[test]
+fn common_chat_actions_fit_on_a_small_terminal_with_a_saved_answer() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "22:40", &[]);
+    app.reload(None).unwrap();
+    app.open_chat();
+    app.db
+        .remember(&mut app.chat.history, chat_exchange())
+        .unwrap();
+    for (width, height) in [(42, 10), (80, 20)] {
+        let screen = draw(&mut app, width, height);
+        for action in ["Library", "My work", "Catch up", "Resume"] {
+            assert!(screen.contains(action), "{action} missing\n{screen}");
+        }
+        if width == 80 {
+            assert!(
+                screen.contains("Sources") && screen.contains("Edit"),
+                "{screen}"
+            );
+            #[cfg(target_os = "macos")]
+            assert!(screen.contains("Copy"));
+        }
+        let rect = app
+            .targets
+            .iter()
+            .find(|(_, t)| matches!(t, view::Target::Control('r')))
+            .unwrap()
+            .0;
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: rect.x,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        };
+        let key = app.mouse_event(click).unwrap().unwrap();
+        app.handle(key, width).unwrap();
+        assert!(app.picker.is_some());
+        press(&mut app, &[Esc]);
+    }
+}
+
+#[test]
 fn ask_first_keeps_typing_and_paste_out_of_library_shortcuts() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

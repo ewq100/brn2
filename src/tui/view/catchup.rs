@@ -128,7 +128,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
     if let Some(detail) = &c.detail {
         let item = &report.items[c.index];
         {
-            let mut action = work::button_row(frame, &mut app.targets, tools, 1);
+            let mut action = button_row(frame, &mut app.targets, tools, 1);
             action("‹ Back", Target::Key(Esc), SKY);
             action(
                 &format!(" Open v{} ", item.revision),
@@ -190,7 +190,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
         return;
     }
     {
-        let mut action = work::button_row(frame, &mut app.targets, tools, 1);
+        let mut action = button_row(frame, &mut app.targets, tools, 1);
         action(
             if compact {
                 "‹ Chat"
@@ -238,7 +238,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
     let tabs = row(area, 0);
     frame.render_widget(Block::default().bg(RAIL), tabs);
     {
-        let mut tab = work::button_row(frame, &mut app.targets, tabs, tabs.x);
+        let mut tab = button_row(frame, &mut app.targets, tabs, tabs.x);
         for (period, text) in [
             (Period::New, " New "),
             (Period::Today, " Today "),
@@ -306,7 +306,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
     if compact || list.height >= 7 {
         if let Some(split) = c.additions() {
             let added = n - split;
-            let mut action = work::button_row(frame, &mut app.targets, row(list, 0), list.x);
+            let mut action = button_row(frame, &mut app.targets, row(list, 0), list.x);
             let updates = if split == 1 {
                 "1 update".to_owned()
             } else {
@@ -353,7 +353,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
 
 fn draw_list(
     frame: &mut Frame,
-    targets: &mut Vec<(Rect, Target)>,
+    targets: &mut Targets,
     c: &CatchUp,
     area: Rect,
     page_size: &mut u16,

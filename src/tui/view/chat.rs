@@ -72,17 +72,12 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let checking = app.pending.is_some();
     let stopping = app.stopping();
     if app.chat.catchup.is_none() {
-        let mut x = 1;
-        let mut action = |caption: &str, target, color| {
-            let w = Span::raw(caption).width() as u16;
-            if x + w < tools.right() {
-                let item = Rect::new(x, tools.y, w, 1);
-                frame.render_widget(Line::from(caption.fg(color)), item);
-                app.targets.push((item, target));
-                x += w + 3;
-            }
-        };
-        action("Esc Library", Target::Key(Esc), SKY);
+        let mut action = button_row(frame, &mut app.targets, tools, 1);
+        action(
+            if narrow { "Library" } else { "Esc Library" },
+            Target::Key(Esc),
+            SKY,
+        );
         if app.chat.recall.is_some() && !checking {
             action("^B Latest", Target::Control('b'), SKY);
         }
@@ -99,6 +94,11 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
                     if app.work.unseen { GOLD } else { SKY },
                 );
             }
+            action(
+                if narrow { "Resume" } else { "^R Resume" },
+                Target::Control('r'),
+                MUTED,
+            );
             if app.chat.history.turns.iter().any(|t| t.pending()) {
                 action("^Q Review", Target::Control('q'), GOLD);
             }
@@ -130,7 +130,6 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             }
         }
         if !checking {
-            action("^R Resume", Target::Control('r'), MUTED);
             action("^D New", Target::Control('d'), MUTED);
         }
     }
@@ -244,7 +243,6 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         )
     };
     controls::editor(frame, app, bar, caption, LILAC);
-    let mut hints = Line::default();
     let send = if checking {
         "Waiting"
     } else if app.chat.draft.text.is_empty()
@@ -285,17 +283,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             actions.insert(2, ("↑", "Up", Target::Key(PageUp)));
         }
     }
-    for (key, name, target) in actions {
-        let width = (Span::raw(key).width() + name.len() + 1) as u16;
-        let x = hints.width() as u16 + 1;
-        if x + width >= footer.width {
-            continue;
-        }
-        app.targets.push((Rect::new(x, footer.y, width, 1), target));
-        hints.push_span(key.fg(SKY).bold());
-        hints.push_span(format!(" {name}   ").fg(INK));
-    }
-    frame.render_widget(hints, inset(footer, 1, 0));
+    controls::hints(frame, &mut app.targets, inset(footer, 1, 0), SKY, actions);
 }
 
 fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -410,7 +398,7 @@ fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
     );
     app.page_size = field.height.saturating_sub(2);
     controls::editor(frame, app, field, "New article name".into(), SKY);
-    let mut button = super::work::button_row(frame, &mut app.targets, footer, 1);
+    let mut button = button_row(frame, &mut app.targets, footer, 1);
     button(" ^S Save ", Target::Control('s'), MINT);
     button("Esc Cancel", Target::Key(Esc), SKY);
     button("Enter New line", Target::Key(Enter), MUTED);

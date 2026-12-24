@@ -1235,32 +1235,16 @@ fn run(app: &mut App) -> std::io::Result<()> {
                     {
                         selection.extend(mouse.column, mouse.row);
                         if selection.anchor == selection.end {
-                            if matches!(
-                                app.target(mouse),
-                                Some((
-                                    _,
-                                    view::Target::Citation(..)
-                                        | view::Target::Catch(catchup::Action::Inspect(_))
-                                        | view::Target::SuggestionReview(_)
-                                        | view::Target::Keep(_)
-                                        | view::Target::WorkSource { .. }
-                                ))
-                            ) {
-                                let click = MouseEvent {
-                                    kind: MouseEventKind::Down(MouseButton::Left),
-                                    ..mouse
-                                };
-                                if let Err((_, _, message)) = app.mouse_event(click) {
-                                    app.notice = message;
-                                }
-                            } else {
-                                app.reading = true;
-                            }
-                        } else {
-                            let text = selection.text(frame.buffer);
-                            if !text.trim().is_empty() {
-                                app.notice = clipboard::copy(&text);
-                            }
+                            // Route a click through the same handler as every
+                            // other button. A drag copies without activating it.
+                            break Some(Event::Mouse(MouseEvent {
+                                kind: MouseEventKind::Down(MouseButton::Left),
+                                ..mouse
+                            }));
+                        }
+                        let text = selection.text(frame.buffer);
+                        if !text.trim().is_empty() {
+                            app.notice = clipboard::copy(&text);
                         }
                         break None;
                     }

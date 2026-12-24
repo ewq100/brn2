@@ -5,40 +5,6 @@ use crate::{
 };
 use ratatui::style::Style;
 
-type Targets = Vec<(Rect, Target)>;
-
-fn button(
-    frame: &mut Frame,
-    targets: &mut Targets,
-    area: Rect,
-    x: &mut u16,
-    text: &str,
-    action: Target,
-    color: Color,
-) {
-    let width = Span::raw(text).width() as u16;
-    if *x + width <= area.right() {
-        let hit = Rect::new(*x, area.y, width, 1);
-        let label = if color == MINT {
-            text.fg(PAPER).bg(MINT).bold()
-        } else {
-            text.fg(color).bold()
-        };
-        frame.render_widget(Line::from(label), hit);
-        targets.push((hit, action));
-        *x += width + 2;
-    }
-}
-
-pub(super) fn button_row<'a>(
-    frame: &'a mut Frame,
-    targets: &'a mut Targets,
-    area: Rect,
-    mut x: u16,
-) -> impl FnMut(&str, Target, Color) + 'a {
-    move |name, action, tint| button(frame, targets, area, &mut x, name, action, tint)
-}
-
 fn status(s: Status) -> (&'static str, Color) {
     match s {
         Status::Mine => ("Mine", SKY),
@@ -134,12 +100,8 @@ pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, at: u16) -> 
         heading,
     );
     app.targets.push((heading, Target::Key(F(2))));
-    let mut x = heading.x + 23;
-    button(
-        frame,
-        &mut app.targets,
-        heading,
-        &mut x,
+
+    button_row(frame, &mut app.targets, heading, heading.x + 23)(
         "+ Add task",
         Target::Work(Action::Add),
         SKY,
@@ -232,16 +194,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Rect::new(x, 0, area.width - x, 1),
     );
     if let Some(f) = form {
-        let mut x = area.width - 8;
-        button(
-            frame,
-            targets,
-            header,
-            &mut x,
-            " Save ",
-            Target::Control('s'),
-            MINT,
-        );
+        button_row(frame, targets, header, area.width - 8)(" Save ", Target::Control('s'), MINT);
         edit(frame, targets, area, f);
     } else if let Some(entries) = &desk.history {
         app.page_size = draw_history(frame, targets, area, entries, &mut desk.scroll);

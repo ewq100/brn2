@@ -195,58 +195,43 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         controls::editor(frame, app, field, caption.into(), SKY);
     }
     frame.render_widget(Block::default().bg(RAIL), footer);
-    let mut x = 1;
-    let mut action = |target: Target, label: &str, color| {
-        let width = Span::raw(label).width() as u16;
-        if x + width <= footer.width {
-            let item = Rect::new(x, footer.y, width, 1);
-            frame.render_widget(Line::from(label.fg(color).bold()), item);
-            app.targets.push((item, target));
-            x += width + 2;
-        }
-    };
+    let mut add = button_row(frame, &mut app.targets, footer, 1);
     if editing {
-        action(Target::Key(Enter), "Enter Review", MINT);
-        action(
-            Target::Key(Tab),
-            if explaining {
-                "Tab Text"
-            } else if footer.width < 52 {
-                "Tab Why"
-            } else {
-                "Tab Reason"
-            },
-            SKY,
-        );
+        add("Enter Review", Target::Key(Enter), MINT);
+        let tab = if explaining {
+            "Tab Text"
+        } else if footer.width < 52 {
+            "Tab Why"
+        } else {
+            "Tab Reason"
+        };
+        add(tab, Target::Key(Tab), SKY);
     } else if !blocked {
-        action(
-            Target::Key(Char('a')),
+        add(
             if undo { "a Undo" } else { "a Apply" },
+            Target::Key(Char('a')),
             MINT,
         );
         if !undo {
-            action(Target::Key(Char('e')), "e Edit", SKY);
+            add("e Edit", Target::Key(Char('e')), SKY);
         }
     }
-    action(
-        Target::Key(Esc),
-        if editing && footer.width < 52 {
-            "Esc"
-        } else {
-            "Esc Back"
-        },
-        INK,
-    );
+    let back = if editing && footer.width < 52 {
+        "Esc"
+    } else {
+        "Esc Back"
+    };
+    add(back, Target::Key(Esc), INK);
     if rewrite {
-        action(Target::Control('r'), "^R Rewrite", LILAC);
+        add("^R Rewrite", Target::Control('r'), LILAC);
     }
     if !editing && cfg!(target_os = "macos") {
-        action(Target::Key(Char('y')), "y Copy", SKY);
+        add("y Copy", Target::Key(Char('y')), SKY);
     }
     if max > 0 && !editing {
         if !at_end {
-            action(Target::Key(PageDown), "PgDn", MUTED);
+            add("PgDn", Target::Key(PageDown), MUTED);
         }
-        action(Target::Key(PageUp), "PgUp", MUTED);
+        add("PgUp", Target::Key(PageUp), MUTED);
     }
 }
