@@ -176,3 +176,72 @@ fn used_by_follows_recorded_revisions_through_a_diamond_and_a_completed_task() {
     w.run(&["used-by", "Unknown"], "", 4);
     assert_eq!(w.run(&["changes"], "", 0)["items"], json!([]));
 }
+
+#[test]
+fn separate_emails_follow_reply_headers_even_when_a_reply_arrives_first() {
+    let w = Workspace::new();
+    let mail = |name: &str, headers: &str, text: &str| {
+        let path = format!("{name}.EML");
+        let body = format!(
+            "From: Depot <depot@test.invalid>\r\nSubject: Dispatch\r\n{headers}\r\n\r\n{text}"
+        );
+        std::fs::write(w.dir.path().join(&path), body).unwrap();
+        w.run(&["import", name, &path], "", 0);
+        std::fs::remove_file(w.dir.path().join(&path)).unwrap();
+    };
+    mail(
+        "Change",
+        "Message-ID: <b@x>\r\nIn-Reply-To: <a@x>\r\nReferences: <wrong@x>",
+        "Use gate B82 instead.",
+    );
+    mail("Similar", "Message-ID: <wrong@x>", "Gate M1.");
+    assert_eq!(
+        w.run(&["links", "Change"], "", 0)["in_reply_to"],
+        json!(null)
+    );
+    mail(
+        "Dispatch",
+        "Message-ID: <a@x>",
+        "Shipment CT-873. Gate W14.",
+    );
+    let child = w.run(&["links", "Change"], "", 0);
+    assert_eq!(
+        child["in_reply_to"],
+        json!([{"key":"Dispatch","revision":1}])
+    );
+    assert!(!child.to_string().contains("@x"));
+    let replies = |args: &[&str]| w.run(args, "", 0)["replies"].clone();
+    assert_eq!(
+        replies(&["links", "Dispatch"]),
+        json!([{"key":"Change","revision":1}])
+    );
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+
+    mail(
+        "Receipt",
+        "Message-ID: <c@x>\r\nReferences: <a@x>\r\n <b@x>",
+        "Confirmed.",
+    );
+    // Simulate an older workspace with just the originals. The inbox
+    // copies were removed immediately after each import.
+    rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3"))
+        .unwrap()
+        .execute_batch("DROP TABLE mail_ids; DROP INDEX mail_copies;")
+        .unwrap();
+    assert_eq!(
+        replies(&["links", "Change"]),
+        json!([{"key":"Receipt","revision":1}])
+    );
+    mail("Dispatch", "Message-ID: <d@x>", "An unrelated shipment.");
+    assert!(replies(&["links", "Dispatch"]).is_null());
+    assert_eq!(
+        replies(&["links", "Dispatch", "1"]),
+        json!([{"key":"Change","revision":1}])
+    );
+    assert!(w.run(&["links", "Change"], "", 0)["in_reply_to"].is_null());
+    w.run(&["restore", "Dispatch", "1", "2"], "", 0);
+    assert_eq!(
+        w.run(&["links", "Change"], "", 0)["in_reply_to"],
+        json!([{"key":"Dispatch","revision":3}])
+    );
+}

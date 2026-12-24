@@ -15,6 +15,10 @@ impl From<&super::Input> for Link {
 }
 
 impl Note {
+    pub fn is_email(&self) -> bool {
+        self.hash.is_some() && self.pdf.is_none()
+    }
+
     pub fn citations(&self) -> impl Iterator<Item = (&str, i64)> {
         self.inputs.iter().map(|i| (i.key.as_str(), i.used)).chain(
             self.comparison
@@ -54,6 +58,23 @@ fn resolve(
     let mut seen = BTreeSet::new();
     let mut latest = tx.prepare("SELECT coalesce(max(revision),0) FROM revisions WHERE key=?1")?;
     let current: i64 = latest.query_row([key], |r| r.get(0))?;
+    if note.is_email() {
+        for mail in brn2::mail::related(tx, key, note.revision)? {
+            let head = latest.query_row([&mail.key], |r| r.get(0))?;
+            if mail.revision == head {
+                links.push(Link {
+                    key: mail.key,
+                    revision: head,
+                    current: head,
+                    relation: if mail.reply {
+                        Relation::Reply
+                    } else {
+                        Relation::InReplyTo
+                    },
+                });
+            }
+        }
+    }
     let pins: BTreeSet<_> = sources.iter().map(|i| (i.key.as_str(), i.used)).collect();
     let evidence = pins.iter().map(|&(key, used)| (key, Some(used)));
     for (target, pin) in crate::references::in_text(&note.text).chain(evidence) {

@@ -240,7 +240,14 @@ impl Picker {
         }
         if app.note.is_some() || app.page == Page::Linked {
             if app.reader_note().is_some() {
-                items.push(('l', "Browse links and backlinks"));
+                items.push((
+                    'l',
+                    if app.reader_note().is_some_and(notes::Note::is_email) {
+                        "Browse email replies and links"
+                    } else {
+                        "Browse links and backlinks"
+                    },
+                ));
                 items.push(('L', "Used by · what relies on this source?"));
                 items.push(('T', "Tasks for this document"));
             }

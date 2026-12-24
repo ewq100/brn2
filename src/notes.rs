@@ -103,6 +103,8 @@ pub struct Input {
 pub enum Relation {
     Link,
     Backlink,
+    Reply,
+    InReplyTo,
     Source,
     Updated,
     Quoted,
@@ -604,6 +606,9 @@ impl Notes {
                             "INSERT INTO mail_sources VALUES (?1, ?2, ?3)",
                             params![key, next, hash],
                         )?;
+                        if matches!(kind, Kind::Note) {
+                            brn2::mail::index(&tx, hash, data)?;
+                        }
                     }
                 }
             }

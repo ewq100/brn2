@@ -582,6 +582,18 @@ different one. Backlinks list current notes referring to the exact version
 you opened. If an old article cites `[[delivery@1]]`, view the backlinks
 on delivery v1 to find it. The interactive shell also accepts `links KEY`.
 
+Open an email and click **Replies** (or press **l**) to follow a direct
+reply or return to its parent, even if the sender changed the subject.
+Esc takes you back. BRN matches a single `In-Reply-To` to `Message-ID`.
+When that header is missing it uses the final ID in `References`.
+It checks the saved originals, so the order of import doesn't matter.
+The CLI adds `replies` and `in_reply_to` to `links` when available.
+
+An agent sees only the related keys and versions in the question's scope.
+It must open a message to use it. A reply can be a correction or a simple
+acknowledgement. It doesn't automatically invalidate an article. To use
+it in an article, open **Update article → Choose sources**.
+
 `brn2 used-by KEY` follows recorded evidence through all revisions. The
 result gives the source's latest revision and each current dependent once.
 `used` lists the source versions it relies on. `direct` is true if at least

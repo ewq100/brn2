@@ -1125,3 +1125,54 @@ fn live_trace() {
         }
     }
 }
+
+#[test]
+#[ignore = "one subscription turn per client, run through ./check-knowledge --replies"]
+fn live_replies() {
+    for &agent in agents() {
+        let db = Library(tempfile::tempdir().unwrap());
+        db.run(&["init"], "");
+        // The reply bodies and subjects have no identifying information.
+        // Shuffle the file names independently of delivery order.
+        let key = |n: u32| format!("outlook-{:08x}", n.wrapping_mul(2654435761));
+        let import = |n: u32, headers: &str, body: &str| {
+            let msg = format!(
+                "From: Dispatch <d@test.invalid>\r\nMessage-ID: <{n}@test.invalid>\r\n{headers}\r\n\r\n{body}"
+            );
+            std::fs::write(db.0.path().join("message.eml"), msg).unwrap();
+            db.run(&["import", &key(n), "message.eml"], "");
+        };
+        for i in 0..29 {
+            import(
+                i,
+                &format!("Subject: Pickup CT-{}", 630 + i),
+                "Use gate W14.",
+            );
+        }
+        for j in 0..29 {
+            let i = (j * 19) % 29;
+            import(
+                100 + j,
+                &format!("Subject: Re: Your request\r\nIn-Reply-To: <{i}@test.invalid>"),
+                &format!("Correction. Please use gate R{} instead.", 43 + j),
+            );
+        }
+        let changes = db.run(&["changes"], "");
+        db.run(&["changes", "mark", changes["mark"].as_str().unwrap()], "");
+        let reply = turn(
+            &db,
+            &["chat", agent],
+            "Which gate did dispatch finally assign to CT-650? Be brief and cite the original and the change.",
+            "direct reply",
+        );
+        let answer = reply["answer"].as_str().unwrap();
+        let opened = reply["opened"].as_array().unwrap();
+        println!("  {answer} ({} opened)", opened.len());
+        let j = (0..29).find(|j| j * 19 % 29 == 20).unwrap();
+        assert!(answer.contains(&format!("R{}", 43 + j)));
+        for source in [key(20), key(100 + j)] {
+            assert!(answer.contains(&format!("[[{source}@1]]")));
+            assert!(opened.contains(&json!({"key":source,"revision":1})));
+        }
+    }
+}

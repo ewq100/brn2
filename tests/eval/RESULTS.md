@@ -76,6 +76,20 @@ and Kiro conversations each found and cited both preferences. Kiro also
 pointed out that a generic timetable could not confirm the train number.
 These two turns exercised the terminal and retrieval outside the benchmark.
 
+## Can an agent find a correction sent as a separate reply?
+
+The dispatch office assigned W14, then sent B82 in a message headed
+“Re: Your request”. Another 28 replies had the same subject and sender.
+Only the mail headers identified the shipment. Both clients opened the
+right message but could not attribute the change before BRN linked mail.
+Codex opened 32 records and Kiro eight. With direct reply links each
+opened three records in about 12 seconds and cited the change to B82.
+
+On fresh data, `./check-knowledge --replies both` asked about a different
+shipment among 58 emails. Both clients opened just the two relevant
+messages, cited both and gave the corrected gate R70. This exercise
+doesn't establish whether a sender's claim is true.
+
 ## Which handover did I save most recently?
 
 Of 184 similar handovers, one was the last saved and another was saved

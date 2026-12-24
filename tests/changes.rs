@@ -200,6 +200,7 @@ fn failed_index_upgrade_rolls_back_the_schema_and_can_retry_with_the_old_history
     let db = connection(&w);
     assert!(!db.table_exists(None, "revision_log").unwrap());
     assert!(!db.table_exists(None, "terms").unwrap());
+    assert!(!db.table_exists(None, "mail_ids").unwrap());
     db.execute_batch("DROP TABLE terms_data").unwrap();
     let matches = |s| w.run(&["search", s], "", 0)["matches"].clone();
     assert_eq!(matches("20:30")[0]["key"], "Archive");

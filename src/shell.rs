@@ -230,10 +230,12 @@ fn execute(
                 println!("No links or backlinks.");
             }
             for link in links {
-                let direction = if link.relation == crate::notes::Relation::Backlink {
-                    "From"
-                } else {
-                    "To  "
+                use crate::notes::Relation::*;
+                let direction = match link.relation {
+                    Reply => "Reply",
+                    InReplyTo => "In reply to",
+                    Backlink => "From",
+                    _ => "To  ",
                 };
                 let version = match link.revision {
                     0 => "missing".to_owned(),

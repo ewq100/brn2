@@ -373,7 +373,7 @@ pub fn tools(full_library: bool) -> [Value; 2] {
         json!({"name":"search","description":"Find notes containing query and every phrase in also, anywhere in the same key or text. Case-insensitive literal substrings. Use also for separate clues such as a sender and a project. Names and headings first. For more, repeat with offset set to next_offset. Pages or parts match at least one clue. Open relevant notes with read.",
             "inputSchema":{"type":"object","properties":search,
                 "required":["query"],"additionalProperties":false}}),
-        json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long sources return just the first page or part. Use search, then read one key with a matching 1-based page (PDF) or part (text). Adjacent text parts overlap slightly. Check relevant parts before answering and flag any coverage gaps.",
+        json!({"name":"read","description":"Open selected notes by exact key. Backlinks refer to this revision. Email replies and in_reply_to follow direct message headers. For current facts check relevant replies for corrections. Read each record before relying on it. Long sources start at page or part 1. Use search, then read one key with a matching 1-based page (PDF) or part (text). Adjacent text parts overlap slightly. Flag relevant coverage gaps.",
             "inputSchema":{"type":"object","properties":{"keys":{
                 "type":"array","items":{"type":"string"},"minItems":1,"maxItems":READ_LIMIT},
                 "page":{"type":"integer","minimum":1},"part":{"type":"integer","minimum":1}},

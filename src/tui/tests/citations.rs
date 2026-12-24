@@ -347,3 +347,76 @@ fn conversation_citations_use_actual_opens_and_keep_the_draft() {
     assert_eq!(app.chat.history.turns.len(), 1);
     assert!(draw(&mut app, 90, 22).contains("Sources changed since the last answer"));
 }
+
+#[test]
+fn email_replies_are_clickable_without_becoming_selected_evidence() {
+    let (dir, mut app) = in_library();
+    let mail = |app: &mut App, key: &str, headers: &str, text: &str| {
+        let path = dir.path().join(format!("{key}.eml"));
+        std::fs::write(
+            &path,
+            format!(
+                "From: Depot <depot@test.invalid>\r\nSubject: Dispatch\r\n{headers}\r\n\r\n{text}"
+            ),
+        )
+        .unwrap();
+        crate::inbox::import(&mut app.db, key, &path).unwrap();
+    };
+    mail(&mut app, "Slip", "Message-ID: <A@x>", "Use gate W14.");
+    mail(
+        &mut app,
+        "Change",
+        "Message-ID: <B@x>\r\nIn-Reply-To: <A@x>",
+        "Use gate B82.",
+    );
+    #[cfg(target_os = "macos")]
+    let mut scoped = app.db.snapshot(&["Slip".into(), "Change".into()]).unwrap();
+    mail(
+        &mut app,
+        "Private",
+        "Message-ID: <C@x>\r\nIn-Reply-To: <A@x>",
+        "Private reply",
+    );
+    press(&mut app, &[Char('/')]);
+    app.paste("W14");
+    press(&mut app, &[Enter, Enter]);
+    click_at_size(&mut app, "Replies", 42, 10);
+    let screen = draw(&mut app, 42, 10);
+    assert!(
+        screen.contains("Reply") && screen.contains("Change"),
+        "{screen}"
+    );
+    mail(&mut app, "Change", "Message-ID: <D@x>", "New message");
+    click_at_size(&mut app, "Change", 42, 10);
+    assert!(draw(&mut app, 42, 10).contains("Use gate B82."));
+    press(&mut app, &[Char('l')]);
+    let screen = draw(&mut app, 42, 10);
+    assert!(
+        screen.contains("In reply to") && screen.contains("Slip"),
+        "{screen}"
+    );
+    press(&mut app, &[Enter, Esc, Esc]);
+    assert!(app.marked.is_empty());
+    assert_eq!(app.reader_revision(), Some(("Slip".into(), 1)));
+    #[cfg(target_os = "macos")]
+    {
+        let result =
+            app.db
+                .library_tool(&mut scoped, "read", &serde_json::json!({"keys":["Slip"]}));
+        assert_eq!(
+            result["notes"][0]["replies"],
+            serde_json::json!([{"key":"Change","revision":1}])
+        );
+        for hidden in ["Private", "@x", "B82", "New message"] {
+            assert!(!result.to_string().contains(hidden));
+        }
+        assert_eq!(scoped.opened.len(), 1);
+        let result =
+            app.db
+                .library_tool(&mut scoped, "read", &serde_json::json!({"keys":["Change"]}));
+        assert_eq!(
+            result["notes"][0]["in_reply_to"],
+            serde_json::json!([{"key":"Slip","revision":1}])
+        );
+    }
+}

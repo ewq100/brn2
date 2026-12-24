@@ -482,7 +482,12 @@ fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         keys.push((Char('d'), "Writing details"));
     }
-    let links = [(Char('l'), "Links"), (Char('L'), "Used by")];
+    let related = if app.reader_note().is_some_and(crate::notes::Note::is_email) {
+        "Replies"
+    } else {
+        "Links"
+    };
+    let links = [(Char('l'), related), (Char('L'), "Used by")];
     let help = [(Char('?'), "Help"), (Char('q'), "Quit")];
     let scroll = (Down, "Scroll");
     let back = (Esc, "Back");
@@ -610,6 +615,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Links(_) if app.page == Page::Sources => "Compared versions",
         Kind::Links(_) if app.page == Page::Chat => "Sources · newest first",
         Kind::Links(_) if app.page == Page::Answer => "Opened notes",
+        Kind::Links(_) if app.reader_note().is_some_and(crate::notes::Note::is_email) => {
+            "Mail & links"
+        }
         Kind::Links(_) => "Links & backlinks",
         Kind::UsedBy(ref title, _) => title,
     };
@@ -686,14 +694,13 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let visible = (inner.height - 2) as usize;
     let offset = (picker.selected + 1).saturating_sub(visible);
     if empty_links {
-        frame.render_widget(
-            Line::from("No links or backlinks yet".fg(INK)),
-            row(inner, 2),
-        );
-        frame.render_widget(
-            Line::from("Use [[key]] or [[key@2]]".fg(MUTED)),
-            row(inner, 3),
-        );
+        let (empty, help) = if app.reader_note().is_some_and(crate::notes::Note::is_email) {
+            ("No linked messages yet", "Import a reply to see it here.")
+        } else {
+            ("No links or backlinks yet", "Use [[key]] or [[key@2]]")
+        };
+        frame.render_widget(Line::from(empty.fg(INK)), row(inner, 2));
+        frame.render_widget(Line::from(help.fg(MUTED)), row(inner, 3));
     } else if count == 0 {
         let empty = if matches!(picker.kind, Kind::Past(_)) && picker.filter.text.is_empty() {
             "  No matches in past versions"
@@ -715,26 +722,24 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         app.targets.push((rect, Target::Choice(index)));
         if let Some(link) = picker.link_at(index) {
-            let (direction, color) = if link.relation == crate::notes::Relation::Quoted {
-                ("Quoted", LILAC)
-            } else if app.in_work() || app.page == Page::Sources {
-                if link.revision == link.current {
-                    ("Latest", MINT)
-                } else {
-                    ("Recorded", GOLD)
+            use crate::notes::Relation;
+            let (direction, color) = match link.relation {
+                Relation::Reply => ("↳ Reply", MINT),
+                Relation::InReplyTo => ("↑ In reply to", SKY),
+                Relation::Quoted => ("Quoted", LILAC),
+                _ if app.in_work() || app.page == Page::Sources => {
+                    if link.revision == link.current {
+                        ("Latest", MINT)
+                    } else {
+                        ("Recorded", GOLD)
+                    }
                 }
-            } else if link.relation == crate::notes::Relation::Updated {
-                ("Updated", GOLD)
-            } else if app.page == Page::Chat && link.relation == crate::notes::Relation::Source {
-                ("Cited", MINT)
-            } else if matches!(app.page, Page::Answer | Page::Chat) {
-                ("Opened", SKY)
-            } else if link.relation == crate::notes::Relation::Backlink {
-                ("← Backlink", LILAC)
-            } else if link.relation == crate::notes::Relation::Source {
-                ("→ Source", MINT)
-            } else {
-                ("→ Link", SKY)
+                Relation::Updated => ("Updated", GOLD),
+                Relation::Source if app.page == Page::Chat => ("Cited", MINT),
+                _ if matches!(app.page, Page::Answer | Page::Chat) => ("Opened", SKY),
+                Relation::Backlink => ("← Backlink", LILAC),
+                Relation::Source => ("→ Source", MINT),
+                _ => ("→ Link", SKY),
             };
             let (status, ink) = if link.revision == 0 {
                 ("Unavailable".to_owned(), GOLD)

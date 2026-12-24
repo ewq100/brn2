@@ -309,6 +309,7 @@ impl Notes {
             for note in notes {
                 let key = note["key"].as_str().unwrap();
                 let revision = note["revision"].as_i64().unwrap();
+                let messages = brn2::mail::related(&self.0, key, revision);
                 let sources = Self::recorded_inputs(&self.0, key, revision).map(|rows| {
                     rows.into_iter().filter_map(|mut source| {
                         source.current = scope.revision(&source.key)?;
@@ -333,6 +334,22 @@ impl Notes {
                     hints(note, "used_by", uses);
                 }
                 hints(note, "sources", sources);
+                match messages {
+                    Ok(messages) if !messages.is_empty() => {
+                        for (reply, field) in [(true, "replies"), (false, "in_reply_to")] {
+                            let linked = messages.iter().filter(|m| {
+                                m.reply == reply && scope.revision(&m.key) == Some(m.revision)
+                            });
+                            hints(
+                                note,
+                                field,
+                                Ok(linked.map(|m| json!({"key":m.key,"revision":m.revision}))),
+                            );
+                        }
+                    }
+                    Err(_) => note["replies_incomplete"] = json!(true),
+                    _ => {}
+                }
             }
         }
         result

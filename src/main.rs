@@ -432,18 +432,26 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         }
         ("links", [] | [_]) => {
             let at = rest.first().map(|s| revision(s)).transpose()?;
-            let mut links = Vec::new();
-            let mut backlinks = Vec::new();
+            let mut result = json!({"key":key,"links":[],"backlinks":[]});
             for link in open()?.links(key, at)? {
-                if link.relation == crate::notes::Relation::Backlink {
-                    backlinks.push(json!({"key":link.key,"revision":link.revision}));
+                use notes::Relation::*;
+                let mut row = json!({"key":link.key,"revision":link.revision});
+                let field = match link.relation {
+                    Backlink => "backlinks",
+                    Reply => "replies",
+                    InReplyTo => "in_reply_to",
+                    _ => {
+                        row["current"] = json!(link.current);
+                        "links"
+                    }
+                };
+                if let Some(rows) = result[field].as_array_mut() {
+                    rows.push(row);
                 } else {
-                    links.push(
-                        json!({"key":link.key,"revision":link.revision,"current":link.current}),
-                    );
+                    result[field] = json!([row]);
                 }
             }
-            return Ok(json!({"key":key,"links":links,"backlinks":backlinks}));
+            return Ok(result);
         }
         ("read" | "sources", [] | [_]) => {
             let at = rest.first().map(|s| revision(s)).transpose()?;
