@@ -115,6 +115,7 @@ struct App<'a> {
     pending: Option<JoinHandle<Turn>>,
     cancel: Arc<AtomicBool>,
     answer: String,
+    opened: Vec<(String, i64)>,
     article_key: Option<String>,
     #[cfg(target_os = "macos")]
     article: Option<crate::knowledge::Article>,
@@ -169,6 +170,7 @@ impl<'a> App<'a> {
             pending: None,
             cancel: Arc::default(),
             answer: String::new(),
+            opened: vec![],
             article_key: None,
             #[cfg(target_os = "macos")]
             article: None,
@@ -283,6 +285,15 @@ impl<'a> App<'a> {
     fn start_turn(&mut self, job: JoinHandle<Turn>) {
         // Keep the owner's editor contents, never the expanded article prompt.
         let request = self.take_question();
+        self.opened.clear();
+        self.preview.answer.clear();
+        self.preview.index = 0;
+        self.answer = format!(
+            "{}  ·  {}\n\n{}\n\n",
+            self.agent,
+            request.scope.join(", "),
+            request.input.text.trim()
+        );
         // Ctrl+O may have changed the selection since the editor opened.
         self.question
             .take_if(|q| q.scope == request.scope && q.article == request.article);
@@ -316,9 +327,6 @@ impl<'a> App<'a> {
                 .transpose()?;
             let agent = self.agent;
             let dir = self.dir.to_owned();
-            self.preview.answer.clear();
-            self.preview.index = 0;
-            self.answer = format!("{agent}  ·  {}\n\n{question}\n\n", keys.join(", "));
             let question = self
                 .article
                 .as_ref()
@@ -349,6 +357,7 @@ impl<'a> App<'a> {
 
     fn finish(&mut self) {
         if let Some(turn) = self.pending.take_if(|job| job.is_finished()) {
+            self.opened.clear();
             let request = self.retry.take();
             let result = turn
                 .join()
@@ -395,14 +404,20 @@ impl<'a> App<'a> {
                         {
                             self.answer.push_str(&format!("{model}  ·  {route}\n"));
                         }
-                        if let Some(opened) = reply["opened"].as_array() {
+                        // Only the local investigation log can supply answer links.
+                        for item in reply["opened"].as_array().into_iter().flatten() {
+                            if let (Some(key), Some(revision)) =
+                                (item["key"].as_str(), item["revision"].as_i64())
+                                && revision > 0
+                                && !key.is_empty()
+                            {
+                                self.opened.push((key.to_owned(), revision));
+                            }
+                        }
+                        if !self.opened.is_empty() {
                             self.answer.push_str("Opened");
-                            for n in opened {
-                                self.answer.push_str(&format!(
-                                    "  {}@{}",
-                                    n["key"].as_str().unwrap_or("?"),
-                                    n["revision"]
-                                ));
+                            for (key, revision) in &self.opened {
+                                self.answer.push_str(&format!("  {key}@{revision}"));
                             }
                         }
                         if let Some(pages) = reply["pages"].as_array() {

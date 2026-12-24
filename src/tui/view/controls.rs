@@ -7,9 +7,11 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
     let mut x = area.x;
     let page = (footer && app.pdf_pages().is_some()).then_some((Char('p'), "p", "PDF page"));
     for (key, name, action) in page.into_iter().chain(items.iter().copied()) {
-        if key == Char('l') && app.reader_note().is_none() {
-            continue;
-        }
+        let action = match key {
+            Char('l') if app.page == Page::Answer && !app.opened.is_empty() => "Opened",
+            Char('l') if app.reader_note().is_none() => continue,
+            _ => action,
+        };
         let width = (Span::raw(name).width() + Span::raw(action).width() + 1) as u16;
         if x + width > area.right() {
             continue;
@@ -129,14 +131,11 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             area,
         );
     } else if app.page == Page::Linked {
-        let origin = app
-            .trail
-            .iter()
-            .rev()
-            .nth(1)
-            .map(|v| v.link.key.as_str())
-            .or_else(|| app.key())
-            .unwrap_or_default();
+        let origin = match app.trail.as_slice() {
+            [visit] if visit.from == Page::Answer => "answer",
+            [.., previous, _] => &previous.link.key,
+            _ => app.key().unwrap_or_default(),
+        };
         let back = format!("Back to {}", label(origin));
         let back = if Span::raw(&back).width() + 14 > area.width.into() {
             "Back"
@@ -309,6 +308,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Commands => "Commands",
         Kind::Open => "Open note",
         Kind::Evidence => "Toggle evidence",
+        Kind::Links(_) if app.page == Page::Answer => "Opened notes",
         Kind::Links(_) => "Links & backlinks",
     };
     let count = picker.matches.len();
@@ -372,7 +372,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         app.targets.push((rect, Target::Choice(index)));
         if let Some(link) = picker.link_at(index) {
-            let (direction, color) = if link.incoming {
+            let (direction, color) = if app.page == Page::Answer {
+                ("Opened", SKY)
+            } else if link.incoming {
                 ("← Backlink", LILAC)
             } else {
                 ("→ Link", SKY)

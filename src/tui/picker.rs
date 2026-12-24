@@ -26,8 +26,11 @@ impl Picker {
             ('I', "Inbox location and processing results"),
             ('n', "New note in editor"),
         ];
-        if app.note.is_some() {
-            if matches!(app.page, Page::Note | Page::History | Page::Linked) {
+        if app.page == Page::Answer && !app.opened.is_empty() {
+            items.push(('l', "Browse notes opened by the agent"));
+        }
+        if app.note.is_some() || app.page == Page::Linked {
+            if app.reader_note().is_some() {
                 items.push(('l', "Browse links and backlinks"));
             }
             if cfg!(target_os = "macos") && app.reader_note().is_some_and(|n| n.pdf.is_some()) {
@@ -39,7 +42,13 @@ impl Picker {
             items.extend([
                 (
                     '1',
-                    if app.page == Page::Linked {
+                    if app
+                        .trail
+                        .first()
+                        .is_some_and(|visit| visit.from == Page::Answer)
+                    {
+                        "Return to agent response"
+                    } else if app.page == Page::Linked {
                         "Return to starting note"
                     } else {
                         "Read current note"

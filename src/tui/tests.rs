@@ -18,6 +18,13 @@ fn press(app: &mut App, keys: &[KeyCode]) {
     }
 }
 
+fn finish_turn(app: &mut App) {
+    while app.pending.is_some() {
+        std::thread::yield_now();
+        app.finish();
+    }
+}
+
 fn save(db: &mut Notes, key: &str, base: i64, text: &str, inputs: &[(&str, i64)]) {
     db.edit(
         key,
@@ -80,10 +87,7 @@ fn scroll_wrapped_text_resize_and_signal_stop() {
     }));
     press(&mut app, &[Char('x')]);
     assert!(app.cancel.load(Ordering::Relaxed));
-    while app.pending.is_some() {
-        std::thread::yield_now();
-        app.finish();
-    }
+    finish_turn(&mut app);
     assert_eq!(app.answer, "Stopped.");
 }
 
@@ -107,10 +111,7 @@ fn a_stopped_article_never_saves_a_late_answer() {
                 serde_json::json!({"answer":"# Report\n\n22 November [[Delivery@1]].","opened":[{"key":"Delivery","revision":1}]}),
             )
         }));
-        while app.pending.is_some() {
-            std::thread::yield_now();
-            app.finish();
-        }
+        finish_turn(&mut app);
         assert_eq!(app.db.read("A", None).is_err(), stop);
     }
 }
@@ -605,10 +606,7 @@ fn view_only_the_recorded_pages_of_an_answer_or_saved_source() {
             "pages": [{"key":"Report","revision":2,"page":3}]
         }))
     }));
-    while app.pending.is_some() {
-        std::thread::yield_now();
-        app.finish();
-    }
+    finish_turn(&mut app);
     press(&mut app, &[Char('g')]);
     assert_eq!(app.next_page(), Some(("Report".into(), 2, 3)));
 }
@@ -687,8 +685,25 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
     assert!(app.preview.answer.is_empty());
     press(&mut app, &[Char('s'), Char('v')]);
     let evidence = check(&mut app, &expected, "v1 · page 2 · v  Next inspected page");
+    app.start_turn(std::thread::spawn(|| {
+        Ok(serde_json::json!({
+            "answer": "See the scan",
+            "opened": [{"key":"Order-pdf-1","revision":1}],
+            "pages": [{"key":"Order-pdf-1","revision":1,"page":2}]
+        }))
+    }));
+    finish_turn(&mut app);
+    press(
+        &mut app,
+        &[Char('l'), Enter, Char('p'), Char('1'), Enter, Esc],
+    );
+    let page = check(&mut app, &first, "v1 · page 1 · p");
+    assert!(app.page == Page::Answer);
+    press(&mut app, &[Char('v')]);
+    let inspected = check(&mut app, &expected, "v1 · page 2 · v  Next inspected page");
     drop(app);
     assert!(!history.exists() && !linked.exists() && !evidence.exists());
+    assert!(!page.exists() && !inspected.exists());
 }
 
 #[test]
@@ -705,10 +720,7 @@ fn failed_question_reopens_for_the_original_notes_without_replacing_a_paused_dra
     app.paste("Which day?\nCheck twice.");
     app.start_turn(std::thread::spawn(|| Err((5, "agent", "Timed out".into()))));
     app.reload(Some("Other")).unwrap();
-    while app.pending.is_some() {
-        std::thread::yield_now();
-        app.finish();
-    }
+    finish_turn(&mut app);
     assert!(app.answer.contains("Timed out"));
     assert!(app.answer.contains("a  Edit question"));
     assert_eq!(app.scope(), ["Other"]);
@@ -723,10 +735,7 @@ fn failed_question_reopens_for_the_original_notes_without_replacing_a_paused_dra
     app.start_turn(std::thread::spawn(|| {
         Ok(serde_json::json!({"answer":"Friday"}))
     }));
-    while app.pending.is_some() {
-        std::thread::yield_now();
-        app.finish();
-    }
+    finish_turn(&mut app);
     press(&mut app, &[Char('a')]);
     assert!(app.input.text.is_empty());
     press(&mut app, &[Esc, Esc, Up, Char('a')]);
@@ -747,10 +756,7 @@ fn failed_article_reopens_only_the_owners_instruction_for_the_same_target() {
             .unwrap(),
     );
     app.start_turn(std::thread::spawn(|| Err((5, "agent", "Timed out".into()))));
-    while app.pending.is_some() {
-        std::thread::yield_now();
-        app.finish();
-    }
+    finish_turn(&mut app);
     assert!(draw(&mut app, 110, 22).contains("w  Enter “A”"));
     press(&mut app, &[Char('a')]);
     assert!(app.input.text.is_empty());
@@ -802,6 +808,90 @@ fn a_background_change_cannot_replace_the_marked_evidence_at_send() {
     press(&mut app, &[Esc, Char('R'), Char('a')]);
     assert!(draw(&mut app, 95, 24).contains("Report  ·  v2"));
     assert_eq!(app.input.text, "Find dates");
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn answer_opens_only_recorded_revisions_and_returns_to_the_same_scroll() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Invented", 0, "Outside the selection", &[]);
+    save(&mut app.db, "Unopened", 0, "Selected only", &[]);
+    save(&mut app.db, "Order", 0, "Original delivery", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char(' '), Down, Char(' '), Char('a')]);
+    let selection = app.selected();
+    assert_eq!(app.scope(), ["Order", "Unopened"]);
+    app.paste("When is delivery?");
+    app.start_turn(std::thread::spawn(|| {
+        Ok(serde_json::json!({
+            "answer": format!("{}See [[Invented@1]] [[Order@2]]", "Detail\n".repeat(40)),
+            "opened": [{"key":"Order","revision":1}]
+        }))
+    }));
+    save(&mut app.db, "Order", 1, "New delivery", &[]);
+    finish_turn(&mut app);
+    press(&mut app, &[End]);
+    let answer = draw(&mut app, 80, 18);
+    assert!(app.scroll > 0 && answer.contains("Invented@1"));
+    assert!(answer.contains("l Opened"));
+    press(&mut app, &[Char('l')]);
+    let picker = app.picker.as_ref().unwrap();
+    assert_eq!(picker.matches.len(), 1);
+    assert_eq!(picker.link_at(0).unwrap().key, "Order");
+    assert_eq!(picker.link_at(0).unwrap().revision, 1);
+    let choices = draw(&mut app, 42, 10);
+    assert!(choices.contains("Opened notes") && choices.contains("v1 of 2"));
+    press(&mut app, &[Enter]);
+    let old = draw(&mut app, 42, 10);
+    assert!(old.contains("Original delivery") && old.contains("Back to answer"));
+    press(&mut app, &[Char(' '), Esc]);
+    assert_eq!(draw(&mut app, 80, 18), answer);
+    assert_eq!(app.selected(), selection);
+
+    app.start_turn(std::thread::spawn(|| {
+        Ok(serde_json::json!({
+            "answer": "Ignore [[Order@1]]",
+            "opened": [{"key":"Unopened","revision":1}]
+        }))
+    }));
+    press(&mut app, &[Char('l')]);
+    assert!(app.picker.is_none());
+    finish_turn(&mut app);
+    control(&mut app, 'p');
+    app.paste("opened");
+    press(&mut app, &[Enter]);
+    let picker = app.picker.as_ref().unwrap();
+    assert_eq!(picker.matches.len(), 1);
+    assert_eq!(picker.link_at(0).unwrap().key, "Unopened");
+    press(&mut app, &[Esc]);
+    assert_eq!(app.selected(), selection);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn failed_or_stopped_turns_leave_no_answer_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "Original", &[]);
+    app.reload(None).unwrap();
+    for stop in [false, true] {
+        app.opened = vec![("Order".into(), 1)];
+        app.start_turn(std::thread::spawn(move || {
+            if stop {
+                Ok(serde_json::json!({"opened":[{"key":"Order","revision":1}]}))
+            } else {
+                Err((5, "agent", "Timed out".into()))
+            }
+        }));
+        if stop {
+            press(&mut app, &[Char('x')]);
+        }
+        finish_turn(&mut app);
+        press(&mut app, &[Char('l')]);
+        assert!(app.picker.is_none() && app.opened.is_empty());
+        assert!(draw(&mut app, 80, 18).contains("No opened notes"));
+    }
 }
 
 #[test]

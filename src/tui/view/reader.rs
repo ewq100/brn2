@@ -47,6 +47,7 @@ Ctrl U / K      Erase to line start / end
 Ctrl W          Delete previous word
 Tab             Switch agent while composing
 g               Show the latest question and answer
+l               Browse notes opened for this answer
 x               Stop the active agent
 
 ?               Toggle this guide
@@ -135,7 +136,13 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         }
     } else if let Some(visit) = app.trail.last() {
         let link = &visit.link;
-        let direction = if link.incoming { "Backlink" } else { "Link" };
+        let direction = if visit.from == Page::Answer {
+            "Opened"
+        } else if link.incoming {
+            "Backlink"
+        } else {
+            "Link"
+        };
         subtitle = format!("v{} of {}  ·  Read only", link.revision, link.current);
         lines = markdown(&body(&visit.note.text), app.markdown);
         if lines.lines.is_empty() {

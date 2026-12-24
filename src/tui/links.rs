@@ -4,7 +4,7 @@ use super::{App, Failure, Page, Picker, notes, storage};
 pub(super) struct Visit {
     pub link: notes::Link,
     pub note: notes::Note,
-    from: Page,
+    pub from: Page,
     scroll: usize,
     reading: bool,
     follow_hit: bool,
@@ -43,6 +43,31 @@ impl App<'_> {
     }
 
     pub(super) fn open_links(&mut self) -> Result<(), Failure> {
+        #[cfg(target_os = "macos")]
+        if self.page == Page::Answer {
+            if self.opened.is_empty() {
+                self.notice = if self.pending.is_some() {
+                    "Waiting for the agent to finish."
+                } else {
+                    "No opened notes for this answer."
+                }
+                .into();
+                return Ok(());
+            }
+            let mut links = Vec::with_capacity(self.opened.len());
+            for (key, revision) in &self.opened {
+                // The latest revision is only for the version badge. Never follow it.
+                let (current, _) = self.db.evidence_status(key, *revision).map_err(storage)?;
+                links.push(notes::Link {
+                    key: key.clone(),
+                    revision: *revision,
+                    current,
+                    incoming: false,
+                });
+            }
+            self.picker = Some(Picker::links(links));
+            return Ok(());
+        }
         let Some((key, revision)) = self.reader_revision() else {
             self.notice = "Open a note to browse its links.".into();
             return Ok(());
