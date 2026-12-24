@@ -1140,7 +1140,10 @@ and source revision from SQLite. The provider cannot choose an arbitrary file.
 On long reports the agent's search results include matching PDF page
 numbers. A read of a multi-page PDF over 16 KiB of extracted text returns
 the first page with a partial flag. The agent can then ask for one page's
-text at a time. This limit leaves your local note and CLI search intact.
+text at a time. The response and writing details record the page numbers
+in `parts` with `unit` set to `page`. Seeing the extracted text and
+inspecting an image are recorded separately. This limit leaves your local
+note and CLI search intact.
 Ask to check the original image when an important table row looks unusual.
 
 The response lists `opened` revisions and any `pages` returned. A saved
@@ -1204,7 +1207,10 @@ included in the check. Skipping one makes the check incomplete.
 
 `checked.status` is `no_issues` when the reviewer reports no discrepancies,
 `findings` for a report to read, or `incomplete` if a source, numbered
-text part or previously inspected image was skipped. `checked.current` says whether the article and
+text part, PDF text page or required image was skipped. Required images
+include pages without extracted text even when the writer skipped them.
+If you see an incomplete check on a long report, open the unread pages.
+`checked.current` says whether the article and
 its evidence were still current at the end of the check. It is `null` if
 BRN couldn’t verify the versions. A **Historical check only** message
 flags newer evidence, even when the original article passed.

@@ -750,9 +750,14 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
     }
     if let Some(parts) = p["parts"].as_array() {
         for entry in parts {
+            let unit = if entry["unit"] == "page" {
+                "PDF text pages"
+            } else {
+                "parts"
+            };
             lines.push_line(
                 format!(
-                    "{}  ·  Read parts {} of {}",
+                    "{}  ·  Read {unit} {} of {}",
                     value(&entry["key"]),
                     entry["read"],
                     entry["total"]

@@ -461,6 +461,26 @@ fn find_a_row_in_a_long_pdf_and_read_just_the_matching_page() {
     assert!(page["text"].as_str().unwrap().contains("73Q   82"));
     assert!(!page["text"].as_str().unwrap().contains("unrelated"));
     assert_eq!(scope.tools.opened["Roster"], 4);
+    let coverage = &scope.tools.parts["Roster"];
+    assert!(coverage.pdf_text);
+    assert_eq!(coverage.total, 80);
+    assert_eq!(coverage.read, [1, 57].into());
+}
+
+#[test]
+fn reading_all_pdf_text_supersedes_page_requests_in_either_order() {
+    let mut scope = Selection::new();
+    scope.add(json!({"key":"Permit","revision":1,"text":"PDF\n\n## Page 1\n\nOld\n\n## Page 2\n\nCorrection","pdf":{"pages":2}}));
+    let first = json!({"keys":["Permit"],"page":1});
+    for _ in 0..2 {
+        assert_eq!(scope.call("read", &first)["notes"][0]["partial"], true);
+    }
+    assert_eq!(scope.tools.parts["Permit"].read, [1].into());
+    scope.call("read", &json!({"keys":["Permit"],"page":2}));
+    assert_eq!(scope.tools.parts["Permit"].read, [1, 2].into());
+    scope.call("read", &json!({"keys":["Permit"]}));
+    scope.call("read", &first);
+    assert!(scope.tools.parts.is_empty());
 }
 
 #[test]

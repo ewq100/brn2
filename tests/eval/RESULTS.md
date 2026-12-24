@@ -1,10 +1,26 @@
-# Knowledge evaluation · 24 December 2026
+# Knowledge evaluation · 24–25 December 2026
 
 **Keep Codex with `gpt-6.3-astra` as the default.** It answered all 20
 linked questions correctly in each full run. Kiro with `claude-opus-5.5`
 also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
+
+## Can an incomplete PDF review look conclusive?
+
+Yes, in two regressions reproduced with the real CLI and a scripted
+reviewer that returned OK. One skipped the second page of a long PDF.
+The other skipped a scanned addendum the writer had missed. Both now
+return `incomplete`. Run `cargo test --frozen --test knowledge checking_`.
+
+We also tested both live clients on two synthetic articles with wrong
+gate numbers. Codex and Kiro each read all four pages of a 22,981-byte
+extracted register and cited the final correction from R87 to Y42.
+In a separate run the writer had read only the extracted text of the
+sample order. After the input email was removed, each reviewer opened
+page 2 of the saved attachment and corrected Gate 4 to Gate 7.
+Both checks left the article and its recorded evidence unchanged.
+These checks are separate from the benchmark.
 
 ## Fourth full run
 

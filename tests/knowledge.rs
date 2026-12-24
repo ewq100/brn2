@@ -539,6 +539,76 @@ fn trace_checks_the_saved_originals_behind_summaries_only_when_requested() {
     assert_eq!(w.run(&["read", "delivery"], "", 0)["revision"], 1);
 }
 
+fn report_pdf(w: &Workspace, text: &str) {
+    let root = w.dir.path();
+    let tools = root.join("no-tools");
+    std::fs::create_dir(&tools).unwrap();
+    let extractor = tools.join("pdftotext");
+    std::fs::write(
+        &extractor,
+        "#!/bin/sh\n/bin/cat > /dev/null\n/bin/cat pages\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(extractor, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(root.join("report.pdf"), b"%PDF-1.6\n").unwrap();
+    std::fs::write(root.join("pages"), text).unwrap();
+    w.run(&["import", "report", "report.pdf"], "", 0);
+}
+
+#[test]
+fn checking_a_pdf_needs_the_scan_even_if_the_writer_only_used_plain_text() {
+    let w = Workspace::new();
+    report_pdf(&w, "Confirmed for 22 November.\x0c\x0c");
+    write_article(&w, FIRST, 0);
+    let (review, _, _) = simulate(
+        &w,
+        &["fact-check", "codex", "delivery"],
+        &["report"],
+        "OK",
+        0,
+        None,
+    );
+    assert_eq!(review["checked"]["status"], "incomplete", "{review}");
+    assert!(review["warnings"].to_string().contains("report@1 page 2"));
+    let source = w.run(&["sources", "delivery"], "", 0);
+    assert!(source["inputs"][0]["pages"].is_null());
+}
+
+#[test]
+fn checking_only_the_first_page_of_pdf_text_cannot_clear_the_whole_article() {
+    let w = Workspace::new();
+    let text = format!(
+        "Confirmed for 22 November.\n{}\x0cCorrection withdrawn.\x0c",
+        "Log entry. ".repeat(1700)
+    );
+    report_pdf(&w, &text);
+    let result = write_article(&w, FIRST, 0);
+    let (review, _, evidence) = simulate(
+        &w,
+        &["fact-check", "codex", "delivery"],
+        &["report"],
+        "OK",
+        0,
+        None,
+    );
+    assert!(evidence.contains("Confirmed for") && !evidence.contains("Correction withdrawn"));
+    assert_eq!(review["checked"]["status"], "incomplete", "{review}");
+    assert!(
+        review["warnings"]
+            .to_string()
+            .contains("1 of 2 PDF text pages")
+    );
+    assert_eq!(
+        result["parts"],
+        json!([{"key":"report","revision":1,"total":2,"unit":"page","read":[1]}])
+    );
+    assert_eq!(
+        w.run(&["sources", "delivery"], "", 0)["provenance"]["parts"],
+        result["parts"]
+    );
+    assert!(review["pages"].is_null());
+}
+
 #[test]
 fn checking_one_part_of_a_large_note_is_not_a_complete_review() {
     let w = Workspace::new();

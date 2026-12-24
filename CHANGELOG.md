@@ -13,6 +13,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Fact checks report unread PDF text pages and missed scans. Writing
+  details distinguish text read from page images inspected.
 - **Find in notes** searches the chat’s scope locally. Click a preview
   to open the passage without sending, marking evidence or changing scope.
 - Type or paste straight into an empty library. **Create note** opens a

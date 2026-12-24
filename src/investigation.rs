@@ -259,13 +259,22 @@ fn provenance(agent: &Agent, prompt: &str, tools: &[Value], article: bool) -> Va
 pub fn record_evidence(db: &Notes, scope: Scope, images: bool, result: &mut Value) {
     let mut warnings = Vec::new();
     let mut parts = Vec::new();
-    for (key, (total, read)) in &scope.parts {
+    for (key, coverage) in &scope.parts {
         let revision = scope.opened[key];
-        parts.push(json!({"key":key, "revision":revision, "total":total, "read":read}));
-        if (read.len() as u64) < *total {
+        let total = coverage.total;
+        let mut record =
+            json!({"key":key, "revision":revision, "total":total, "read":coverage.read});
+        let unit = if coverage.pdf_text {
+            record["unit"] = json!("page");
+            "PDF text pages"
+        } else {
+            "parts"
+        };
+        parts.push(record);
+        if (coverage.read.len() as u64) < total {
             warnings.push(format!(
-                "Read {} of {total} parts of {key}@{revision}. Other parts may affect the answer.",
-                read.len()
+                "Read {} of {total} {unit} of {key}@{revision}. Unread text may affect the answer.",
+                coverage.read.len()
             ));
             result["partial_read"] = json!(true);
         }

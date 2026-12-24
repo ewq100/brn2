@@ -3,7 +3,7 @@
 use crate::search::{self, Order, Versions};
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
 pub const READ_LIMIT: usize = 12;
@@ -13,9 +13,8 @@ const SEARCH_LIMIT: usize = 40;
 // the relevant page. Only the local projection has a trusted PDF page count.
 pub const PREVIEW_LIMIT: usize = 16 * 1024;
 
-fn sections(note: &Value) -> Option<(&str, Vec<&str>)> {
-    let count = note["pdf"]["pages"].as_u64()?;
-    let mut parts = note["text"].as_str()?.split("\n\n## Page ");
+pub fn pdf_sections(text: &str, count: u64) -> Option<(&str, Vec<&str>)> {
+    let mut parts = text.split("\n\n## Page ");
     let header = parts.next()?;
     let pages = parts
         .enumerate()
@@ -31,7 +30,8 @@ fn sections(note: &Value) -> Option<(&str, Vec<&str>)> {
 // parts with a small overlap so a search at the boundary can be read in context.
 fn portions(note: &Value) -> Option<(&'static str, &str, Vec<&str>)> {
     let text = note["text"].as_str()?;
-    if let Some((header, pages)) = sections(note)
+    if let Some(count) = note["pdf"]["pages"].as_u64()
+        && let Some((header, pages)) = pdf_sections(text, count)
         && (pages.len() > 1 || text.len() <= PREVIEW_LIMIT)
     {
         return Some(("page", header, pages));
@@ -81,6 +81,12 @@ struct Entry {
     data: Value,
 }
 
+pub struct Coverage {
+    pub pdf_text: bool,
+    pub total: u64,
+    pub read: BTreeSet<u64>,
+}
+
 #[derive(Default)]
 pub struct Scope {
     notes: BTreeMap<String, Entry>,
@@ -90,7 +96,7 @@ pub struct Scope {
     pub through: Option<i64>,
     pub comparison: Option<crate::references::Quote>,
     pub opened: BTreeMap<String, i64>,
-    pub parts: BTreeMap<String, (u64, std::collections::BTreeSet<u64>)>,
+    pub parts: BTreeMap<String, Coverage>,
 }
 
 impl Scope {
@@ -141,6 +147,10 @@ impl Scope {
 
     pub fn revision(&self, key: &str) -> Option<i64> {
         Some(self.notes.get(key)?.revision)
+    }
+
+    pub fn pdf_pages(&self, key: &str) -> Option<u64> {
+        self.notes.get(key)?.data["pdf"]["pages"].as_u64()
     }
 
     // A client may recompose a decomposed name while returning it to us.
@@ -301,6 +311,33 @@ impl Scope {
         })
     }
 
+    // Called only after the whole read succeeded. A short PDF may arrive in
+    // full before or after a request for one page. Full text wins either way.
+    fn record_read(&mut self, note: &Value) {
+        let key = note["key"].as_str().unwrap();
+        let previous = self
+            .opened
+            .insert(key.to_owned(), note["revision"].as_i64().unwrap());
+        if note["partial"] != true {
+            self.parts.remove(key);
+        } else if previous.is_none() || self.parts.contains_key(key) {
+            let (number, total, pdf_text) = if let Some(page) = note["page"].as_u64() {
+                (page, &note["pdf"]["pages"], true)
+            } else {
+                (note["part"].as_u64().unwrap(), &note["parts"], false)
+            };
+            self.parts
+                .entry(key.to_owned())
+                .or_insert_with(|| Coverage {
+                    pdf_text,
+                    total: total.as_u64().unwrap(),
+                    read: BTreeSet::new(),
+                })
+                .read
+                .insert(number);
+        }
+    }
+
     pub fn call_in(&mut self, db: &Connection, tool: &str, args: &Value) -> Value {
         let denied = json!({"error":"unavailable"});
         match tool {
@@ -327,17 +364,7 @@ impl Scope {
                     return denied;
                 };
                 for note in &notes {
-                    let key = note["key"].as_str().unwrap();
-                    self.opened
-                        .insert(key.to_owned(), note["revision"].as_i64().unwrap());
-                    if let (Some(n), Some(total)) = (note["part"].as_u64(), note["parts"].as_u64())
-                    {
-                        self.parts
-                            .entry(key.to_owned())
-                            .or_insert_with(|| (total, Default::default()))
-                            .1
-                            .insert(n);
-                    }
+                    self.record_read(note);
                 }
                 let mut result = json!({});
                 result["notes"] = Value::Array(notes);

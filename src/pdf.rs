@@ -128,6 +128,8 @@ fn original(db: &Notes, note: &Note) -> Result<Vec<u8>, Failure> {
         .ok_or((4, "missing", "No original at this revision.".into()))?;
     db.original(hash).map_err(Failure::from)
 }
+pub const NO_TEXT: &str = "[No text extracted. Inspect the original page.]";
+
 fn sections(text: &str) -> (String, usize, Vec<usize>) {
     let mut body = String::new();
     let mut missing = Vec::new();
@@ -137,7 +139,7 @@ fn sections(text: &str) -> (String, usize, Vec<usize>) {
         body.push_str(&format!("\n\n## Page {pages}\n\n"));
         if page.trim().is_empty() {
             missing.push(pages);
-            body.push_str("[No text extracted. Inspect the original page.]");
+            body.push_str(NO_TEXT);
         } else {
             body.push_str(page.trim_end());
         }
