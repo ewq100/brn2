@@ -231,17 +231,8 @@ pub fn answer(
 
 pub fn completed(question: String, mut reply: Value) -> Result<Exchange, Failure> {
     reply["question"] = Value::String(question);
-    let mut turn: Exchange = serde_json::from_value(reply)
-        .map_err(|_| (5, "agent", "Incomplete answer. Nothing saved.".into()))?;
-    if crate::references::in_text(&turn.answer).any(|(key, revision)| {
-        !turn
-            .sources()
-            .any(|s| s.key == key && Some(s.revision) == revision)
-    }) {
-        turn.warnings
-            .push("Some citations do not match opened revisions. Check Sources.".into());
-    }
-    Ok(turn)
+    serde_json::from_value(reply)
+        .map_err(|_| (5, "agent", "Incomplete answer. Nothing saved.".into()))
 }
 
 pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {

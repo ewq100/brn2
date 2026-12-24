@@ -270,6 +270,28 @@ pub fn ask_cancellable(
         .map_err(|e| (5, "agent", format!("Kiro: {e}")))?,
         _ => unreachable!(),
     };
+    record_evidence(&db, scope, images, &mut result);
+    if let Some(mut details) = provenance {
+        for field in ["agent", "model", "effort", "route", "parts"] {
+            if let Some(value) = result.get(field) {
+                details[field] = value.clone();
+            }
+        }
+        result[if chat { "generation" } else { "provenance" }] = details;
+    }
+    if let Some(edit) = proposal {
+        result["proposal"] = json!(edit);
+    }
+    if let Some(task) = task {
+        result["task"] = json!(task);
+    }
+    if !pages.is_empty() {
+        result["pages"] = Value::Array(pages);
+    }
+    Ok(result)
+}
+
+pub fn record_evidence(db: &Notes, scope: scope::Scope, images: bool, result: &mut Value) {
     let mut warnings = Vec::new();
     let mut parts = Vec::new();
     for (key, (total, read)) in &scope.parts {
@@ -289,15 +311,7 @@ pub fn ask_cancellable(
     if let Some(through) = scope.through {
         result["through"] = json!(through);
     }
-    if let Some(mut details) = provenance {
-        for field in ["agent", "model", "effort", "route", "parts"] {
-            if let Some(value) = result.get(field) {
-                details[field] = value.clone();
-            }
-        }
-        result[if chat { "generation" } else { "provenance" }] = details;
-    }
-    if has_pdf && !images {
+    if scope.pdf_access().0 && !images {
         warnings.push(
             "PDF text only. Install Poppler with pdftoppm on PATH to inspect page images."
                 .to_owned(),
@@ -317,28 +331,20 @@ pub fn ask_cancellable(
             )),
         }
     }
-    if !warnings.is_empty() {
-        result["warnings"] = json!(warnings);
+    if let Some(Value::String(answer)) = result.get_mut("answer")
+        && !scope.check_citations(answer)
+    {
+        warnings.push("Some citations do not match opened revisions. Check Sources.".into());
     }
-    if let Some(Value::String(answer)) = result.get_mut("answer") {
-        scope.restore_citations(answer);
+    if !warnings.is_empty() {
+        result["warnings"] = warnings.into();
     }
     if let Some(q) = scope.comparison
         && q.key().is_some_and(|key| scope.opened.contains_key(key))
     {
         result["comparison"] = json!(q);
     }
-    result["opened"] = summary(scope.opened.into_iter().collect());
-    if let Some(edit) = proposal {
-        result["proposal"] = json!(edit);
-    }
-    if let Some(task) = task {
-        result["task"] = json!(task);
-    }
-    if !pages.is_empty() {
-        result["pages"] = Value::Array(pages);
-    }
-    Ok(result)
+    result["opened"] = summary(scope.opened);
 }
 
 // Neither a path, an attachment index nor a revision comes from the model.

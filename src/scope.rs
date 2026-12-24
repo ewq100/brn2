@@ -165,19 +165,22 @@ impl Scope {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn restore_citations(&self, answer: &mut String) {
+    // Both clients can return a recomposed name. Repair only citations to
+    // evidence the tool actually returned, including quoted versions.
+    pub fn check_citations(&self, answer: &mut String) -> bool {
+        let mut valid = true;
         let mut changes = BTreeMap::new();
         for (requested, revision) in crate::references::in_text(answer) {
-            if let Some(version) = revision
-                && let Some((key, opened)) = self.opened_key(requested)
-                && requested != key
-                && (version == opened
-                    || self.comparison.as_ref().is_some_and(|q| {
-                        q.versions
-                            .iter()
-                            .any(|v| v.key == key && v.revision == version)
-                    }))
-            {
+            let Some((version, (key, opened))) = revision.zip(self.opened_key(requested)) else {
+                valid = false;
+                continue;
+            };
+            let quoted = self.comparison.as_ref().is_some_and(|q| {
+                q.key() == Some(key) && q.versions.iter().any(|v| v.revision == version)
+            });
+            if version != opened && !quoted {
+                valid = false;
+            } else if requested != key {
                 changes.insert(
                     format!("[[{requested}@{version}]]"),
                     format!("[[{key}@{version}]]"),
@@ -187,6 +190,7 @@ impl Scope {
         for (from, to) in changes {
             *answer = answer.replace(&from, &to);
         }
+        valid
     }
 
     fn open(&self, db: &Connection, key: &str, page: Option<(&str, usize)>) -> Option<Value> {

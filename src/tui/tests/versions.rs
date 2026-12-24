@@ -81,9 +81,9 @@ fn quoted_history_is_grounded_only_when_attached_and_untouched() {
     assert!(app.chat.comparison(&fake).is_none());
     assert!(app.chat.turn_prompt(&fake).contains("23:40"));
     let request = std::mem::take(&mut app.chat.draft);
-    let response = serde_json::json!({"answer":"Was 23:10 [[Port@1]], now 22:40 [[Port@2]].","agent":"codex","model":"test","effort":"low","opened":[{"key":"Port","revision":2}]});
-    let mut supplied = response.clone();
-    supplied["comparison"] = serde_json::json!(quote);
+    let answer = "Was 23:10 [[Port@1]], now 22:40 [[Port@2]].";
+    let supplied = port_answer(&app.db, answer, Some(quote));
+    let response = port_answer(&app.db, answer, None);
     app.finish_chat(request, Ok(supplied));
     app.resume_chat(1, None).unwrap();
     let turn = &app.chat.history.turns[0];

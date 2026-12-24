@@ -111,6 +111,18 @@ fn chat_exchange() -> notes::Exchange {
     .unwrap()
 }
 
+// Simulate an actual read before handing a client's text to the UI.
+#[cfg(target_os = "macos")]
+fn port_answer(db: &Notes, answer: &str, quote: Option<notes::Quote>) -> serde_json::Value {
+    let mut scope = db.snapshot(&["Port".into()]).unwrap();
+    scope.comparison = quote;
+    db.library_tool(&mut scope, "read", &serde_json::json!({"keys":["Port"]}));
+    let mut reply =
+        serde_json::json!({"answer":answer,"agent":"codex","model":"test","effort":"low"});
+    crate::investigation::record_evidence(db, scope, false, &mut reply);
+    reply
+}
+
 fn programme_edit() -> notes::Exchange {
     serde_json::from_value(serde_json::json!({
         "question":"Move the start to 20:30.", "answer":"Ready for review.",

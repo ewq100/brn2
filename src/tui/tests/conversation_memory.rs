@@ -514,11 +514,11 @@ fn a_library_answer_can_continue_without_widening_or_saving_the_selection() {
     app.reload(Some("Port")).unwrap();
     press(&mut app, &[Char('a')]);
     app.paste("When?");
-    app.start_turn(std::thread::spawn(|| {
-        Ok(serde_json::to_value(chat_exchange()).unwrap())
-    }));
+    let answer = port_answer(&app.db, &chat_exchange().answer, None);
+    app.start_turn(std::thread::spawn(move || Ok(answer)));
     app.reload(Some("Other")).unwrap();
     finish_turn(&mut app);
+    assert!(app.response.as_ref().unwrap().report.contains("citations"));
     press(&mut app, &[Char('g')]);
     click_text(&mut app, "Follow up");
     assert!(app.page == Page::Chat);

@@ -176,7 +176,7 @@ fn note_json(key: &str, note: notes::Note) -> Value {
     result
 }
 
-fn summary(items: Vec<(String, i64)>) -> Value {
+fn summary(items: impl IntoIterator<Item = (String, i64)>) -> Value {
     items
         .into_iter()
         .map(|(key, revision)| json!({"key":key, "revision":revision}))

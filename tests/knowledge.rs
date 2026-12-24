@@ -11,6 +11,26 @@ const FIRST: &str = "# Delivery\n\nConfirmed for 22 November [[report@1]].";
 const NEXT: &str = "# Delivery\n\nMoved to 30 November [[report@2]].";
 
 #[test]
+fn selected_answers_and_chat_flag_unopened_or_invented_citations_once() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "Expected on Monday.", 0);
+    w.run(&["save", "plan", "0"], "Possible on Tuesday.", 0);
+    let answer = "Monday [[report@1]], Tuesday [[plan@1]], Wednesday [[report@2]].";
+    for args in [
+        &["ask", "codex", "report", "plan"][..],
+        &["chat", "codex", "only", "report", "plan"],
+    ] {
+        let (reply, _, _) = simulate(&w, args, &["report"], answer, 0, None);
+        assert_eq!(reply["answer"], answer);
+        assert_eq!(reply["opened"], json!([{"key":"report","revision":1}]));
+        assert_eq!(
+            reply["warnings"],
+            json!(["Some citations do not match opened revisions. Check Sources."])
+        );
+    }
+}
+
+#[test]
 fn client_composed_a_name_but_the_read_citation_and_kept_article_use_the_saved_key() {
     let w = Workspace::new();
     let key = "Po\u{303}hja cafe\u{301}";
