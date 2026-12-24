@@ -773,7 +773,13 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     if note.inputs.iter().any(|i| !i.pages.is_empty()) {
         lines.push_line("v  View inspected page · press again for next".fg(SKY));
     }
-    for input in &note.inputs {
+    let indirect = note.newer_sources.iter().filter(|i| {
+        !note
+            .inputs
+            .iter()
+            .any(|direct| direct.key == i.key && direct.used == i.used)
+    });
+    for input in note.inputs.iter().chain(indirect) {
         let key = label(&input.key);
         if !app.full_sources && !input.pages.is_empty() {
             lines.push_line(
@@ -786,8 +792,7 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
         }
         if input.stale && input.used == input.current {
             lines.push_line(
-                format!("Evidence behind {key} changed. Open {key} and review its sources first.")
-                    .fg(GOLD),
+                format!("Evidence behind {key} changed. Review {key} before reusing it.").fg(GOLD),
             );
         }
         if !app.full_sources && input.used == input.current {

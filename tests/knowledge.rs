@@ -722,6 +722,57 @@ fn conversations_resume_after_recovery_and_never_become_evidence() {
 }
 
 #[test]
+fn trace_a_stale_answer_to_the_corrected_evidence_without_opening_it_or_widening_a_selection() {
+    let w = Workspace::new();
+    w.run(&["save", "Port", "0"], "Last sailing at 23:10", 0);
+    w.run(
+        &["save", "Guide", "0", "--if-current", "Port", "1"],
+        "Ferry departs late.",
+        0,
+    );
+    w.run(
+        &["save", "Plan", "0", "--if-current", "Guide", "1"],
+        "We could start at 21:00.",
+        0,
+    );
+    w.run(&["save", "Port", "1"], "Last sailing at 22:40", 0);
+    let (result, _, evidence) = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Plan"],
+        "Needs checking.",
+        0,
+        None,
+    );
+    assert_eq!(result["opened"], json!([{"key":"Plan","revision":1}]));
+    let payload: Value = serde_json::from_str(&evidence).unwrap();
+    let read: Value = serde_json::from_str(
+        payload["result"]["contentItems"][0]["text"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let changed = json!([{"key":"Port","used":1,"current":2}]);
+    assert_eq!(read["notes"][0]["newer_sources"], changed);
+    assert!(!evidence.contains("22:40") && !evidence.contains("Guide"));
+    let local = w.run(&["sources", "Plan"], "", 0);
+    assert_eq!(local["newer_sources"], changed);
+    assert_eq!(local["inputs"][0]["key"], "Guide");
+    let (_, prompt, read) = simulate(
+        &w,
+        &["chat", "codex", "only", "Plan"],
+        &["Plan"],
+        "Needs checking.",
+        0,
+        None,
+    );
+    assert!(read.contains("stale"));
+    for private in ["Port", "Guide", "22:40"] {
+        assert!(!read.contains(private) && !prompt.contains(private));
+    }
+}
+
+#[test]
 fn library_discovery_opens_records_outside_recent_without_sending_the_catalogue() {
     let w = Workspace::new();
     w.run(&["save", "Old port notice", "0"], "Friday ferry 22:40", 0);

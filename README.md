@@ -592,6 +592,11 @@ starts an independent revision. Restore copies the text, original inputs and
 inspected page numbers, so a warning can return. Older workspaces open
 automatically. Revisions saved before tracking began have no recorded inputs.
 
+Open **Sources** to compare a changed original with the version behind a
+summary. **Browse evidence** (or **l**) opens either version. Esc returns
+to the comparison. Two summaries citing the same version share one diff.
+The CLI returns these changes in `sources KEY` under `newer_sources`.
+
 ## Verify a change
 
 On a Mac with Python 3 and Poppler, install both Rust targets and run
@@ -778,6 +783,11 @@ new file arrives while the client is working.
 Only the text of notes the client opens is returned by read. A source
 changing later cannot redirect an earlier citation. A missed record can
 still change an answer.
+
+When a client opens an outdated note in Library scope, BRN also points
+to up to twelve newer sources by name and version. These may be several
+steps back in the evidence. The client must open a source to see its text.
+A restricted conversation gets only the stale flag for that note.
 
 For a restricted question BRN sends the question and selected keys. Both clients can search and read
 the selected snapshots. When an agent reads a note, it also sees the names

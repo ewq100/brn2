@@ -126,7 +126,11 @@ pub fn ask_cancellable(
         prompt.push_str(&format!("Local date {today}. For an explicit request to track a new task use propose_task and say it awaits review. This creates no reminder or delivery. Never create tasks from status questions. For commitments, read relevant records. work_status mine means the owner owes the next step. waiting requires a named person. review means evidence changed: check the latest document and receipt. done records the owner's account for a specific version. Distinguish that from independent confirmation. An older receipt cannot establish delivery of a newer document. Missing confirmation does not by itself mean waiting on someone. Separate follow-up dates from deadlines.\n"));
     }
     if discovery {
+        prompt.push_str("A stale note relied on older evidence. Its newer_sources may come through an intermediate summary. Read the relevant current versions before answering. Use the corrected evidence for current facts and cite it. An edit alone does not disprove a conclusion. Explain gaps, including uncertain connections between records.\n");
         prompt.push_str("For changes since the last check, use since_review, the last explicit Mark reviewed in Catch up. A question never marks anything. If last_review_local is null this is the first check. Earlier undated saves are excluded. saved_local values are BRN save times, separate from events reported by sources. An attention item without saved_local is a consequence, not a new edit. Read affected records, explain newly due follow-ups and check changed evidence. Only current text is available. Never infer earlier wording. For partial lists or exact before/after comparisons point to Catch up. When asked for changes and since_review.count is zero, say there are no new tracked changes, even if older tasks are open.\n");
+    }
+    if !discovery && writing_skill.is_none() {
+        prompt.push_str("A stale note relied on older evidence. If asked for current facts, distinguish its previous account from what you can verify now. Say when a correction is outside the selection.\n");
     }
     if scope.len() > scope::READ_LIMIT {
         prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed. A link alone is not evidence.\n");

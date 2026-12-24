@@ -214,8 +214,13 @@ impl Picker {
         if app.undo.is_some() {
             items.push(('u', "Undo last revision"));
         }
-        if app.page == Page::Sources && app.changed() {
-            items.push(('f', "Toggle full evidence"));
+        if app.page == Page::Sources {
+            if app.note.as_ref().is_some_and(|n| !n.inputs.is_empty()) {
+                items.push(('l', "Browse evidence · recorded and latest versions"));
+            }
+            if app.changed() {
+                items.push(('f', "Toggle full evidence"));
+            }
         }
         items.extend([
             ('b', "Toggle sidebar"),

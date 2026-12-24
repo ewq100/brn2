@@ -145,6 +145,49 @@ fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
 }
 
 #[test]
+fn sources_compare_the_corrected_original_behind_two_summaries_only_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "Friday 23:10", &[]);
+    save(&mut app.db, "Guide", 0, "Late sailing", &[("Port", 1)]);
+    save(&mut app.db, "Plan", 0, "Late screening", &[("Port", 1)]);
+    save(
+        &mut app.db,
+        "Reply",
+        0,
+        "That works",
+        &[("Guide", 1), ("Plan", 1)],
+    );
+    save(&mut app.db, "Port", 1, "Friday 22:40", &[]);
+    app.reload(Some("Reply")).unwrap();
+    press(&mut app, &[Char('s')]);
+    let screen = draw(&mut app, 108, 28);
+    assert_eq!(screen.matches("Friday 22:40").count(), 1, "{screen}");
+    assert_eq!(screen.matches("Friday 23:10").count(), 1);
+    assert!(screen.contains("Guide") && screen.contains("Plan"));
+    click_text(&mut app, "Browse evidence");
+    let picker = draw(&mut app, 90, 22);
+    assert!(
+        picker.contains("Recorded") && picker.contains("Latest"),
+        "{picker}"
+    );
+    assert_eq!(app.picker.as_ref().unwrap().matches.len(), 4);
+    save(&mut app.db, "Port", 2, "Friday 21:00", &[]);
+    press(&mut app, &[Enter]);
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 2)));
+    press(&mut app, &[Esc, Char('l'), Down, Enter]);
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    press(&mut app, &[Esc]);
+    assert!(app.page == Page::Sources);
+    press(&mut app, &[Char('f')]);
+    let full = draw(&mut app, 108, 28);
+    assert!(
+        full.contains("Friday 22:40") && full.contains("Late screening"),
+        "{full}"
+    );
+}
+
+#[test]
 fn browse_review_search_and_choose_agent_without_sending() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

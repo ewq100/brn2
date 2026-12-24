@@ -377,6 +377,9 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             if command == "sources" {
                 let inputs: Vec<_> = note.inputs.iter().map(input_json).collect();
                 let mut sources = json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file, "recorded_at":note.recorded_at});
+                if !note.newer_sources.is_empty() {
+                    sources["newer_sources"] = note.newer_sources.iter().map(input_json).collect();
+                }
                 if note.is_article {
                     sources["provenance"] = json!(note.provenance);
                 }

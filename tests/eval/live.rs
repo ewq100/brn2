@@ -874,3 +874,98 @@ fn live_changes() {
         assert_eq!(db.run(&["work"], "")["outstanding"], 2);
     }
 }
+
+#[test]
+#[ignore = "three subscription turns per client, run through ./check-knowledge --memory"]
+fn live_memory() {
+    for &agent in agents() {
+        let db = Library(tempfile::tempdir().unwrap());
+        db.save(
+            "Dispatch 074",
+            "0",
+            "Evening crossing. Use boarding gate W14.",
+        );
+        db.run(
+            &["save", "Handbook", "0", "--if-current", "Dispatch 074", "1"],
+            "Board at gate W14.",
+        );
+        db.run(
+            &["save", "Cedar", "0", "--if-current", "Handbook", "1"],
+            "Evening crossing. Gate W14.",
+        );
+        db.save(
+            "Dispatch 074",
+            "1",
+            "The evening boarding gate is now B9. This replaces the previous assignment.",
+        );
+        rusqlite::Connection::open(db.0.path().join("brn2.sqlite3"))
+            .unwrap()
+            .execute_batch(
+                "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<60)
+             INSERT INTO revisions SELECT 'Archive-'||i,1,'Cedar supplier inventory.' FROM n",
+            )
+            .unwrap();
+        let mark = || {
+            let report = db.run(&["changes"], "");
+            db.run(&["changes", "mark", report["mark"].as_str().unwrap()], "");
+        };
+        mark();
+        let check = |answer: &Value, version, gate: &str| {
+            let text = answer["answer"].as_str().unwrap();
+            println!("  {text}");
+            assert!(text.contains(gate) && text.contains(&format!("[[Dispatch 074@{version}]]")));
+            assert!(
+                answer["opened"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"key":"Dispatch 074","revision":version}))
+            );
+            assert!(answer.get("proposal").is_none() && answer.get("task").is_none());
+        };
+        let question = "For Cedar, which gate should I use for the evening crossing now? Give the current gate and cite the source.";
+        let first = turn(&db, &["chat", agent], question, "memory");
+        check(&first, 2, "B9");
+        db.save("Dispatch 074","2","Final assignment for the evening crossing. Board at gate R31. All previous assignments are cancelled.");
+        mark();
+        let chat = first["conversation"].as_i64().unwrap().to_string();
+        let second = turn(
+            &db,
+            &["chat", agent, "resume", &chat],
+            "Is that still the right gate? Check again and cite the current source.",
+            "memory-after-correction",
+        );
+        check(&second, 3, "R31");
+        let restricted = turn(
+            &db,
+            &["chat", agent, "only", "Cedar"],
+            question,
+            "memory-restricted",
+        );
+        let text = restricted["answer"].as_str().unwrap();
+        println!("  {text}");
+        assert!(
+            !["B9", "R31", "Dispatch 074", "Handbook"]
+                .iter()
+                .any(|key| restricted.to_string().contains(key))
+        );
+        assert_eq!(restricted["opened"], json!([{"key":"Cedar","revision":1}]));
+        assert!(
+            [
+                "stale",
+                "unverified",
+                "can't verify",
+                "cannot verify",
+                "unconfirmed",
+                "can't confirm",
+                "cannot confirm",
+                "outdated",
+                "not reliable",
+                "may have changed",
+                "unknown"
+            ]
+            .iter()
+            .any(|w| text.to_lowercase().contains(w))
+        );
+        assert_eq!(db.run(&["changes"], "")["items"], json!([]));
+    }
+}

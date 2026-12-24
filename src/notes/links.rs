@@ -3,6 +3,17 @@
 use super::{Error, Link, Notes};
 use std::collections::BTreeSet;
 
+impl From<&super::Input> for Link {
+    fn from(i: &super::Input) -> Self {
+        Link {
+            key: i.key.clone(),
+            revision: i.used,
+            current: i.current,
+            incoming: false,
+        }
+    }
+}
+
 impl Notes {
     pub fn links(&mut self, key: &str, at: Option<i64>) -> Result<Vec<Link>, Error> {
         let tx = self.0.transaction()?;

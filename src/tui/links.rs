@@ -21,6 +21,24 @@ pub(super) fn available(link: &notes::Link) -> bool {
     (1..=link.current).contains(&link.revision)
 }
 
+// Show the current and recorded versions together, even across a diamond
+// of dependencies or a task's history. Each version appears once.
+pub(super) fn versions(sources: impl IntoIterator<Item = notes::Link>) -> Vec<notes::Link> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut links = vec![];
+    for link in sources {
+        for revision in [link.current, link.revision] {
+            if seen.insert((link.key.clone(), revision)) {
+                links.push(notes::Link {
+                    revision,
+                    ..link.clone()
+                });
+            }
+        }
+    }
+    links
+}
+
 impl App<'_> {
     pub(super) fn opened_link(&self, key: &str, revision: i64) -> Result<notes::Link, Failure> {
         let (current, _) = self.db.evidence_status(key, revision).map_err(storage)?;
@@ -53,6 +71,17 @@ impl App<'_> {
     }
 
     pub(super) fn open_links(&mut self) -> Result<(), Failure> {
+        if self.page == Page::Sources
+            && let Some(note) = self.note.as_ref()
+        {
+            let sources = note
+                .newer_sources
+                .iter()
+                .chain(&note.inputs)
+                .map(notes::Link::from);
+            self.picker = Some(Picker::links(versions(sources)));
+            return Ok(());
+        }
         if self.page == Page::Chat {
             let mut seen = std::collections::BTreeSet::new();
             let mut links = vec![];

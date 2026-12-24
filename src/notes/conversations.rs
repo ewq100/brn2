@@ -137,12 +137,34 @@ impl Notes {
     }
 }
 
-// One read transaction freezes the library and review point for the turn. Keep input keys,
-// import paths, original bytes and article-generation records out of the tools.
+// One read transaction freezes the library and review point. The client can
+// follow corrections after a read. File paths and original bytes stay local.
 #[cfg(target_os = "macos")]
 impl Notes {
     pub fn library_tool(&self, scope: &mut crate::scope::Scope, tool: &str, args: &Value) -> Value {
-        scope.call_in(Some(&self.0), tool, args)
+        let mut result = scope.call_in(Some(&self.0), tool, args);
+        // Link a stale answer to the revisions visible when this turn began.
+        // Restricted turns never enter here. A hint is not an opened source.
+        if let Some(notes) = result.get_mut("notes").and_then(Value::as_array_mut) {
+            for note in notes.iter_mut().filter(|n| n["stale"] == true) {
+                let key = note["key"].as_str().unwrap();
+                let revision = note["revision"].as_i64().unwrap();
+                let Ok(changes) = self.changed_inputs(key, revision) else {
+                    note["newer_sources_incomplete"] = Value::Bool(true);
+                    continue;
+                };
+                let mut hints = changes.into_iter().filter_map(|mut change| {
+                    change.current = scope.revision(&change.key)?;
+                    (change.current > change.used).then(|| crate::input_json(&change))
+                });
+                let items = hints.by_ref().take(crate::scope::READ_LIMIT).collect();
+                if hints.next().is_some() {
+                    note["newer_sources_incomplete"] = Value::Bool(true);
+                }
+                note["newer_sources"] = items;
+            }
+        }
+        result
     }
 
     pub fn library_evidence(&self, scope: &mut crate::scope::Scope) -> Result<Value, Error> {
@@ -205,6 +227,30 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn correction_hints_stop_at_the_turn_boundary() {
+        use serde_json::json;
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Port',1,'old'),('Day',1,'old'),('Guide',1,'summary');
+           INSERT INTO revision_inputs VALUES ('Guide',1,'Port',1),('Guide',1,'Day',1);
+           INSERT INTO revisions VALUES ('Port',2,'first correction');",
+        )
+        .unwrap();
+        let mut scope = crate::scope::Scope::default();
+        db.library_evidence(&mut scope).unwrap();
+        db.0.execute_batch("INSERT INTO revisions VALUES ('Port',3,'late'),('Day',2,'late')")
+            .unwrap();
+        let answer = db.library_tool(&mut scope, "read", &json!({"keys":["Guide"]}));
+        assert_eq!(
+            answer["notes"][0]["newer_sources"],
+            json!([{"key":"Port","used":1,"current":2}])
+        );
+        assert_eq!(scope.opened.len(), 1);
+    }
 
     #[test]
     #[cfg(target_os = "macos")]

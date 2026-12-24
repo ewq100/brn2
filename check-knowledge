@@ -21,14 +21,12 @@ case "$*" in
     --north-pier)
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_north_pier ;;
-    --work|"--work codex"|"--work kiro"|"--work both")
+    --work|"--work codex"|"--work kiro"|"--work both"|\
+    --changes|"--changes codex"|"--changes kiro"|"--changes both"|\
+    --memory|"--memory codex"|"--memory kiro"|"--memory both")
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         export BRN_EVAL_AGENT="${2:-both}"
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_work ;;
-    --changes|"--changes codex"|"--changes kiro"|"--changes both")
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        export BRN_EVAL_AGENT="${2:-both}"
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_changes ;;
+        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact "live::live_${1#--}" ;;
     --edit)
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_review_edit ;;
@@ -51,5 +49,5 @@ case "$*" in
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         export BRN_EVAL_AGENT="$2" BRN_EVAL_SIZE="${3:-sample}"
         exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture live_questions ;;
-    *) echo "Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit | --work [codex|kiro|both] | --changes [codex|kiro|both] | --visual codex|kiro|both | --refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]" >&2; exit 2 ;;
+    *) echo "Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit | --work [codex|kiro|both] | --changes [codex|kiro|both] | --memory [codex|kiro|both] | --visual codex|kiro|both | --refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]" >&2; exit 2 ;;
 esac

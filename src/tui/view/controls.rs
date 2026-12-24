@@ -21,6 +21,13 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
     {
         let action = match key {
             Char('l') if app.page == Page::Answer && !app.opened.is_empty() => "Opened",
+            Char('l')
+                if !footer
+                    && app.page == Page::Sources
+                    && app.note.as_ref().is_some_and(|n| !n.inputs.is_empty()) =>
+            {
+                "Browse evidence"
+            }
             Char('l') if app.reader_note().is_none() => continue,
             _ => action,
         };
@@ -228,6 +235,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             [visit] if visit.from == Page::Chat && app.chat.catchup.is_some() => "Catch up",
             [visit] if visit.from == Page::Chat => "chat",
             [visit] if visit.from == Page::Answer => "answer",
+            [visit] if visit.from == Page::Sources => "sources",
             [.., previous, _] => &previous.link.key,
             _ => app.key().unwrap_or_default(),
         };
@@ -258,24 +266,22 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 (Char('1'), "1", "Current note"),
             ],
         );
-    } else if app.page == Page::Sources && app.changed() {
-        shortcuts(
-            frame,
-            app,
-            area,
-            &[
-                (
-                    Char('f'),
-                    "f",
-                    if app.full_sources {
-                        "Changes only"
-                    } else {
-                        "Full sources"
-                    },
-                ),
-                (Char('r'), "r", "Review"),
-            ],
-        );
+    } else if app.page == Page::Sources {
+        let mut actions = vec![(Char('l'), "l", "Browse evidence")];
+        if app.changed() {
+            actions.push((
+                Char('f'),
+                "f",
+                if app.full_sources {
+                    "Changes only"
+                } else {
+                    "Full sources"
+                },
+            ));
+            actions.push((Char('r'), "r", "Review"));
+        }
+        actions.push((Esc, "Esc", "Back"));
+        shortcuts(frame, app, area, &actions);
     } else if app.page == Page::Answer {
         let mut actions = vec![];
         if app.pending.is_some() {
@@ -463,6 +469,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Open => "Open note",
         Kind::Evidence => "Toggle evidence",
         Kind::Links(_) if app.in_work() => "Documents & evidence",
+        Kind::Links(_) if app.page == Page::Sources => "Compared versions",
         Kind::Links(_) if app.page == Page::Chat => "Sources · newest first",
         Kind::Links(_) if app.page == Page::Answer => "Opened notes",
         Kind::Links(_) => "Links & backlinks",
@@ -535,7 +542,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         app.targets.push((rect, Target::Choice(index)));
         if let Some(link) = picker.link_at(index) {
-            let (direction, color) = if app.in_work() {
+            let (direction, color) = if app.in_work() || app.page == Page::Sources {
                 if link.revision == link.current {
                     ("Latest", MINT)
                 } else {

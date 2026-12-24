@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, path::Path};
 pub mod catchup;
 mod changes;
 mod conversations;
+mod evidence;
 mod links;
 pub mod work;
 pub use changes::{Change, Proposal};
@@ -53,6 +54,7 @@ pub struct Note {
     pub saved_local: Option<String>,
     pub text: String,
     pub inputs: Vec<Input>,
+    pub newer_sources: Vec<Input>,
     pub file: Option<String>,
     pub hash: Option<[u8; 32]>,
     pub pdf: Option<Pdf>,
@@ -307,16 +309,6 @@ impl Notes {
         Ok(notes)
     }
 
-    // Check an opened revision without loading the report again or exposing input names.
-    pub fn evidence_status(&self, key: &str, opened: i64) -> Result<(i64, bool), Error> {
-        let mut stmt = self.0.prepare_cached(
-            "SELECT max(revision), EXISTS(
-                 SELECT 1 FROM inputs WHERE key = ?1 AND revision = ?2 AND stale
-             ) FROM revisions WHERE key = ?1",
-        )?;
-        Ok(stmt.query_row(params![key, opened], |row| Ok((row.get(0)?, row.get(1)?)))?)
-    }
-
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
         let (revision, text, file, hash, pdf, is_article, provenance, work_data,recorded_at,saved_local) = tx
             .query_row(
@@ -389,13 +381,20 @@ impl Notes {
                 }
             }
         }
-        let work_status = work::Work::read_status(work_data, inputs.iter().any(|i| i.stale))?;
+        let stale = inputs.iter().any(|i| i.stale);
+        let work_status = work::Work::read_status(work_data, stale)?;
+        let newer_sources = if stale {
+            Self::newer_sources(tx, key, revision)?
+        } else {
+            Vec::new()
+        };
         Ok(Note {
             revision,
             recorded_at,
             saved_local,
             text,
             inputs,
+            newer_sources,
             file,
             hash,
             pdf,
@@ -473,23 +472,6 @@ impl Notes {
             return Err(Error::CorruptOriginal);
         }
         Ok(data)
-    }
-
-    pub fn attention(&self) -> Result<Attention, Error> {
-        let mut stmt = self.0.prepare(
-            "SELECT input_key, used, current, stale, key, revision FROM inputs
-             JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
-             USING (key, revision) WHERE stale ORDER BY input_key",
-        )?;
-        let mut result = Attention::new();
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            result
-                .entry((row.get(4)?, row.get(5)?))
-                .or_default()
-                .push(input(row)?);
-        }
-        Ok(result)
     }
 
     pub fn keys(&self) -> Result<Vec<String>, Error> {

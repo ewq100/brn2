@@ -6,6 +6,22 @@ also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The two runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
 
+## Correcting an old answer
+
+The development build passed `./check-knowledge --memory both` with
+Codex (`gpt-6.3-astra`, persistent) and Kiro (`claude-opus-5.5`, medium).
+Each client answered three questions. Sixty unrelated notes mentioned
+Cedar. Both its plan and its handbook still named W14. Both clients opened
+the corrected dispatch and cited B9 at revision 2. After another save,
+each resumed the conversation and cited R31 at revision 3. Catch up was
+already marked reviewed before each question.
+
+With only Cedar selected, both described W14 as historical and said the
+current gate was unconfirmed. Kiro also pointed out that the dispatch did
+not name Cedar directly. This checks one correction chain. It does not
+measure accuracy across an entire personal library or change the 50-task
+scores below.
+
 ## Second full run
 
 We ran `./check-knowledge --live both full` in a clean archive of

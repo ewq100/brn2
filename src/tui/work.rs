@@ -561,7 +561,6 @@ impl App<'_> {
             },
         };
         let mut links = vec![];
-        let mut seen = std::collections::BTreeSet::new();
         for r in rows {
             let done = r.work.completion.as_ref();
             let receipt = done.and_then(|c| c.evidence.clone());
@@ -571,31 +570,21 @@ impl App<'_> {
                 .clone()
                 .zip(done.and_then(|c| c.version).or(r.document_revision))
                 .map(|(key, revision)| Source { key, revision });
-            let changed = if r.status == Status::Review {
-                self.db.superseded_evidence(r).map_err(storage)?
-            } else {
-                vec![]
-            };
-            for source in changed.into_iter().chain(receipt).chain(document) {
-                let Source { key, revision: rev } = source;
-                if seen.contains(&(key.clone(), rev)) {
-                    continue;
-                }
-                let link = self.opened_link(&key, rev)?;
-                for version in [link.current, rev] {
-                    if seen.insert((key.clone(), version)) {
-                        links.push(notes::Link {
-                            revision: version,
-                            ..link.clone()
-                        });
-                    }
-                }
+            if r.status == Status::Review {
+                let changed = self
+                    .db
+                    .changed_inputs(&r.key, r.revision)
+                    .map_err(storage)?;
+                links.extend(changed.iter().map(notes::Link::from));
+            }
+            for source in receipt.into_iter().chain(document) {
+                links.push(self.opened_link(&source.key, source.revision)?);
             }
         }
         if links.is_empty() {
             self.notice = "No documents or receipts linked yet.".into();
         } else {
-            self.picker = Some(Picker::links(links));
+            self.picker = Some(Picker::links(links::versions(links)));
         }
         Ok(())
     }

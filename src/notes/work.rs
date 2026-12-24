@@ -227,31 +227,6 @@ impl Notes {
         Ok((version, self.0.total_changes(), self.local_date(0)?))
     }
 
-    // The list shows which link needs attention. When the owner opens
-    // Compare, also find the original revisions behind a stale summary.
-    pub fn superseded_evidence(&self, record: &Record) -> Result<Vec<Source>, Error> {
-        let mut stmt = self.0.prepare_cached(
-            "WITH RECURSIVE cited(k,v) AS (
-                 SELECT input_key, input_revision FROM revision_inputs
-                 WHERE key=?1 AND revision=?2
-                 UNION
-                 SELECT i.input_key,i.input_revision FROM cited
-                 JOIN revision_inputs i ON i.key=k AND i.revision=v
-             )
-             SELECT k,v FROM cited
-             WHERE EXISTS(SELECT 1 FROM revisions WHERE key=k AND revision>v)
-             ORDER BY k,v DESC",
-        )?;
-        Ok(stmt
-            .query_map(params![record.key, record.revision], |row| {
-                Ok(Source {
-                    key: row.get(0)?,
-                    revision: row.get(1)?,
-                })
-            })?
-            .collect::<Result<_, _>>()?)
-    }
-
     pub fn next_work_key(&self) -> Result<String, Error> {
         let keys = self.keys()?;
         let mut n: i64 = self.0.query_row(

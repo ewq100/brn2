@@ -106,6 +106,10 @@ impl Scope {
         Some(note)
     }
 
+    pub fn revision(&self, key: &str) -> Option<i64> {
+        self.notes.get(key)?["revision"].as_i64()
+    }
+
     fn candidates(
         &self,
         db: Option<&Connection>,
@@ -114,7 +118,7 @@ impl Scope {
     ) -> rusqlite::Result<()> {
         if let Some(db) = db {
             return crate::search::visit(db, needle, false, |key, rev, body| {
-                if self.notes.get(key).is_some_and(|n| n["revision"] == rev) {
+                if self.revision(key) == Some(rev) {
                     visit(key, body);
                 }
             });
