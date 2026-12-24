@@ -846,11 +846,14 @@ also shows these details under Sources and History.
 
 ### Evidence access
 
-Each conversation turn starts a new client session. BRN includes the latest
-complete exchanges that fit within 12 turns and 24,000 bytes of JSON, newest
-first when choosing what fits. A selected search hit reserves one of those
-turns for a short excerpt. This includes earlier questions, replies,
-suggestions and opened revision identifiers even when you change clients.
+Each conversation turn starts a new client session. BRN includes up to
+12 recent exchanges within 24,000 bytes of history, newest first when
+choosing what fits. If a long reply would crowd out a whole exchange,
+BRN includes a marked excerpt with the beginning and conclusion when
+space allows. A selected search hit reserves one turn for the matching
+passage. The full conversation stays available locally. This context can
+include earlier questions, replies, suggestions and opened revision
+identifiers even when you change clients.
 BRN also identifies the last local change in the conversation. It asks the client
 to reopen evidence for factual claims. Conversation history stays out of
 note search, article sources and the attention list.

@@ -116,19 +116,71 @@ pub fn suggest(
 
 pub const GUIDANCE: &str = include_str!("knowledge/conversation.md");
 
-pub fn prompt(chat: &Conversation, question: &str, recall: Option<&(usize, String)>) -> String {
-    let selected = recall.and_then(|(i, needle)| {
-        let turn = chat.turns.get(*i)?;
-        let passage = |s: &str| {
-            crate::text::excerpt(s, needle, 300, 800)
-                .unwrap_or_else(|| s.chars().take(500).collect())
-        };
-        let mut item =
-            json!({"turn":i+1,"question":passage(&turn.question),"answer":passage(&turn.answer)});
-        let opened = json!(&turn.opened[..turn.opened.len().min(12)]);
-        if opened.to_string().len() <= 4000 {
-            item["opened"] = opened;
+// Leave room for both an explicitly selected exchange and the latest one.
+// Keep both ends of a long reply so the conclusion survives past a large table.
+fn excerpt(turn: &Exchange, needle: Option<&str>, library: bool) -> Value {
+    let passage = |text: &str| {
+        if let Some(hit) = needle.and_then(|s| crate::text::excerpt(text, s, 160, 440)) {
+            return hit;
         }
+        let mut chars = text.char_indices();
+        match (chars.nth(300), chars.nth_back(299)) {
+            (Some((head, _)), Some((tail, _))) => {
+                format!("{} […] {}", &text[..head], &text[tail..])
+            }
+            _ => text.to_owned(),
+        }
+    };
+    let mut item =
+        json!({"excerpt":true, "question":passage(&turn.question), "answer":passage(&turn.answer)});
+    if let Some(p) = &turn.proposal {
+        item["suggestion"] = json!({"key":p.key,"base":p.base});
+        item["applied_revision"] = json!(turn.applied);
+    }
+    if let Some(task) = &turn.task {
+        item["task_suggestion"] = json!({"step":passage(&task.step)});
+        if library {
+            item["tracked_key"] = json!(turn.tracked);
+        }
+    }
+    // Drop optional fields before cutting an identifier in half. The two
+    // 600-character passages always fit, even with six-byte JSON escapes.
+    item["opened"] = json!(&turn.opened[..turn.opened.len().min(12)]);
+    for field in ["opened", "suggestion", "task_suggestion", "tracked_key"] {
+        if item.to_string().len() <= 11_500 {
+            break;
+        }
+        item.as_object_mut().unwrap().remove(field);
+    }
+    item
+}
+
+fn prior(turn: &Exchange, library: bool, remaining: usize) -> String {
+    if turn.question.len() + turn.answer.len() <= remaining {
+        let mut item = json!({"question":turn.question,"answer":turn.answer,"opened":turn.opened});
+        if let Some(p) = &turn.proposal {
+            item["suggestion"] = json!(p);
+            item["applied_revision"] = json!(turn.applied);
+        }
+        if let Some(task) = &turn.task {
+            item["task_suggestion"] = json!(task);
+            if library {
+                item["tracked_key"] = json!(turn.tracked);
+            }
+        }
+        let full = item.to_string();
+        if full.len() <= remaining {
+            return full;
+        }
+    }
+    excerpt(turn, None, library).to_string()
+}
+
+pub fn prompt(chat: &Conversation, question: &str, recall: Option<&(usize, String)>) -> String {
+    let library = chat.scope.keys().is_none();
+    let selected = recall.and_then(|(i, needle)| {
+        let mut item = excerpt(chat.turns.get(*i)?, Some(needle), library);
+        item["turn"] = json!(i + 1);
         Some(item)
     });
     let focus = selected.map_or_else(String::new, |item| {
@@ -139,7 +191,7 @@ pub fn prompt(chat: &Conversation, question: &str, recall: Option<&(usize, Strin
         )
     });
     let mut previous = Vec::new();
-    let mut bytes = 2 + focus.len();
+    let mut remaining = 24_000 - 2 - focus.len();
     for (_, turn) in chat
         .turns
         .iter()
@@ -148,22 +200,13 @@ pub fn prompt(chat: &Conversation, question: &str, recall: Option<&(usize, Strin
         .filter(|(i, _)| recall.is_none_or(|(selected, _)| selected != i))
         .take(12 - usize::from(!focus.is_empty()))
     {
-        let mut item = json!({"question":turn.question,"answer":turn.answer,"opened":turn.opened});
-        if let Some(p) = &turn.proposal {
-            item["suggestion"] = json!(p);
-            item["applied_revision"] = json!(turn.applied);
-        }
-        if let Some(task) = &turn.task {
-            item["task_suggestion"] = json!(task);
-            if chat.scope.keys().is_none() {
-                item["tracked_key"] = json!(turn.tracked);
-            }
-        }
-        bytes += item.to_string().len() + usize::from(!previous.is_empty());
-        if bytes > 24000 {
+        let comma = usize::from(!previous.is_empty());
+        let item = prior(turn, library, remaining.saturating_sub(comma));
+        let Some(left) = remaining.checked_sub(item.len() + comma) else {
             break;
-        }
+        };
         previous.push(item);
+        remaining = left;
     }
     previous.reverse();
     let omitted = chat.turns.len() - previous.len() - usize::from(!focus.is_empty());
@@ -180,9 +223,9 @@ pub fn prompt(chat: &Conversation, question: &str, recall: Option<&(usize, Strin
     });
     format!(
         "{GUIDANCE}{project}Last local change in this conversation (reopen for current contents): {}.\n\
-        Prior exchanges ({omitted} earlier omitted): {}\n{focus}Current question: {question}",
+        Prior exchanges ({omitted} earlier omitted): [{}]\n{focus}Current question: {question}",
         json!(change),
-        Value::Array(previous)
+        previous.join(",")
     )
 }
 
@@ -295,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn carry_only_recent_complete_exchanges_within_the_byte_limit() {
+    fn carry_recent_exchanges_within_the_byte_limit() {
         let mut chat = Conversation::default();
         for i in 0..13 {
             let reply = json!({"answer":"Yes","agent":"codex","model":"test","effort":"low"});
@@ -308,8 +351,39 @@ mod tests {
         assert!(request.find("Question 1?").unwrap() < request.find("Question 12?").unwrap());
         chat.turns[11].answer = "Õ".repeat(12_000);
         let request = prompt(&chat, "Why?", None);
-        assert!(request.contains("12 earlier omitted"));
-        assert!(!request.contains("Question 11?") && !request.contains('Õ'));
+        assert!(request.contains("1 earlier omitted"));
+        assert!(request.contains("Question 11?") && request.contains("Õ […] Õ"));
         assert!(request.contains("Question 12?") && request.ends_with("Why?"));
+    }
+
+    #[test]
+    fn recalled_and_latest_excerpts_fit_together_even_when_escaped() {
+        let mut chat = Conversation {
+            scope: ChatScope::Notes(vec!["City".into()]),
+            ..Default::default()
+        };
+        for marker in ["Older", "Latest"] {
+            let escaped = "\u{1}".repeat(24_000);
+            let reply = json!({"answer": format!("{escaped}{marker} answer"), "agent":"codex","model":"test","effort":"low",
+                "task":{"step": "Check the ferry", "document":"City"},
+                "opened":[{"key":"City","revision":2},{"key":escaped,"revision":3}]});
+            let mut turn = completed(format!("{marker} question{escaped}"), reply).unwrap();
+            turn.tracked = Some("Private task".into());
+            chat.turns.push(turn);
+        }
+        let request = prompt(&chat, "Why?", Some(&(0, "older".to_owned())));
+        let (_, prior) = request.split_once("earlier omitted): ").unwrap();
+        let history = prior.split_once("Current question:").unwrap().0;
+        assert!(history.len() <= 24_000);
+        for expected in [
+            "Older question",
+            "Older answer",
+            "Latest question",
+            "Latest answer",
+            "Check the ferry",
+        ] {
+            assert!(history.contains(expected), "{expected}");
+        }
+        assert!(!history.contains("Private task"));
     }
 }

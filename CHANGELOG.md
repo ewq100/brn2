@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- The first question opens without reading the full brief or newest note.
+  Follow-ups keep the beginning and conclusion of an oversized reply.
+  The full text stays available in saved conversations.
+
 - Agents can jump to matching parts of long notes and emails. Writing
   details show the parts read. Skipped text parts flag a partial answer
   and prevent an article check from reporting a complete review.

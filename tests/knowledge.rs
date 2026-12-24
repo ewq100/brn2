@@ -806,6 +806,41 @@ fn resuming_a_project_uses_its_original_members_and_their_current_text() {
 }
 
 #[test]
+fn resuming_after_a_long_answer_keeps_the_conclusion_and_reopens_the_evidence() {
+    let w = Workspace::new();
+    w.run(&["save", "Ferry", "0"], "Last crossing 22:40", 0);
+    let long = format!(
+        "North Pier options\n{}\nMiddle detail\n{}\nChoose 20:30 [[Ferry@1]].",
+        "Põhja 🚢 ".repeat(3000),
+        "details \"\\\" ".repeat(3000),
+    );
+    simulate(
+        &w,
+        &["chat", "codex", "only", "Ferry"],
+        &["Ferry"],
+        &long,
+        0,
+        None,
+    );
+    w.run(&["save", "Ferry", "1"], "Final sailing 22:50", 0);
+    let (_, turn, evidence) = simulate(
+        &w,
+        &["chat", "codex", "resume", "1"],
+        &["Ferry"],
+        "New timetable.",
+        0,
+        None,
+    );
+    let request: Value = serde_json::from_str(&turn).unwrap();
+    let prompt = request["params"]["input"][0]["text"].as_str().unwrap();
+    assert!(prompt.contains("North Pier options") && prompt.contains("Choose 20:30"));
+    assert!(!prompt.contains("Middle detail"));
+    assert!(prompt.contains("\"excerpt\":true") && prompt.contains("\"revision\":1"));
+    assert!(evidence.contains("Final sailing 22:50"));
+    assert_eq!(w.run(&["chats", "1"], "", 0)["turns"][0]["answer"], long);
+}
+
+#[test]
 fn conversations_resume_after_recovery_and_never_become_evidence() {
     let w = Workspace::new();
     w.run(&["save", "Programme", "0"], "North Pier, 21:00", 0);
