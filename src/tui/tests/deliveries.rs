@@ -442,7 +442,7 @@ fn a_temporary_chat_can_save_a_task_without_storing_the_request_or_its_origin() 
     click_text(&mut app, "View task");
     assert!(app.in_work() && app.work.form.is_none());
     let mut app = library(dir.path());
-    assert!(app.db.recall("", None).unwrap().is_empty());
+    assert!(app.db.recall(&[], None).unwrap().is_empty());
     assert_eq!(app.db.work_list().unwrap().len(), 1);
     let row = app.db.work_record("Work-1").unwrap();
     assert!(row.work.suggested_in.is_none());

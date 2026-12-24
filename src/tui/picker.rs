@@ -23,6 +23,7 @@ pub(super) enum Kind {
     Chats {
         locations: Vec<(i64, usize)>,
         quote_in: Option<notes::ChatScope>,
+        words: bool,
     },
     Documents,
     WorkNote(Vec<notes::Source>),
@@ -51,6 +52,16 @@ pub(super) struct Picker {
     entries: Vec<(String, Option<char>)>,
     pub matches: Vec<usize>,
     pub selected: usize,
+}
+
+fn chat_terms(input: &str, words: bool) -> Vec<String> {
+    if words {
+        input.split_whitespace().map(str::to_owned).collect()
+    } else if input.trim().is_empty() {
+        vec![]
+    } else {
+        vec![input.trim().into()]
+    }
 }
 
 impl Picker {
@@ -425,6 +436,12 @@ impl Picker {
     }
 
     fn edit(&mut self, key: KeyEvent, db: &super::Notes) -> Result<(), super::Failure> {
+        if key.code == F(4)
+            && let Kind::Chats { words, .. } = &mut self.kind
+        {
+            *words = !*words;
+            return self.refilter(db);
+        }
         let last = self.matches.len().saturating_sub(1);
         match key.code {
             Home if self.filter.text.is_empty() => self.selected = 0,
@@ -462,10 +479,11 @@ impl Picker {
         if let Kind::Chats {
             locations,
             quote_in,
+            words,
         } = &mut self.kind
         {
             (*locations, self.entries) = db
-                .recall(&needle, quote_in.as_ref())?
+                .recall(&chat_terms(&self.filter.text, *words), quote_in.as_ref())?
                 .into_iter()
                 .map(|hit| {
                     let preview = hit.preview.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -624,9 +642,14 @@ impl App {
             Kind::Chats {
                 locations,
                 quote_in,
+                words,
             } => {
                 let (id, turn) = locations[i];
-                let needle = crate::text::fold(picker.filter.text.trim());
+                let terms = chat_terms(&picker.filter.text, words);
+                let needle = crate::text::clues(&terms)
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default();
                 if quote_in.is_some() {
                     self.quote_chat(id, turn, &needle)?;
                 } else {

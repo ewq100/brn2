@@ -113,7 +113,10 @@ You can also **Find here** (`/`) and use
 **Next** or **Prev**. **Newest** opens a later revision separately.
 **Esc** goes back one step, keeping your position and question.
 
-Click **Resume** and type a few words from a question or answer. Choose a
+Click **Resume** and type a few words from a question or answer. For
+separate clues, type two or more words and click **All words** (**F4**).
+One clue can be in the question and another in its answer. The same
+search works in **Recall**. Choose a
 match to return to that exchange in its original scope. **Copy**, **Sources**
 and inspected pages now refer to that answer. Your next question includes
 excerpts of the selected exchange, even in a long conversation. Click
@@ -1054,8 +1057,9 @@ printf 'Which time is advertised?' | brn2 chat codex only Programme Cinema
 Use the returned `conversation` number instead of 1 in an existing library.
 `chat` and the terminal share saved history. `chats ID` returns the full
 conversation, including its scope. A null selection means library access.
-`chats search TEXT` returns the conversation ID, one-based turn and a
-preview for each matching exchange. It searches only questions and replies.
+`chats search TEXT [ALSO...]` returns the conversation ID, one-based turn
+and a preview for each matching exchange. For example, `brn2 chats search
+gate 'North Pier'` looks for both clues within one question and its reply.
 `keep ID TURN NAME` copies a cited answer into a new article without a
 provider call. It refuses to overwrite an existing note.
 Use `ask` with explicit keys for a question without local chat history.

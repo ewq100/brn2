@@ -13,6 +13,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Find an old conversation using separate clues from a question and its
+  answer. Click **All words** in **Resume** or **Recall**.
 - Chat search uses a small date index to avoid sorting entire transcripts.
   Large search results and histories use less memory in the CLI. Closing
   a pipe early no longer ends with a panic.

@@ -162,7 +162,21 @@ fn buttons(frame: &mut Frame, picker: &Picker, targets: &mut Targets, foot: Rect
 
 fn filter(frame: &mut Frame, picker: &Picker, targets: &mut Targets, inner: Rect) {
     frame.render_widget(Line::from("› ".fg(SKY).bold()), row(inner, 0));
-    let field = Rect::new(inner.x + 2, inner.y, inner.width - 2, 1);
+    let mut field = Rect::new(inner.x + 2, inner.y, inner.width - 2, 1);
+    if let Kind::Chats { words, .. } = picker.kind
+        && (words || picker.filter.text.split_whitespace().nth(1).is_some())
+    {
+        let action = if words { "Exact phrase" } else { "All words" };
+        let button = Rect::new(field.right() - 17, field.y, 17, 1);
+        field.width -= 18;
+        controls::hints(
+            frame,
+            targets,
+            button,
+            SKY,
+            [controls::shortcut(F(4), action)],
+        );
+    }
     let (rows, at, col) = picker.filter.rows(field.width.into());
     let text = &picker.filter.text[rows[at].clone()];
     let value = if picker.filter.text.is_empty() {

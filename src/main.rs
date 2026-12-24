@@ -50,7 +50,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 pin [KEY] | unpin KEY  (suggest notes for Library questions)
   brn2 chat AGENT [OPTIONS] [only KEY... | project NAME | resume ID]  (macOS, saved locally, library scope by default)
   brn2 chats [ID]  (list or read saved conversations)
-  brn2 chats search TEXT  (find saved questions and answers on this Mac)
+  brn2 chats search TEXT [ALSO...]  (match one saved question and its answer)
   brn2 keep ID TURN NAME  (save a cited answer as a new article, locally)
   brn2 apply ID TURN  (accept one reviewed edit or open task, turns start at 1)
   brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
@@ -220,7 +220,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         }
         ("chats", []) => {
             let chats = open()?
-                .recall("", None)?
+                .recall(&[], None)?
                 .into_iter()
                 .map(|hit| json!({"id":hit.id,"title":hit.preview}))
                 .collect::<Vec<_>>();
@@ -610,9 +610,13 @@ fn dispatch(args: &[String]) -> Result<ExitCode, Failure> {
     }
     let value = match (command, args) {
         ("chats", [id]) => return show_chat(Notes::open(&dir)?.conversation(revision(id)?)?),
-        ("chats", [search, query]) if search == "search" && !query.trim().is_empty() => {
+        ("chats", [search, terms @ ..])
+            if search == "search"
+                && !terms.is_empty()
+                && terms.iter().all(|s| !s.trim().is_empty()) =>
+        {
             return emit(Matches {
-                matches: Notes::open(&dir)?.recall(query, None)?,
+                matches: Notes::open(&dir)?.recall(terms, None)?,
             });
         }
         ("search", _) => return find(&Notes::open(&dir)?, args),

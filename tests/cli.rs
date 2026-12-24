@@ -142,6 +142,26 @@ fn local_history_finds_middle_answers_without_putting_them_in_note_search() {
         w.run(&["chats", "search", "unrelated"], "", 0)["matches"],
         json!([])
     );
+    let combined = w.run(&["chats", "search", "Card", "Põhja façade"], "", 0);
+    assert_eq!(combined["matches"].as_array().unwrap().len(), 1);
+    assert_eq!(combined["matches"][0]["turn"], 2);
+    assert!(
+        combined["matches"][0]["preview"]
+            .as_str()
+            .unwrap()
+            .contains("Põhja façade")
+    );
+    for (first, second) in [
+        ("Start", "Põhja"),
+        ("card", "unrelated"),
+        ("card", "Põhja 23"),
+    ] {
+        assert_eq!(
+            w.run(&["chats", "search", first, second], "", 0)["matches"],
+            json!([])
+        );
+    }
+    w.run(&["chats", "search", "card", " "], "", 2);
     assert_eq!(w.run(&["search", "põhja"], "", 0)["matches"], json!([]));
     w.run(&["chats", "search", " "], "", 2);
 }

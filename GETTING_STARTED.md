@@ -107,7 +107,8 @@ can compare a later version. **Esc** goes back one step at a time to the
 conversation. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
 
 **History on** saves completed exchanges locally. Click **Resume** and
-type words from an old answer. Choose a match, inspect its sources or ask
+type words from an old answer. If you remember separate clues, choose
+**All words**. Choose a match, inspect its sources or ask
 “Is that still true?” Click **Latest** to return to the end of the chat.
 **Ctrl+D** starts over. **Ctrl+T** starts a fresh temporary conversation,
 which BRN keeps only in memory. Provider retention still applies. Recent

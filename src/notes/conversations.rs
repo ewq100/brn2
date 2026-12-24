@@ -162,12 +162,12 @@ impl Notes {
     // and the agent answered, never model settings, warnings or linked notes.
     pub fn recall(
         &self,
-        query: &str,
+        terms: &[String],
         scope: Option<&super::ChatScope>,
     ) -> Result<Vec<Match>, Error> {
-        let needle = crate::text::fold(query.trim());
+        let terms = crate::text::clues(terms);
         let scope = scope.map(|scope| serde_json::to_string(scope).unwrap());
-        if needle.is_empty() {
+        let Some((needle, clues)) = terms.split_first() else {
             let mut stmt = self.0.prepare(
                 "SELECT id, json_array_length(turns),
                    CASE WHEN ?1 IS NOT NULL THEN json_extract(turns, '$[#-1].question')
@@ -188,7 +188,8 @@ impl Notes {
                     })
                 })?
                 .collect::<Result<_, _>>()?);
-        }
+        };
+        let compare = crate::text::comparison(terms.iter().any(|q| !q.is_ascii()));
         let mut stmt = self.0.prepare(
             "SELECT id,turns FROM conversations WHERE ?1 IS NULL OR scope=?1
              ORDER BY updated DESC,id DESC",
@@ -201,8 +202,18 @@ impl Notes {
             for (i, pair) in turns.iter().enumerate().rev() {
                 if let Some(preview) = [&pair.question, &pair.answer]
                     .into_iter()
-                    .find_map(|s| crate::text::excerpt(s, &needle, 12, 120))
+                    .find_map(|s| crate::text::excerpt(s, needle, 12, 120))
                 {
+                    if !clues.is_empty() {
+                        let q = compare(&pair.question);
+                        let a = compare(&pair.answer);
+                        if !clues
+                            .iter()
+                            .all(|term| q.contains(term) || a.contains(term))
+                        {
+                            continue;
+                        }
+                    }
                     matches.push(Match {
                         id,
                         turn: i + 1,
@@ -336,7 +347,7 @@ mod tests {
         };
         db.remember(&mut private, exchange("In memory")).unwrap();
         assert_eq!(private.turns[0].question, "In memory");
-        assert!(db.recall("", None).unwrap().is_empty());
+        assert!(db.recall(&[], None).unwrap().is_empty());
         let mut left = Conversation::default();
         db.remember(&mut left, exchange("Start")).unwrap();
         let mut right = db.conversation(left.id.unwrap()).unwrap();
@@ -347,7 +358,7 @@ mod tests {
         ));
         let mut reopened = Notes::open(home.path()).unwrap();
         let saved = reopened.conversation(left.id.unwrap()).unwrap();
-        let title = &reopened.recall("", None).unwrap()[0].preview;
+        let title = &reopened.recall(&[], None).unwrap()[0].preview;
         assert!(title.contains("Start") && title.contains("First edit"));
         assert_eq!(saved.turns.len(), 2);
         assert_eq!(saved.turns[1].question, "First edit");

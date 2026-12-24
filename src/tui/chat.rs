@@ -489,6 +489,7 @@ impl App {
                     Kind::Chats {
                         locations: vec![],
                         quote_in,
+                        words: false,
                     },
                     vec![],
                 );

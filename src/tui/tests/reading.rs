@@ -192,7 +192,7 @@ fn canonically_equivalent_clues_point_at_the_original_characters_in_notes_and_ch
     let mut first = chat_exchange();
     first.answer = answer.into();
     app.db.remember(&mut app.chat.history, first).unwrap();
-    let results = app.db.recall("ÅLESUND", None).unwrap();
+    let results = app.db.recall(&["ÅLESUND".into()], None).unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].preview, answer);
     press(&mut app, &[Esc, Char('@')]);

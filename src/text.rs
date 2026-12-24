@@ -18,6 +18,14 @@ pub fn comparison(unicode: bool) -> fn(&str) -> String {
     if unicode { fold } else { str::to_lowercase }
 }
 
+// Put the longest clue first so the result preview, resumed question
+// and recalled quote all start near the same words.
+pub fn clues(terms: &[String]) -> Vec<String> {
+    let mut terms: Vec<_> = terms.iter().map(|q| fold(q.trim())).collect();
+    terms.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
+    terms
+}
+
 // Use the same comparison for the whole query as in the library. Merge
 // intersecting clues so one highlighted passage takes one jump.
 pub fn ranges(line: &str, terms: &[impl AsRef<str>]) -> Vec<Range<usize>> {

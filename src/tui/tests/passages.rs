@@ -99,7 +99,7 @@ fn late_evidence_changes_block_apply_even_in_a_temporary_conversation() {
     press(&mut app, &[Char('a')]);
     assert!(draw(&mut app, 90, 22).contains("Evidence changed for Port"));
     assert_eq!(other.read("Programme", None).unwrap().revision, 1);
-    assert!(other.recall("", None).unwrap().is_empty());
+    assert!(other.recall(&[], None).unwrap().is_empty());
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn temporary_edits_keep_the_text_and_credit_without_the_question_or_its_evidence
     control(&mut app, 'q');
     press(&mut app, &[Char('a')]);
     let mut check = Notes::open(dir.path()).unwrap();
-    assert!(check.recall("", None).unwrap().is_empty());
+    assert!(check.recall(&[], None).unwrap().is_empty());
     let note = check.read("Programme", None).unwrap();
     assert_eq!(note.text, "Friday 20:30.");
     let change = note.change.unwrap();
