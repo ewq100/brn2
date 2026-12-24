@@ -57,6 +57,8 @@ pub struct Scope {
     notes: BTreeMap<String, Entry>,
     has_pdf: bool,
     long_pdf: bool,
+    // BRN save times belong to the library-wide change timeline.
+    pub with_save_times: bool,
     pub opened: BTreeMap<String, i64>,
 }
 
@@ -78,6 +80,12 @@ impl Scope {
         self.notes.insert(key, Entry { revision, data });
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn stale(&self, key: &str) -> bool {
+        self.notes.get(key).is_some_and(|n| n.data["stale"] == true)
+    }
+
+    #[cfg(test)]
     pub fn add(&mut self, mut note: Value) {
         let key = note["key"].as_str().unwrap().to_owned();
         let revision = note["revision"].as_i64().unwrap();
@@ -94,8 +102,7 @@ impl Scope {
         self.register(key, revision, visible, bytes);
     }
 
-    // Explicit and pinned evidence already contains the selected text. For
-    // Library turns keep only frozen metadata and load immutable bodies on demand.
+    // The test fixtures can also provide text in memory.
     fn note(&self, db: Option<&Connection>, key: &str) -> Option<Value> {
         let entry = self.notes.get(key)?;
         let mut note = entry.data.clone();
@@ -113,7 +120,9 @@ impl Scope {
                 .query_row((key, entry.revision), |r| Ok((r.get(0)?, r.get(1)?)))
                 .ok()?;
             note["text"] = Value::String(text);
-            if let Some(saved) = saved {
+            if self.with_save_times
+                && let Some(saved) = saved
+            {
                 note["saved_local"] = Value::String(saved);
             }
         }
@@ -210,6 +219,7 @@ impl Scope {
         })
     }
 
+    #[cfg(test)]
     pub fn call(&mut self, tool: &str, args: &Value) -> Value {
         self.call_in(None, tool, args)
     }
@@ -264,11 +274,13 @@ impl Scope {
 #[cfg(target_os = "macos")]
 fn page_tools_follow_the_selected_documents() {
     let mut scope = Scope::default();
-    scope.add(json!({"key":"order","revision":1,"text":"bus"}));
+    scope.add(json!({"key":"order","revision":1,"text":"bus","stale_inputs":[{"key":"hidden"}]}));
+    assert!(scope.stale("order"));
     assert_eq!(scope.pdf_access(), (false, false));
     scope.add(json!({"key":"pdf","revision":1,"text":"a".repeat(PDF_PREVIEW_LIMIT + 1),"pdf":{"pages":2}}));
     assert_eq!(scope.len(), 2);
     assert_eq!(scope.pdf_access(), (true, true));
+    assert!(!scope.stale("pdf"));
 }
 
 #[cfg(target_os = "macos")]

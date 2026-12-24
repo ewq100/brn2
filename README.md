@@ -872,12 +872,15 @@ Only the text of notes the client opens is returned by read. A source
 changing later cannot redirect an earlier citation. A missed record can
 still change an answer.
 
-When a client opens an outdated note in Library scope, BRN also points
+When a client opens an outdated note, BRN also points
 to up to twelve newer sources by name and version. These may be several
 steps back in the evidence. The client must open a source to see its text.
-A restricted conversation gets only the stale flag for that note.
+In a restricted chat, only corrections inside the selection are visible.
+If the correction is outside the selection the client gets the stale flag.
 
-For a restricted question BRN sends the question and selected keys. Both clients can search and read
+For a restricted chat BRN sends the question and selected keys. When the
+names total more than 2 KiB and there are more than twelve, BRN sends a
+count and the first twelve names. Both clients can search and read
 the selected snapshots. When an agent reads a note, it also sees the names
 of other selected notes that link to that version. It must open each one
 to read it. A backlink from an unselected note stays private.

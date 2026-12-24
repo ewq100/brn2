@@ -56,6 +56,21 @@ not name Cedar directly. This checks one correction chain. It does not
 measure accuracy across an entire personal library or change the 50-task
 scores below.
 
+### A project with 152 notes
+
+We saved a project with 150 fictional arrivals, a Saffron tour notice
+and its dispatch. Neither of the two relevant notes appeared in the
+12-name preview. The wider library contained a conflicting gate under
+the exact tour name.
+
+Codex (persistent) and Kiro (medium) both followed the stale notice to
+the corrected dispatch and cited gate P73. Both noted that the dispatch
+didn't repeat the tour name. We removed the dispatch from the project
+and changed it to R2. Both resumed chats still had it in their original
+selections. Both cited R2 at revision 3. In a new chat neither client
+claimed a confirmed gate. Both opened just the stale notice, without
+the private correction or the conflicting gate.
+
 ## Second full run
 
 We ran `./check-knowledge --live both full` in a clean archive of

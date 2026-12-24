@@ -207,8 +207,8 @@ impl App<'_> {
         } else {
             (None, self.db.snapshot(&keys).map_err(storage)?)
         };
-        for ((key, revision), note) in selected.iter().zip(&notes) {
-            if *revision != note.revision {
+        for (key, revision) in selected {
+            if notes.revision(&key) != Some(revision) {
                 return Err((
                     3,
                     "stale",

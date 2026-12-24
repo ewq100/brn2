@@ -325,7 +325,7 @@ impl Article {
         key: &str,
         sources: &[String],
         instruction: &str,
-    ) -> Result<(Self, Vec<notes::Note>), Failure> {
+    ) -> Result<(Self, crate::scope::Scope), Failure> {
         if key.trim().is_empty()
             || instruction.trim().is_empty()
             || sources.is_empty()
@@ -363,8 +363,8 @@ impl Article {
 
         // Avoid spending a turn on a source that already needs review.
         let evidence = db.snapshot(sources).map_err(storage)?;
-        for (source, note) in sources.iter().zip(&evidence) {
-            if note.inputs.iter().any(|i| i.stale) {
+        for source in sources {
+            if evidence.stale(source) {
                 return Err((
                     3,
                     "stale",

@@ -18,11 +18,10 @@ pub fn fact_check(
 
     // Neither links in the prose nor today's selection can change this scope.
     let mut keys = Vec::new();
-    let mut notes = Vec::new();
+    let notes = db.pinned(&article.inputs).map_err(storage)?;
     let mut images = Vec::new();
     for input in &article.inputs {
         keys.push(input.key.clone());
-        notes.push(db.read(&input.key, Some(input.used)).map_err(storage)?);
         if !input.pages.is_empty() {
             images.push(json!({"key":input.key, "pages":input.pages}));
         }

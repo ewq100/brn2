@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Selected questions and article work load the original text on demand.
+  Larger chats start with a short index. A correction inside a project
+  now points the agent to the updated record, even through a summary.
+
 - Save a list of notes as a project from **Library ▾**. Resuming a chat
   keeps its original list even after you edit or forget a project.
   Small windows now get full-screen lists with clickable Back.

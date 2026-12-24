@@ -194,7 +194,7 @@ Stay in one Rust package until a real dependency or testing problem justifies a 
 3. Repeat with the owner moving delivery to the 30th after the second participant read the decision. Verify that BRN flags or declines the outdated draft even though its own text was untouched. Keep an unrelated note editable.
 4. Reopen and verify the owner's newer decision survived. Restore an earlier draft as a new revision. Confirm the later version remains available and nothing was sent.
 
-The [handoff](tests/handoff.rs) checks both ways a draft can become outdated. An edit before save blocks the write. An edit after save leaves the draft intact and adds a warning on the next read. The owner sees which revisions changed. The scoped investigation tool gets only a stale flag so it cannot reveal private input names.
+The [handoff](tests/handoff.rs) checks both ways a draft can become outdated. An edit before save blocks the write. An edit after save leaves the draft intact and adds a warning on the next read. The owner sees which revisions changed. The investigation tool names corrected sources only inside the selection. Other changes yield a stale flag.
 
 ## Four-client experiment
 

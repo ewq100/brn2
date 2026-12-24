@@ -304,17 +304,6 @@ impl Notes {
         Ok(note)
     }
 
-    #[cfg(target_os = "macos")]
-    pub fn snapshot(&mut self, keys: &[String]) -> Result<Vec<Note>, Error> {
-        let tx = self.0.transaction()?;
-        let notes = keys
-            .iter()
-            .map(|key| Self::load(&tx, key, None))
-            .collect::<Result<_, _>>()?;
-        tx.commit()?;
-        Ok(notes)
-    }
-
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
         let (revision, text, file, hash, pdf, is_article, provenance, work_data,recorded_at,saved_local) = tx
             .query_row(

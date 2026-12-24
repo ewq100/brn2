@@ -713,6 +713,40 @@ fn unchanged_rechecks_the_article_and_its_sources_after_the_turn() {
 }
 
 #[test]
+fn a_large_project_has_a_short_index_and_can_find_a_note_outside_the_preview() {
+    let w = Workspace::new();
+    w.run(&["save", "Elsewhere", "0"], "[[Zulu]] hidden source", 0);
+    let notes: Vec<_> = (0..100)
+        .map(|i| format!("Capture-{i:03}-{}", "x".repeat(90)))
+        .collect();
+    let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
+    for key in &notes {
+        db.execute("INSERT INTO revisions VALUES (?1,1,'notice')", [key])
+            .unwrap();
+    }
+    w.run(&["save", "Zulu", "0"], "Last notice", 0);
+    let mut args = vec!["project", "save", "Trip"];
+    args.extend(notes.iter().map(String::as_str));
+    args.push("Zulu");
+    w.run(&args, "", 0);
+    let (_, turn, evidence) = simulate(
+        &w,
+        &["chat", "codex", "project", "Trip"],
+        &["Zulu"],
+        "Last [[Zulu@1]]",
+        0,
+        None,
+    );
+    assert!(
+        turn.contains("101 selected") && turn.len() < 6500,
+        "{} bytes",
+        turn.len()
+    );
+    assert!(!turn.contains("Zulu") && !turn.contains("Elsewhere"));
+    assert!(evidence.contains("Last notice") && !evidence.contains("Elsewhere"));
+}
+
+#[test]
 fn resuming_a_project_uses_its_original_members_and_their_current_text() {
     let w = Workspace::new();
     w.run(&["save", "Desk", "0"], "Draft schedule [[Secret]]", 0);
@@ -868,6 +902,16 @@ fn trace_a_stale_answer_to_the_corrected_evidence_without_opening_it_or_widening
     for private in ["Port", "Guide", "22:40"] {
         assert!(!read.contains(private) && !prompt.contains(private));
     }
+    let (_, _, read) = simulate(
+        &w,
+        &["chat", "codex", "only", "Plan", "Port"],
+        &["Plan"],
+        "Check the port.",
+        0,
+        None,
+    );
+    assert!(read.contains("newer_sources") && read.contains("Port"));
+    assert!(!read.contains("Guide") && !read.contains("22:40"));
 }
 
 #[test]
