@@ -71,6 +71,16 @@ selections. Both cited R2 at revision 3. In a new chat neither client
 claimed a confirmed gate. Both opened just the stale notice, without
 the private correction or the conflicting gate.
 
+### Finding the right booking in a long email
+
+We imported a fictional 5,100-line email. Part 1 had a pending request
+for FL-401X. Part 19 confirmed FL-401 in Beryl 82 and cancelled an earlier
+plan for Amber 61. Asked for the confirmed hall and the exact line,
+both clients read parts 1 and 19, answered Beryl 82, quoted the correct
+line and cited the email. Reopening each kept article showed those two
+part numbers in its writing history. This was a targeted lookup. Neither
+client reviewed the other 17 parts.
+
 ## Second full run
 
 We ran `./check-knowledge --live both full` in a clean archive of

@@ -440,3 +440,51 @@ fn find_a_row_in_a_long_pdf_and_read_just_the_matching_page() {
     assert!(!page["text"].as_str().unwrap().contains("unrelated"));
     assert_eq!(scope.opened["Roster"], 4);
 }
+
+#[test]
+fn locate_a_passage_in_a_long_message_without_opening_it_all() {
+    let mut scope = Scope::default();
+    let boundary = scope::PREVIEW_LIMIT;
+    let text = format!(
+        "{}CITY-822\n{}Põhja gate 82",
+        "x".repeat(boundary - 4),
+        "風".repeat(90_000)
+    );
+    scope.add(json!({"key":"Mail","revision":2,"text":text}));
+    scope.add(json!({"key":"Other","revision":1,"text":"Another message"}));
+    let first = scope.call("read", &json!({"keys":["Mail"]}));
+    let preview = &first["notes"][0];
+    assert!(
+        preview["partial"] == true && preview["part"] == 1,
+        "{} bytes",
+        first.to_string().len()
+    );
+    assert!(preview["text"].as_str().unwrap().len() <= boundary + 260);
+    assert!(!first.to_string().contains("Põhja"));
+    let hits = scope.call("search", &json!({"query":"PÕHJA"}));
+    let last = preview["parts"].as_u64().unwrap();
+    assert_eq!(hits["matches"][0]["parts"], json!([last]));
+    assert_eq!(
+        scope.call("search", &json!({"query":"CITY-822"}))["matches"][0]["parts"],
+        json!([1])
+    );
+    for args in [
+        json!({"keys":["Mail","Other"],"part":2}),
+        json!({"keys":["Other"],"part":1}),
+        json!({"keys":["Mail"],"part":last+1}),
+        json!({"keys":["Mail"],"part":0}),
+        json!({"keys":["Mail"],"part":1,"page":1}),
+        json!({"keys":["Unselected"],"part":1}),
+    ] {
+        assert_eq!(scope.call("read", &args)["error"], "unavailable");
+    }
+    let piece = scope.call("read", &json!({"keys":["Mail"],"part":last}));
+    assert!(
+        piece["notes"][0]["text"]
+            .as_str()
+            .unwrap()
+            .ends_with("Põhja gate 82")
+    );
+    assert_eq!(scope.opened.len(), 1);
+    assert_eq!(scope.opened["Mail"], 2);
+}

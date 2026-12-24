@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Agents can jump to matching parts of long notes and emails. Writing
+  details show the parts read. Skipped text parts flag a partial answer
+  and prevent an article check from reporting a complete review.
+
 - Long notes reuse their line positions when scrolling and searching.
   Next and Previous highlight the visible matches as you move.
 

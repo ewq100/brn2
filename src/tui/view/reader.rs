@@ -605,6 +605,19 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
         return;
     };
     let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
+    if let Some(parts) = p["parts"].as_array() {
+        for entry in parts {
+            lines.push_line(
+                format!(
+                    "{}  ·  Read parts {} of {}",
+                    value(&entry["key"]),
+                    entry["read"],
+                    entry["total"]
+                )
+                .fg(MUTED),
+            );
+        }
+    }
     if p["origin"] == "conversation" {
         let edited = if p["edited_by_owner"] == true {
             "  ·  edited by you"

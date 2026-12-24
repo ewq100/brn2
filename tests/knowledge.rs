@@ -402,6 +402,35 @@ fn check_the_original_article_and_evidence_without_editing_anything() {
 }
 
 #[test]
+fn checking_one_part_of_a_large_note_is_not_a_complete_review() {
+    let w = Workspace::new();
+    let long = format!(
+        "Confirmed for 22 November.\n{}\nCorrection withdrawn.",
+        "Log entry. ".repeat(2000)
+    );
+    w.run(&["save", "report", "0"], &long, 0);
+    let result = write_article(&w, FIRST, 0);
+    assert_eq!(
+        result["parts"],
+        json!([{"key":"report","revision":1,"total":2,"read":[1]}])
+    );
+    let saved = w.run(&["sources", "delivery"], "", 0);
+    assert_eq!(saved["provenance"]["parts"], result["parts"]);
+    let (review, _, evidence) = simulate(
+        &w,
+        &["fact-check", "codex", "delivery"],
+        &["report"],
+        "OK",
+        0,
+        None,
+    );
+    assert!(!evidence.contains("Correction withdrawn"));
+    assert_eq!(review["checked"]["status"], "incomplete");
+    assert!(review["warnings"].to_string().contains("1 of 2 parts"));
+    assert!(!review["answer"].to_string().contains("No discrepancies"));
+}
+
+#[test]
 fn checking_an_article_reports_when_a_correction_arrives_mid_check() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "Original record 22 November", 0);

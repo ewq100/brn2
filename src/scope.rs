@@ -9,7 +9,7 @@ const SEARCH_LIMIT: usize = 40;
 
 // Keep a long report from filling a client tool response before it reaches
 // the relevant page. Only the local projection has a trusted PDF page count.
-pub const PDF_PREVIEW_LIMIT: usize = 16 * 1024;
+pub const PREVIEW_LIMIT: usize = 16 * 1024;
 
 fn sections(note: &Value) -> Option<(&str, Vec<&str>)> {
     let count = note["pdf"]["pages"].as_u64()?;
@@ -25,23 +25,50 @@ fn sections(note: &Value) -> Option<(&str, Vec<&str>)> {
     (count > 0 && pages.len() as u64 == count).then_some((header, pages))
 }
 
-fn read(mut note: Value, requested: Option<usize>) -> Option<Value> {
-    let long_pdf = note["pdf"]["pages"].as_u64().is_some_and(|p| p > 1)
-        && note["text"].as_str()?.len() > PDF_PREVIEW_LIMIT;
-    if requested.is_none() && !long_pdf {
+// Keep real page numbers for PDFs. Other long sources get consecutive
+// parts with a small overlap so a search at the boundary can be read in context.
+fn portions(note: &Value) -> Option<(&'static str, &str, Vec<&str>)> {
+    let text = note["text"].as_str()?;
+    if let Some((header, pages)) = sections(note)
+        && (pages.len() > 1 || text.len() <= PREVIEW_LIMIT)
+    {
+        return Some(("page", header, pages));
+    }
+    if text.len() <= PREVIEW_LIMIT {
+        return None;
+    }
+    let parts = (0..text.len())
+        .step_by(PREVIEW_LIMIT)
+        .map(|start| {
+            let end = text.ceil_char_boundary((start + PREVIEW_LIMIT + 256).min(text.len()));
+            &text[text.floor_char_boundary(start)..end]
+        })
+        .collect();
+    Some(("part", "", parts))
+}
+
+fn read(mut note: Value, requested: Option<(&str, usize)>) -> Option<Value> {
+    if requested.is_none() && note["text"].as_str()?.len() <= PREVIEW_LIMIT {
         return Some(note);
     }
-    let Some((header, pages)) = sections(&note) else {
-        // A document can itself contain a heading like "## Page 2".
-        // Never attribute ambiguous text to a guessed page number.
-        return requested.is_none().then_some(note);
+    let (unit, header, pieces) = portions(&note)?;
+    let (want, number) = requested.unwrap_or((unit, 1));
+    if want != unit {
+        return None;
+    }
+    let text = pieces.get(number.checked_sub(1)?)?;
+    let count = pieces.len();
+    let excerpt = if unit == "page" {
+        format!("{header}\n\n## Page {text}")
+    } else {
+        (*text).to_owned()
     };
-    let number = requested.unwrap_or(1);
-    let text = pages.get(number.checked_sub(1)?)?;
-    let partial = pages.len() > 1;
-    note["text"] = Value::String(format!("{header}\n\n## Page {text}"));
-    note["page"] = json!(number);
-    note["partial"] = json!(partial);
+    note["text"] = Value::String(excerpt);
+    note[unit] = json!(number);
+    note["partial"] = json!(count > 1);
+    if unit == "part" {
+        note["parts"] = json!(count);
+    }
     Some(note)
 }
 
@@ -60,6 +87,7 @@ pub struct Scope {
     // BRN save times belong to the library-wide change timeline.
     pub with_save_times: bool,
     pub opened: BTreeMap<String, i64>,
+    pub parts: BTreeMap<String, (u64, std::collections::BTreeSet<u64>)>,
 }
 
 impl Scope {
@@ -76,7 +104,7 @@ impl Scope {
     pub fn register(&mut self, key: String, revision: i64, data: Value, bytes: usize) {
         let pages = data["pdf"]["pages"].as_u64().unwrap_or(0);
         self.has_pdf |= pages > 0;
-        self.long_pdf |= pages > 1 && bytes > PDF_PREVIEW_LIMIT;
+        self.long_pdf |= pages > 1 && bytes > PREVIEW_LIMIT;
         self.notes.insert(key, Entry { revision, data });
     }
 
@@ -152,7 +180,12 @@ impl Scope {
         Ok(())
     }
 
-    fn open(&self, db: Option<&Connection>, key: &str, page: Option<usize>) -> Option<Value> {
+    fn open(
+        &self,
+        db: Option<&Connection>,
+        key: &str,
+        page: Option<(&str, usize)>,
+    ) -> Option<Value> {
         let mut note = read(self.note(db, key)?, page)?;
         let revision = note["revision"].as_i64()?;
         let mut backlinks = Vec::new();
@@ -186,18 +219,18 @@ impl Scope {
         let mut ranked = Vec::new();
         self.candidates(db, &query, |key, body| {
             if let Some(rank) = crate::search::rank(key, body, &query) {
-                ranked.push((rank, key.to_owned()));
+                ranked.push((rank, key.to_owned(), body.len()));
             }
         })
         .ok()?;
         ranked.sort_unstable();
         let total = ranked.len();
         let mut hits = Vec::new();
-        for (_, key) in ranked.into_iter().skip(offset).take(SEARCH_LIMIT) {
+        for (_, key, bytes) in ranked.into_iter().skip(offset).take(SEARCH_LIMIT) {
             let n = &self.notes[&key];
             let mut hit = json!({"key":key, "revision":n.revision});
-            if n.data.get("pdf").is_some()
-                && let Some((_, pages)) = sections(&self.note(db, &key)?)
+            if (bytes > PREVIEW_LIMIT || n.data.get("pdf").is_some())
+                && let Some((unit, _, pages)) = portions(&self.note(db, &key)?)
             {
                 let matching: Vec<_> = pages
                     .iter()
@@ -206,7 +239,7 @@ impl Scope {
                     .map(|(i, _)| i + 1)
                     .collect();
                 if !matching.is_empty() {
-                    hit["pages"] = json!(matching);
+                    hit[format!("{unit}s")] = json!(matching);
                 }
             }
             hits.push(hit);
@@ -235,16 +268,10 @@ impl Scope {
                 if !(1..=READ_LIMIT).contains(&keys.len()) {
                     return denied;
                 }
-                let page = match args.get("page") {
-                    Some(p) if keys.len() == 1 => {
-                        let Some(p) = p.as_u64().and_then(|n| usize::try_from(n).ok()) else {
-                            return denied;
-                        };
-                        Some(p)
-                    }
-                    Some(_) => return denied,
-                    None => None,
-                };
+                let page = ["page", "part"].into_iter().find_map(|unit| {
+                    let number = usize::try_from(args.get(unit)?.as_u64()?).ok()?;
+                    (keys.len() == 1).then_some((unit, number))
+                });
                 if args.as_object().unwrap().len() != 1 + usize::from(page.is_some()) {
                     return denied;
                 }
@@ -256,10 +283,17 @@ impl Scope {
                     return denied;
                 };
                 for note in &notes {
-                    self.opened.insert(
-                        note["key"].as_str().unwrap().to_owned(),
-                        note["revision"].as_i64().unwrap(),
-                    );
+                    let key = note["key"].as_str().unwrap();
+                    self.opened
+                        .insert(key.to_owned(), note["revision"].as_i64().unwrap());
+                    if let (Some(n), Some(total)) = (note["part"].as_u64(), note["parts"].as_u64())
+                    {
+                        self.parts
+                            .entry(key.to_owned())
+                            .or_insert_with(|| (total, Default::default()))
+                            .1
+                            .insert(n);
+                    }
                 }
                 let mut result = json!({});
                 result["notes"] = Value::Array(notes);
@@ -277,7 +311,9 @@ fn page_tools_follow_the_selected_documents() {
     scope.add(json!({"key":"order","revision":1,"text":"bus","stale_inputs":[{"key":"hidden"}]}));
     assert!(scope.stale("order"));
     assert_eq!(scope.pdf_access(), (false, false));
-    scope.add(json!({"key":"pdf","revision":1,"text":"a".repeat(PDF_PREVIEW_LIMIT + 1),"pdf":{"pages":2}}));
+    scope.add(
+        json!({"key":"pdf","revision":1,"text":"a".repeat(PREVIEW_LIMIT + 1),"pdf":{"pages":2}}),
+    );
     assert_eq!(scope.len(), 2);
     assert_eq!(scope.pdf_access(), (true, true));
     assert!(!scope.stale("pdf"));
@@ -286,13 +322,13 @@ fn page_tools_follow_the_selected_documents() {
 #[cfg(target_os = "macos")]
 pub fn tools() -> [Value; 2] {
     [
-        json!({"name":"search","description":"Find selected notes by one nonempty, case-insensitive substring in key or text. Names and headings first. For more results repeat the query with offset set to next_offset. PDF hits include matching page numbers.",
+        json!({"name":"search","description":"Find selected notes by one nonempty, case-insensitive substring in key or text. Names and headings first. For more results repeat the query with offset set to next_offset. Long sources include matching page or part numbers. Open the relevant ones with read.",
             "inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1},"offset":{"type":"integer","minimum":0}},
                 "required":["query"],"additionalProperties":false}}),
-        json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long PDFs return a partial first page. For specific PDF text, use search then read with one key and the 1-based page number.",
+        json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long sources return just the first page or part. Use search, then read one key with a matching 1-based page (PDF) or part (text). Adjacent text parts overlap slightly. Check relevant parts before answering and flag any coverage gaps.",
             "inputSchema":{"type":"object","properties":{"keys":{
                 "type":"array","items":{"type":"string"},"minItems":1,"maxItems":READ_LIMIT},
-                "page":{"type":"integer","minimum":1}},
+                "page":{"type":"integer","minimum":1},"part":{"type":"integer","minimum":1}},
                 "required":["keys"],"additionalProperties":false}}),
     ]
 }

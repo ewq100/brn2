@@ -229,12 +229,19 @@ pub fn keep(
         .filter(|p| p["key"].as_str().is_some_and(|k| keys.contains(k)))
         .collect();
     let meta = turn.generation.as_ref().unwrap_or(&Value::Null);
-    let details = json!({
+    let mut details = json!({
         "origin":"conversation", "app_version":env!("CARGO_PKG_VERSION"),
         "answer_app_version":meta["app_version"], "instructions_version":meta["instructions_version"],
         "route":meta["route"],"agent":turn.agent,"model":turn.model,"effort":turn.effort,
         "edited_by_owner":text != turn.answer.trim()
     });
+    if let Some(parts) = meta["parts"].as_array() {
+        details["parts"] = parts
+            .iter()
+            .filter(|v| v["key"].as_str().is_some_and(|k| keys.contains(k)))
+            .cloned()
+            .collect();
+    }
     let body = if text.starts_with("# ") {
         text.to_owned()
     } else {

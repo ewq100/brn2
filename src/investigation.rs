@@ -244,9 +244,26 @@ pub fn ask_cancellable(
         _ => unreachable!(),
     };
     let mut warnings = Vec::new();
+    let mut parts = Vec::new();
+    for (key, (total, read)) in &scope.parts {
+        let revision = scope.opened[key];
+        parts.push(json!({"key":key, "revision":revision, "total":total, "read":read}));
+        if (read.len() as u64) < *total {
+            warnings.push(format!(
+                "Read {} of {total} parts of {key}@{revision}. Other parts may affect the answer.",
+                read.len()
+            ));
+            result["partial_read"] = json!(true);
+        }
+    }
+    if !parts.is_empty() {
+        result["parts"] = Value::Array(parts);
+    }
     if let Some(mut details) = provenance {
-        for field in ["agent", "model", "effort", "route"] {
-            details[field] = result[field].clone();
+        for field in ["agent", "model", "effort", "route", "parts"] {
+            if let Some(value) = result.get(field) {
+                details[field] = value.clone();
+            }
         }
         result[if chat { "generation" } else { "provenance" }] = details;
     }

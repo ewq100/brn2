@@ -891,6 +891,12 @@ Press **l** on the response to open the exact versions the agent read.
 The list comes from BRN's record of successful reads. A reference in the
 answer alone cannot put another note on the list.
 
+Long messages and notes reach the agent in 16 KiB parts. Adjacent parts
+overlap slightly so a phrase can cross a boundary. Search identifies the
+matching parts. If the agent has seen only some of them, BRN says how
+many it read. Writing details record the part numbers. Local reading and
+export still include the whole note.
+
 Selecting a PDF note also allows the provider to
 request its page images after reading the note. Selecting the parent email
 alone grants no access to the PDF pages. BRN takes the attachment number
@@ -947,8 +953,8 @@ figures and cite evidence for contradictions and unsupported claims.
 **l** opens the actual evidence list and **v** cycles inspected images.
 
 `checked.status` is `no_issues` when the reviewer reports no discrepancies,
-`findings` for a report to read, or `incomplete` if a source or previously
-inspected image was skipped. `checked.current` says whether the article and
+`findings` for a report to read, or `incomplete` if a source, numbered
+text part or previously inspected image was skipped. `checked.current` says whether the article and
 its evidence were still current at the end of the check. It is `null` if
 BRN couldn’t verify the versions. A **Historical check only** message
 flags newer evidence, even when the original article passed.
