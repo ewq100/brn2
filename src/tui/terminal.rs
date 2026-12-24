@@ -114,7 +114,7 @@ impl App<'_> {
                         &mut p.filter
                     } else if let Some(review) = &mut self.review {
                         review.input_mut()
-                    } else if self.page == Page::Chat && self.chat.keeping.is_none() {
+                    } else if self.chat_editor() {
                         &mut self.chat.draft
                     } else {
                         &mut self.input

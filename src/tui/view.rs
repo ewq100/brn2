@@ -15,6 +15,7 @@ mod reading;
 pub(super) use reading::Find;
 pub(super) type Panel = reading::Measured<'static>;
 mod review;
+mod setup;
 mod work;
 pub(super) use catchup::{change_detail, comparison};
 pub(super) use chat::Transcript;
@@ -165,7 +166,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
-    if app.comparison.is_some() {
+    if matches!(app.prompt, Some(Prompt::Agent(_))) {
+        setup::draw(frame, app, area);
+    } else if app.comparison.is_some() {
         catchup::draw_comparison(frame, app, area);
     } else if app.in_work() {
         work::draw(frame, app, area);

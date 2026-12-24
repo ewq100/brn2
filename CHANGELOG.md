@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Open **Setup** from your question. Check which clients and PDF tools
+  BRN found, switch clients and pick an effort without sending your draft.
+
 - Editing a passage preserves cited historical evidence for later reading
   and fact-checking. Applied suggestions also record the original BRN
   version and instruction ID when available.

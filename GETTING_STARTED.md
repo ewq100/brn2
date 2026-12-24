@@ -187,10 +187,12 @@ the order below.
    lines, then choose **Apply** or **Discard**. If BRN opens another
    summary first, update that one and come back to this article.
 
-To change the model or effort, press **A**. Pick Codex or Kiro with **Tab**
-before editing. Replace the model ID and effort, keeping a space between
-them. **Ctrl+W** clears the last word. **Enter** saves for this library.
-To reset a client, clear the whole field with **Ctrl+U** and press **Enter**.
+Click the model above the question or choose **Actions → Setup**.
+You can see which clients and PDF tools BRN found on this Mac.
+Click Codex or Kiro before editing. Click **Effort** to pick a level.
+You can also replace the model ID and effort, keeping a space between
+them. **Save** remembers this pair for your library. To reset a client,
+click **Reset** and **Save**. **Back** leaves your settings alone.
 BRN checks the combination when you send a request. Run `brn2 agent` to see
 both settings from the command line.
 

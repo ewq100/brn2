@@ -128,6 +128,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             }
         }
         if !checking {
+            if app.chat.history.turns.is_empty() {
+                action("F1 Setup", Target::Key(F(1)), SKY);
+            }
             action("^D New", Target::Control('d'), MUTED);
         }
     }
@@ -244,6 +247,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             format!("Last edit  ·  {action} {name} v{}", edit.revision),
             MINT,
         )
+    } else if !app.tools["agents"][agent.name].is_string() {
+        app.targets.push((status, Target::Key(F(1))));
+        (format!("{} not found  ·  F1 Setup", agent.name), GOLD)
     } else if narrow {
         ("Can read library notes and PDF pages".into(), MUTED)
     } else {
@@ -273,6 +279,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         )
     };
     controls::editor(frame, app, bar, caption, LILAC);
+    if !checking {
+        app.targets.push((row(bar, 0), Target::Key(F(1))));
+    }
     let send = if checking {
         "Waiting"
     } else if app.chat.draft.text.is_empty()

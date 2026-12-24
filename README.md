@@ -400,7 +400,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | U | Update the current article using the latest versions of its own sources. |
 | K | Review updates across the library, starting with notes whose sources are ready. |
 | S, D | Apply or discard a proposed article update. |
-| A | Edit the model ID and effort for a client. Tab switches clients before editing. |
+| F1 or A | Open Setup. Check local clients and PDF tools, change the model and pick an effort. |
 | F | Preview a fact check for the displayed article revision. Tab chooses the reviewer. Enter sends. |
 | d | See who wrote the article, the BRN version and its writing instructions. Works in history too. |
 | Tab | Switch Codex and Kiro in the agent prompt. Enter sends. |
@@ -881,12 +881,14 @@ cargo run -q --frozen -- --data-dir "$work" sources Status
 
 ### Choose the model and effort
 
-Press **A** or use **Ctrl+P** → **Agent settings**. Use **Tab** to pick
-the client before editing. The field contains the model ID, a space and the
-effort. **Ctrl+W** erases the last word. **Ctrl+U** clears to the start.
-**Enter** saves the pair for this library. Saving an empty field resets
-that client. **Esc** cancels. Ask, Write and Check show the settings before
-you send. The active client starts as Codex each time you launch BRN.
+Click the model above the question, choose **Actions → Setup** or press
+**F1**. In the Library, **A** opens the same screen. Setup checks for both
+clients and the local PDF tools. It never signs in or sends your question.
+Click the other client or press **Tab** before editing. Use **Effort** (F4)
+to choose a level, or edit the model ID and effort together, separated by a
+space. **Enter** saves the pair for this library. **Reset** then **Save**
+restores that client's defaults. **Esc** cancels. Your draft stays in place.
+The active client starts as Codex each time you launch BRN.
 
 ```sh
 brn2 agent

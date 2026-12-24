@@ -77,7 +77,7 @@ a               Ask about marked notes or the active one
 w               Write a cited article from those notes
 F               Check facts against original sources
 d               Writing details for this article revision
-A               Set each agent's model and effort
+F1 or A         Setup · check clients, model and effort
 Ctrl O          Pick evidence while composing
 Ctrl N          New line in agent prompt
 Ctrl A / E      Line start / end
@@ -792,20 +792,6 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
 
 fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
     let agent = &app.agent;
-    if matches!(mode, Prompt::Agent(_)) {
-        lines.push_line(
-            format!("{}  ·  {}", agent.model, agent.effort)
-                .fg(LILAC)
-                .bold(),
-        );
-        lines.push_line("Edit the model ID and effort below. Leave blank to reset.".fg(INK));
-        lines.push_line(format!("Effort  ·  {}", agent.efforts()).fg(SKY));
-        lines.push_line("");
-        lines.push_line(
-            "Saved for this library. BRN checks model access on the next request.".fg(MUTED),
-        );
-        return format!("Agent settings  /  {}", agent.name);
-    }
     let Some((key, note)) = app.visible_article() else {
         return "Article unavailable".to_owned();
     };

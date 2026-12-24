@@ -157,6 +157,7 @@ struct App<'a> {
     undo: Option<(String, i64)>,
     marked: BTreeMap<String, i64>,
     agent: Agent,
+    tools: serde_json::Value,
     pending: Option<JoinHandle<Turn>>,
     progress: Arc<crate::agent::Progress>,
     answer: String,
@@ -175,6 +176,7 @@ impl<'a> App<'a> {
         let mut app = Self {
             dir,
             agent: Agent::load(&db, "codex")?,
+            tools: crate::setup::doctor(dir),
             db,
             inbox: dir.join("Inbox"),
             imports: None,
@@ -417,7 +419,7 @@ impl<'a> App<'a> {
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
         text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
         if self.review.is_none()
-            && self.page != Page::Chat
+            && !self.chat_editor()
             && !matches!(self.prompt, Some(Prompt::Ask | Prompt::Capture))
         {
             text = text.replace(['\n', '\t'], " ");
@@ -436,11 +438,15 @@ impl<'a> App<'a> {
             if review.editing {
                 review.input_mut().insert(&text);
             }
-        } else if self.page == Page::Chat && self.chat.keeping.is_none() {
+        } else if self.chat_editor() {
             self.chat.draft.insert(&text);
         } else {
             self.input.insert(&text);
         }
+    }
+
+    fn chat_editor(&self) -> bool {
+        self.page == Page::Chat && self.chat.keeping.is_none() && self.prompt.is_none()
     }
 
     fn unsaved_capture(&self) -> bool {
@@ -530,12 +536,14 @@ impl<'a> App<'a> {
             self.work_key(key, width, warning)?;
         } else if let Some(index) = self.chat.keeping {
             self.keep_key(key, width, index)?;
-        } else if key.code == F(2) && self.prompt.is_none() {
+        } else if let Some(prompt) = self.prompt {
+            return self.prompt_key(prompt, key, width, warning);
+        } else if key.code == F(1) && self.pending.is_none() {
+            self.open_setup()?;
+        } else if key.code == F(2) {
             self.open_work(None)?;
         } else if self.page == Page::Chat {
             self.chat_key(key, width)?;
-        } else if let Some(prompt) = self.prompt {
-            return self.prompt_key(prompt, key, width, warning);
         } else {
             return self.library_key(key);
         }
@@ -603,6 +611,13 @@ impl<'a> App<'a> {
             Tab if prompt == Prompt::Ask => self.switch_agent()?,
             Tab if prompt == Prompt::Search => self.prompt = Some(Prompt::Words),
             Tab if prompt == Prompt::Words => self.prompt = Some(Prompt::Search),
+            F(4) if matches!(prompt, Prompt::Agent(_)) => {
+                self.picker = Some(Picker::effort(self));
+            }
+            F(5) if matches!(prompt, Prompt::Agent(_)) => {
+                self.input = Input::default();
+                self.notice = "Save to use the defaults".into();
+            }
             Tab if matches!(prompt, Prompt::Agent(_)) => {
                 if self.input.text != self.agent_input().text {
                     self.notice = "Save or cancel your changes first".into();
@@ -897,10 +912,7 @@ impl<'a> App<'a> {
                 self.article_key = article;
                 self.prompt(Prompt::Ask);
             }
-            Char('A') => {
-                self.agent = Agent::load(&self.db, self.agent.name)?;
-                self.prompt(Prompt::Agent(self.agent.name));
-            }
+            Char('A') => self.open_setup()?,
             Char('d') if self.visible_article().is_some() => self.prompt(Prompt::Details),
             Char('U') if self.can_refresh() => self.refresh_article()?,
             Char('U') => self.notice = "Open the current article to update it.".into(),

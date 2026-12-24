@@ -63,6 +63,42 @@ fn library(dir: &Path) -> App<'_> {
 }
 
 #[test]
+fn setup_from_a_question_keeps_the_draft_and_changes_effort_only_on_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    app.paste("When does it leave?");
+    press(&mut app, &[F(1)]);
+    let compact = draw(&mut app, 42, 10);
+    for wanted in ["Setup", "codex", "kiro", "Effort", "Reset", "Save", "Back"] {
+        assert!(compact.contains(wanted), "{wanted}\n{compact}");
+    }
+    click_text(&mut app, "Effort");
+    click_text(&mut app, "medium");
+    assert_eq!(app.input.text, "gpt-6.3-astra medium");
+    assert!(app.db.agent_settings("codex").unwrap().is_none());
+    press(&mut app, &[Esc]);
+    assert_eq!(app.chat.draft.text, "When does it leave?");
+    assert_eq!(app.agent.effort, "persistent");
+    click_text(&mut app, "Actions");
+    app.paste("setup");
+    press(&mut app, &[Enter, Tab, F(4)]);
+    app.paste("high");
+    press(&mut app, &[Enter, Enter]);
+    assert_eq!(app.agent.name, "kiro");
+    assert_eq!(app.agent.effort, "high");
+    assert!(app.prompt.is_none() && app.pending.is_none());
+    assert_eq!(app.chat.draft.text, "When does it leave?");
+    let other = Notes::open(dir.path()).unwrap();
+    assert_eq!(Agent::load(&other, "kiro").unwrap().effort, "high");
+    press(&mut app, &[F(1)]);
+    click_text(&mut app, "Reset");
+    assert_eq!(Agent::load(&other, "kiro").unwrap().effort, "high");
+    click_text(&mut app, "Enter Save");
+    assert!(other.agent_settings("kiro").unwrap().is_none());
+    assert_eq!(app.chat.draft.text, "When does it leave?");
+}
+
+#[test]
 fn change_settings_and_resume_the_same_prompt_without_sending() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

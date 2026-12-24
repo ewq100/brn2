@@ -126,7 +126,7 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
 pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: String, color: Color) {
     let input = if let Some(review) = &app.review {
         review.input()
-    } else if app.page == Page::Chat && app.chat.keeping.is_none() {
+    } else if app.chat_editor() {
         &app.chat.draft
     } else {
         &app.input
@@ -165,15 +165,8 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         app.targets.clear();
         #[cfg(target_os = "macos")]
         let page_label;
-        let agent_label;
         let (caption, hints) = match mode {
-            Prompt::Agent(_) => {
-                agent_label = format!("{}  ·  model ID and effort", app.agent.name);
-                (
-                    agent_label.as_str(),
-                    "Enter Save   Tab Agent   Esc Cancel   ^W Erase word   ^U Clear",
-                )
-            }
+            Prompt::Agent(_) => unreachable!("setup has its own form"),
             Prompt::Check | Prompt::Refresh | Prompt::Details => {
                 let area = inset(bar, 2, 0);
                 #[cfg(target_os = "macos")]
@@ -628,6 +621,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::ProjectName(_) => "Name this project",
         Kind::ForgetProject(_) => "Forget project?",
         Kind::Open => "Open note",
+        Kind::Effort => "Choose effort",
         Kind::Past(_) => "Past versions · read only",
         Kind::Evidence => "Toggle evidence",
         Kind::Links(_) if app.in_work() => "Documents & evidence",

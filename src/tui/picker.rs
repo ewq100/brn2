@@ -7,6 +7,7 @@ use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent};
 pub(super) enum Kind {
     Commands,
     ChatActions,
+    Effort,
     Scope(Vec<super::projects::Choice>),
     Members,
     Project {
@@ -48,6 +49,15 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub fn effort(app: &App) -> Self {
+        let current = app.input.text.split_whitespace().nth(1);
+        let levels = app.agent.efforts().split_whitespace();
+        let index = levels.clone().position(|e| Some(e) == current);
+        let mut picker = Self::notes(Kind::Effort, levels.map(str::to_owned).collect());
+        picker.selected = index.unwrap_or(0);
+        picker
+    }
+
     pub fn chat_actions(app: &App) -> Self {
         let mut actions = vec![('m', "My work · tasks and follow-ups")];
         if app
@@ -141,6 +151,7 @@ impl Picker {
                 ),
                 ('f', "Import a file"),
                 ('s', "Capture a note"),
+                ('1', "Setup · clients, model and effort"),
             ]);
         }
         #[cfg(target_os = "macos")]
@@ -268,7 +279,7 @@ impl Picker {
         if app.pending.is_some() {
             items.push(('x', "Stop agent"));
         } else {
-            items.push(('A', "Agent settings · model and effort"));
+            items.push(('A', "Agent settings · setup, model and effort"));
             if app.page != Page::History && app.selection().next().is_some() {
                 items.extend([('a', "Ask a question"), ('w', "Write a cited article")]);
             }
@@ -480,6 +491,17 @@ impl App<'_> {
         let i = picker.matches[picker.selected];
         match picker.kind {
             Kind::Commands => return Ok(shortcut.map(Char)),
+            Kind::Effort => {
+                let model = self
+                    .input
+                    .text
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or(&self.agent.model);
+                let text = format!("{model} {name}");
+                self.input = Input::default();
+                self.input.insert(&text);
+            }
             Kind::ChatActions => {
                 if let Some(key) = shortcut {
                     self.chat_command(key)?;
