@@ -3,6 +3,8 @@
 use super::{Batch, capture, capture_key, files};
 use crate::{Failure, Notes, input_error, storage};
 use std::collections::BTreeMap;
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -10,7 +12,17 @@ use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
 #[derive(Default)]
-struct Changes(BTreeMap<PathBuf, (SystemTime, u64, bool)>);
+struct Changes(BTreeMap<PathBuf, (FileState, bool)>);
+
+#[derive(PartialEq)]
+struct FileState {
+    modified: SystemTime,
+    size: u64,
+    // Copies can preserve both the size and modification date. A replacement
+    // changes the inode and an in-place edit changes the metadata timestamp.
+    #[cfg(unix)]
+    identity: (u64, i64, i64),
+}
 
 impl Changes {
     // A file must be stable on two consecutive passes. A change or a
@@ -25,12 +37,16 @@ impl Changes {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(e) => return Err(input_error(e)),
             };
-            let time = metadata.modified().map_err(input_error)?;
-            let len = metadata.len();
+            let state = FileState {
+                modified: metadata.modified().map_err(input_error)?,
+                size: metadata.len(),
+                #[cfg(unix)]
+                identity: (metadata.ino(), metadata.ctime(), metadata.ctime_nsec()),
+            };
             let last = self.0.get(&path);
-            let stable = last.is_some_and(|&(t, l, _)| (t, l) == (time, len));
-            next.insert(path.clone(), (time, len, stable));
-            if stable && last.is_some_and(|v| !v.2) {
+            let stable = last.is_some_and(|(previous, _)| previous == &state);
+            next.insert(path.clone(), (state, stable));
+            if stable && matches!(last, Some((_, false))) {
                 ready.push((key, path));
             }
         }
@@ -162,6 +178,30 @@ impl Drop for Watch {
             let _ = job.join();
         }
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn observe_an_atomic_replacement_even_when_the_size_and_date_are_preserved() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("test.eml");
+    let mut changes = Changes::default();
+    std::fs::write(&file, "old").unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    assert!(changes.ready(dir.path()).unwrap().is_empty());
+    assert_eq!(changes.ready(dir.path()).unwrap().len(), 1);
+    let replacement = dir.path().join(".temporary");
+    std::fs::write(&replacement, "new").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&replacement)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    std::fs::rename(replacement, &file).unwrap();
+    assert!(changes.ready(dir.path()).unwrap().is_empty());
+    assert_eq!(changes.ready(dir.path()).unwrap().len(), 1);
+    assert!(changes.ready(dir.path()).unwrap().is_empty());
 }
 
 #[test]

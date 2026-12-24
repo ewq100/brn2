@@ -58,6 +58,15 @@ def exercise(binary, sample, root):
         show(b"", b"email-Order-pdf-1")
         assert brn("read", "email-Order-pdf-1")["pdf"]["pages"] == 2
         assert brn("search", "22 November")["matches"][0]["key"] == "email-Order-pdf-1"
+        # A sync or copy can replace a capture while preserving its size and timestamp.
+        original = inbox / "Order.eml"
+        staged = inbox / ".incoming"
+        staged.write_bytes(original.read_bytes().replace(b"15 November", b"19 November"))
+        shutil.copystat(original, staged)
+        staged.replace(original)
+        wait_for("Missed replacement PDF", lambda: brn("read", "email-Order-pdf-1")["revision"] == 2)
+        assert "19 November" in brn("read", "email-Order")["text"]
+        assert "15 November" in brn("read", "email-Order", "1")["text"]
         show(b"I", b"Order")
         show(b"\x1b", b"email-Order")
         note = root / "Plan one (1).txt"

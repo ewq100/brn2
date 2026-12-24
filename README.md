@@ -177,8 +177,9 @@ usual `--data-dir DIR` prefix. BRN refuses to replace an existing file.
 
 The **Send to BRN** menu-bar helper writes files to the folder you chose.
 Use `brn2 tui "/path/to/captures"` to watch it for this session. The
-worker waits for a stable file size and modification time across two
-checks. Quit stops the worker. **I** shows the latest processing report.
+worker waits for a file to stay stable across two checks. It detects a
+replacement even if the size and modification date stay the same.
+Quit stops the worker. **I** shows the latest processing report.
 **i** can also import a path once. The shell's `inbox PATH` and the CLI
 command below each scan once. BRN leaves the input files in place.
 
