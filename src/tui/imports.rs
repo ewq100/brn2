@@ -122,10 +122,7 @@ impl App<'_> {
             return Ok(());
         }
         if self.page == Page::Chat && changed {
-            // The chat draft and scope live independently of the library list.
-            let current = self.key().map(str::to_owned);
-            self.reload(current.as_deref())?;
-            self.open_chat();
+            self.refresh_home()?;
         } else if idle && changed {
             let current = self.key().map(str::to_owned);
             self.reload(current.as_deref())?;

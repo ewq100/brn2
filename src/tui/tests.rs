@@ -39,9 +39,33 @@ fn save(db: &mut Notes, key: &str, base: i64, text: &str, inputs: &[(&str, i64)]
 }
 
 #[test]
+fn prompt_loads_names_only_and_library_reads_the_current_top_note() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    save(&mut db, "brief", 0, "Trip to the island", &[]);
+    save(&mut db, "Ferry", 0, "Pier 7", &[]);
+    let mut app = App::open(dir.path()).unwrap();
+    assert!(app.note.is_none() && app.brief.is_none());
+    assert!(draw(&mut app, 89, 24).contains("Ferry"));
+    app.paste("When does it leave?");
+    save(&mut db, "Schedule", 0, "Board by 14:30", &[]);
+    press(&mut app, &[Esc]);
+    assert_eq!(app.key(), Some("Schedule"));
+    assert_eq!(app.note.as_ref().unwrap().text, "Board by 14:30");
+    assert_eq!(app.brief.as_deref(), Some("Trip to the island"));
+    assert_eq!(app.chat.draft.text, "When does it leave?");
+}
+
+fn library(dir: &Path) -> App<'_> {
+    let mut app = App::open(dir).unwrap();
+    press(&mut app, &[Esc]);
+    app
+}
+
+#[test]
 fn change_settings_and_resume_the_same_prompt_without_sending() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "Friday", &[]);
     app.reload(None).unwrap();
     press(&mut app, &[Char('a')]);
@@ -66,7 +90,7 @@ fn change_settings_and_resume_the_same_prompt_without_sending() {
     assert_eq!(app.agent.name, "kiro");
     assert!(app.pending.is_none());
     drop(app);
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     press(&mut app, &[Char('A'), Tab]);
     assert_eq!(app.input.text, "claude-sonnet-5.5 high");
     app.input.erase(Char('u'));
@@ -79,7 +103,7 @@ fn change_settings_and_resume_the_same_prompt_without_sending() {
 #[cfg(target_os = "macos")]
 fn update_moves_to_the_outdated_source_first_and_stops_before_a_paid_turn() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "Gate A", &[]);
     for (name, source) in [("Guide", "Port"), ("Plan", "Guide")] {
         app.db
@@ -107,7 +131,7 @@ fn update_moves_to_the_outdated_source_first_and_stops_before_a_paid_turn() {
 #[cfg(target_os = "macos")]
 fn refresh_lists_only_current_direct_sources_and_rechecks_before_sending() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "22:40", &[]);
     save(&mut app.db, "Private", 0, "Other", &[]);
     app.db
@@ -158,7 +182,7 @@ fn refresh_lists_only_current_direct_sources_and_rechecks_before_sending() {
 #[cfg(target_os = "macos")]
 fn an_article_preview_can_be_discarded_and_cannot_overwrite_a_late_edit() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let mut other = Notes::open(dir.path()).unwrap();
     save(&mut app.db, "Port", 0, "Gate A", &[]);
     app.db
@@ -222,7 +246,7 @@ fn an_article_preview_can_be_discarded_and_cannot_overwrite_a_late_edit() {
 #[cfg(target_os = "macos")]
 fn an_article_update_previews_the_correction_before_applying_and_keeps_history() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Report", 0, "Gate A", &[]);
     app.db
         .save_article(
@@ -288,7 +312,7 @@ fn an_article_update_previews_the_correction_before_applying_and_keeps_history()
 #[cfg(target_os = "macos")]
 fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Report", 0, "Original", &[]);
     let details = serde_json::json!({
         "app_version":"0.2.0-example", "agent":"codex","model":"test-writer","effort":"high",
@@ -356,7 +380,7 @@ fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
 #[test]
 fn sources_compare_the_corrected_original_behind_two_summaries_only_once() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "Friday 23:10", &[]);
     save(&mut app.db, "Guide", 0, "Late sailing", &[("Port", 1)]);
     save(&mut app.db, "Plan", 0, "Late screening", &[("Port", 1)]);
@@ -399,7 +423,7 @@ fn sources_compare_the_corrected_original_behind_two_summaries_only_once() {
 #[test]
 fn browse_review_search_and_choose_agent_without_sending() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     assert!(draw(&mut app, 90, 24).contains("Welcome"));
     save(&mut app.db, "Delivery", 0, "22 November", &[]);
     save(&mut app.db, "Reply", 0, "Thanks", &[("Delivery", 1)]);
@@ -427,7 +451,7 @@ fn browse_review_search_and_choose_agent_without_sending() {
 #[test]
 fn scroll_wrapped_text_resize_and_signal_stop() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(
         &mut app.db,
         "Long",
@@ -453,7 +477,7 @@ fn scroll_wrapped_text_resize_and_signal_stop() {
 #[cfg(target_os = "macos")]
 fn a_stopped_article_never_saves_a_late_answer() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Delivery", 0, "22 November", &[]);
     press(&mut app, &[Char('R'), Char('w'), Char('A'), Enter]);
     assert!(draw(&mut app, 90, 24).contains("Write with codex  /  A"));
@@ -478,7 +502,7 @@ fn a_stopped_article_never_saves_a_late_answer() {
 #[test]
 fn end_and_search_reach_the_last_row_beyond_65535() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let text = format!("{}ZRX-401 from dock 73Q", "Item 000000\n".repeat(70_000));
     save(&mut app.db, "Big", 0, &text, &[]);
     save(&mut app.db, "Summary", 0, "See [[Big@1]]", &[]);
@@ -504,7 +528,7 @@ fn end_and_search_reach_the_last_row_beyond_65535() {
 #[test]
 fn a_phrase_at_the_boundary_of_two_large_reader_chunks_is_one_match() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let text = format!(
         "{}North Pier {}",
         "x".repeat(32_762),
@@ -525,7 +549,7 @@ fn a_phrase_at_the_boundary_of_two_large_reader_chunks_is_one_match() {
 #[test]
 fn search_reaches_the_end_of_one_very_long_wrapped_paragraph() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let text = format!("{}Dock 73Q", "abcdefghijkl ".repeat(66_000));
     save(&mut app.db, "Big", 0, &text, &[]);
     press(&mut app, &[Char('/')]);
@@ -539,7 +563,7 @@ fn search_reaches_the_end_of_one_very_long_wrapped_paragraph() {
 #[test]
 fn find_reveals_wrapped_matches_and_explains_escape() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let text = format!(
         "{}Gate 7 north\n{}GATE 7 west",
         "early\n".repeat(50),
@@ -566,7 +590,7 @@ fn find_reveals_wrapped_matches_and_explains_escape() {
 #[test]
 fn comparison_leads_with_edits_and_keeps_full_evidence_available() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let before = format!("Introduction\n{}Gate 7\n", "unchanged\n".repeat(100));
     save(&mut app.db, "Report", 0, &before, &[]);
     save(&mut app.db, "Reply", 0, "Draft", &[("Report", 1)]);
@@ -587,7 +611,7 @@ fn control(app: &mut App, key: char) {
 #[test]
 fn capture_resumes_rejects_a_collision_and_reopens_with_multiline_text() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     press(&mut app, &[Char('c')]);
     app.paste("Trip\r\n\tTallinn\r\nGate 8");
     press(&mut app, &[Backspace, Char('7'), Esc]);
@@ -615,7 +639,7 @@ fn capture_resumes_rejects_a_collision_and_reopens_with_multiline_text() {
 #[test]
 fn compose_edit_paste_and_resize_without_sending() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "Gate 7", &[]);
     press(&mut app, &[Char('R'), Char('a')]);
     app.paste("A🙂e\u{301}?");
@@ -657,7 +681,7 @@ fn unicode_matches_keep_original_byte_boundaries_and_display_style() {
     assert_eq!(&text[search::ranges(text, "i")[0].clone()], "İ");
     assert_eq!(&text[search::ranges(text, "e")[1].clone()], "e\u{301}");
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, text, &[]);
     press(&mut app, &[Char('/'), Char('ö'), Enter]);
     let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
@@ -691,7 +715,7 @@ fn cursor_moves_across_soft_wraps_and_exact_width_newlines() {
 #[test]
 fn command_picker_filters_and_note_jump_includes_older_notes() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Quarterly recap", 0, "archive", &[]);
     for i in 0..12 {
         save(&mut app.db, &format!("Order {i}"), 0, "working", &[]);
@@ -717,7 +741,7 @@ fn command_picker_filters_and_note_jump_includes_older_notes() {
 #[test]
 fn history_is_read_only_and_returns_to_current_text() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Delivery", 0, "first version", &[]);
     save(&mut app.db, "Delivery", 1, "second version", &[]);
     save(&mut app.db, "Delivery", 2, "current version", &[]);
@@ -734,7 +758,7 @@ fn history_is_read_only_and_returns_to_current_text() {
 #[test]
 fn sibling_attachment_keys_stay_distinct_at_80_columns() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let first = "outlook-7ae99d-pdf-1";
     let third = "outlook-7ae99d-pdf-3";
     // Neither two-cell emoji fits at the cut. The combining accent must stay.
@@ -763,7 +787,7 @@ fn sibling_attachment_keys_stay_distinct_at_80_columns() {
 #[test]
 fn narrow_pickers_keep_suffixes_and_choose_the_full_key() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let key = "outlook-7ae99d-monthly-shipment-pdf-3";
     save(&mut app.db, key, 0, "Manifest", &[]);
     save(&mut app.db, "Card", 0, &format!("[[{key}]]"), &[]);
@@ -792,7 +816,7 @@ fn narrow_pickers_keep_suffixes_and_choose_the_full_key() {
 #[test]
 fn evidence_picker_keeps_the_question_and_never_sends() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Request", 0, "15th", &[]);
     save(&mut app.db, "Delivery", 0, "22nd", &[]);
     press(&mut app, &[Char('R'), Char('a')]);
@@ -817,7 +841,7 @@ fn evidence_picker_keeps_the_question_and_never_sends() {
 #[test]
 fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, &"Line\n".repeat(90), &[]);
     save(
         &mut app.db,
@@ -868,7 +892,7 @@ fn home_keeps_an_older_brief_after_all_ten_recent_notes() {
     for i in 0..15 {
         save(&mut db, &format!("fresh-{i:02}"), 0, "Update", &[]);
     }
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let home = draw(&mut app, 110, 36);
     assert!(home.contains("Keep this in sight"));
     assert!(home.contains("RECENT  10"));
@@ -900,7 +924,7 @@ fn home_keeps_an_older_brief_after_all_ten_recent_notes() {
 #[test]
 fn markdown_preview_and_small_panes_keep_plain_text_available() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(
         &mut app.db,
         "brief",
@@ -931,7 +955,7 @@ fn markdown_preview_and_small_panes_keep_plain_text_available() {
 fn preview_of_an_old_pdf_uses_its_own_bytes_and_leaves_no_copy_after_quit() {
     use crate::notes::{Import, Pdf};
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     for (n, sign) in ["First", "Newer"].iter().enumerate() {
         let file = Import {
             path: "report.pdf".to_string(),
@@ -990,7 +1014,7 @@ fn preview_of_an_old_pdf_uses_its_own_bytes_and_leaves_no_copy_after_quit() {
 #[test]
 fn a_new_inbox_capture_cannot_displace_a_question_or_its_evidence() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Initial", 0, "Question target", &[]);
     app.reload(None).unwrap();
     press(&mut app, &[Char('a')]);
@@ -1014,7 +1038,7 @@ fn a_new_inbox_capture_cannot_displace_a_question_or_its_evidence() {
 #[cfg(target_os = "macos")]
 fn view_only_the_recorded_pages_of_an_answer_or_saved_source() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Report", 0, "Original", &[]);
     app.db
         .save_article(
@@ -1095,7 +1119,7 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
         image
     };
 
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     app.reload(Some(key)).unwrap();
     press(&mut app, &[Char('p'), Char('3'), Enter]);
     assert!(draw(&mut app, 42, 10).contains("Enter a page from 1 to 2"));
@@ -1106,7 +1130,7 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
     drop(app);
     assert!(!current.exists());
 
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     app.reload(Some(key)).unwrap();
     press(&mut app, &[Char('h'), Char('p'), Char('2'), Enter, Esc]);
     let history = check(&mut app, &expected, "v1 · page 2 · p");
@@ -1150,7 +1174,7 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
 #[cfg(target_os = "macos")]
 fn failed_question_reopens_for_the_original_notes_without_replacing_a_paused_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "Friday", &[]);
     save(&mut app.db, "Other", 0, "Monday", &[]);
     app.reload(Some("Other")).unwrap();
@@ -1186,7 +1210,7 @@ fn failed_question_reopens_for_the_original_notes_without_replacing_a_paused_dra
 #[cfg(target_os = "macos")]
 fn failed_article_reopens_only_the_owners_instruction_for_the_same_target() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "Friday", &[]);
     app.reload(None).unwrap();
     press(&mut app, &[Char(' '), Char('w'), Char('A'), Enter]);
@@ -1216,7 +1240,7 @@ fn failed_article_reopens_only_the_owners_instruction_for_the_same_target() {
 #[cfg(target_os = "macos")]
 fn a_rejected_article_keeps_the_request_and_previous_answer() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Report", 0, "Draft", &[]);
     save(&mut app.db, "Brief", 0, "Owner text", &[]);
     app.reload(Some("Report")).unwrap();
@@ -1237,7 +1261,7 @@ fn a_rejected_article_keeps_the_request_and_previous_answer() {
 #[cfg(target_os = "macos")]
 fn a_background_change_cannot_replace_the_marked_evidence_at_send() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Report", 0, "Original", &[]);
     app.reload(None).unwrap();
     press(&mut app, &[Char(' '), Char('a')]);
@@ -1255,7 +1279,7 @@ fn a_background_change_cannot_replace_the_marked_evidence_at_send() {
 #[cfg(target_os = "macos")]
 fn answer_opens_only_recorded_revisions_and_returns_to_the_same_scroll() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Invented", 0, "Outside the selection", &[]);
     save(&mut app.db, "Unopened", 0, "Selected only", &[]);
     save(&mut app.db, "Order", 0, "Original delivery", &[]);
@@ -1313,7 +1337,7 @@ fn answer_opens_only_recorded_revisions_and_returns_to_the_same_scroll() {
 #[cfg(target_os = "macos")]
 fn failed_or_stopped_turns_leave_no_answer_links() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "Original", &[]);
     app.reload(None).unwrap();
     for stop in [false, true] {
@@ -1338,7 +1362,7 @@ fn failed_or_stopped_turns_leave_no_answer_links() {
 #[test]
 fn follow_citation_and_backlink_then_restore_the_search_and_evidence() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Report", 0, "Confirmed 22 November", &[]);
     save(&mut app.db, "Report", 1, "Moved to 30 November", &[]);
     save(&mut app.db, "Request", 0, "New date? [[Report]]", &[]);
@@ -1383,7 +1407,7 @@ fn follow_citation_and_backlink_then_restore_the_search_and_evidence() {
 #[test]
 fn compact_link_picker_filters_missing_targets_and_honors_the_displayed_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "Original terms", &[]);
     save(
         &mut app.db,
@@ -1417,7 +1441,7 @@ fn compact_link_picker_filters_missing_targets_and_honors_the_displayed_revision
 #[test]
 fn history_links_come_from_the_displayed_text_and_empty_picker_is_dismissible() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Old", 0, "Archived offer", &[]);
     save(&mut app.db, "Plan", 0, "See [[Old]]", &[]);
     save(&mut app.db, "Plan", 1, "No longer relevant", &[]);
@@ -1468,7 +1492,7 @@ fn click_text(app: &mut App, label: &str) {
 #[test]
 fn click_to_edit_and_choose_evidence_preserves_the_multiline_prompt() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "Friday", &[]);
     save(&mut app.db, "Reply", 0, "Draft", &[]);
     app.reload(None).unwrap();
@@ -1489,7 +1513,7 @@ fn click_to_edit_and_choose_evidence_preserves_the_multiline_prompt() {
 #[cfg(target_os = "macos")]
 fn live_status_stop_edit_and_copy_only_the_reply() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Order", 0, "# Original", &[]);
     save(&mut app.db, "Order", 1, "# New", &[]);
     app.reload(None).unwrap();
@@ -1540,7 +1564,7 @@ fn chat_exchange() -> notes::Exchange {
 #[cfg(target_os = "macos")]
 fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "22:40", &[]);
     let mut turn = chat_exchange();
     turn.answer = "Ferry 22:40 [[Port@1]]".into();
@@ -1584,7 +1608,7 @@ fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_d
 #[cfg(target_os = "macos")]
 fn keep_refuses_an_unopened_citation_and_cancel_preserves_the_original_chat() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "22:40", &[]);
     save(&mut app.db, "Unopened", 0, "Irrelevant", &[]);
     app.open_chat();
@@ -1640,7 +1664,6 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
     save(&mut db, "Port", 1, "22:30", &[]);
     drop(db);
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     click_text(&mut app, "Resume");
     app.paste("pÕHJA");
     let found = draw(&mut app, 90, 22);
@@ -1686,7 +1709,7 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
 #[test]
 fn common_chat_actions_fit_on_a_small_terminal_with_a_saved_answer() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "22:40", &[]);
     app.reload(None).unwrap();
     app.open_chat();
@@ -1729,7 +1752,6 @@ fn common_chat_actions_fit_on_a_small_terminal_with_a_saved_answer() {
 fn ask_first_keeps_typing_and_paste_out_of_library_shortcuts() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     assert!(draw(&mut app, 42, 10).contains("Welcome"));
     press(
         &mut app,
@@ -1758,7 +1780,7 @@ fn ask_first_keeps_typing_and_paste_out_of_library_shortcuts() {
 #[test]
 fn cited_passages_jump_to_exact_quotes_and_find_stays_in_the_open_revision() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let original = format!(
         "Top of long report\n{}Last sailing from Põhja 22:40.\n{}End · Põhja",
         "Detail\n".repeat(90),
@@ -1812,7 +1834,7 @@ fn cited_passages_jump_to_exact_quotes_and_find_stays_in_the_open_revision() {
 #[test]
 fn two_quotes_of_the_same_source_never_jump_to_the_wrong_one() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "Opening day.\nClosing day.", &[]);
     let mut turn = chat_exchange();
     turn.answer = "“Opening day” [[Port@1]] or “Closing day” [[Port@1]]?".into();
@@ -1826,7 +1848,7 @@ fn two_quotes_of_the_same_source_never_jump_to_the_wrong_one() {
 #[test]
 fn click_a_saved_citation_keeps_the_library_search_and_scroll_when_returning() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "Original", &[]);
     save(
         &mut app.db,
@@ -1858,7 +1880,7 @@ fn click_a_saved_citation_keeps_the_library_search_and_scroll_when_returning() {
 #[test]
 fn conversation_citations_use_actual_opens_and_keep_the_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "22:40 in the original", &[]);
     save(&mut app.db, "Unopened", 0, "Confidential", &[]);
     app.reload(None).unwrap();
@@ -1908,7 +1930,7 @@ fn conversation_citations_use_actual_opens_and_keep_the_draft() {
 #[test]
 fn switching_scope_and_temporary_mode_starts_fresh_without_relabeling_history() {
     let home = tempfile::tempdir().unwrap();
-    let mut app = App::open(home.path()).unwrap();
+    let mut app = library(home.path());
     for key in ["Port", "Programme", "Private"] {
         save(&mut app.db, key, 0, "text", &[]);
     }
@@ -1948,7 +1970,6 @@ fn switching_scope_and_temporary_mode_starts_fresh_without_relabeling_history() 
 fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
     let home = tempfile::tempdir().unwrap();
     let mut app = App::open(home.path()).unwrap();
-    app.open_chat();
     app.paste("What changed?");
     app.chat.sending = Some(std::mem::take(&mut app.chat.draft));
     app.progress
@@ -1981,7 +2002,7 @@ fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
 #[cfg(target_os = "macos")]
 fn a_library_answer_can_continue_without_widening_or_saving_the_selection() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "22:40", &[]);
     save(&mut app.db, "Other", 0, "Elsewhere", &[]);
     app.reload(Some("Port")).unwrap();
@@ -2010,7 +2031,6 @@ fn a_library_answer_can_continue_without_widening_or_saving_the_selection() {
 fn comparisons_align_in_chat_and_leave_the_original_answer_intact() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     let mut turn = chat_exchange();
     let raw = "| Start | Gate | Margin |\n|---|---|---|\n| 20:45 | 22:39 | 1 min |\n| 21:00 | 22:54 | 14 min late |";
     turn.answer = raw.into();
@@ -2026,7 +2046,7 @@ fn comparisons_align_in_chat_and_leave_the_original_answer_intact() {
 #[test]
 fn edit_a_passage_from_chat_review_apply_and_undo_without_losing_the_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let original = "# North Pier\n\nFriday 21:00\n\nCredit Mira Tamm.\n";
     save(&mut app.db, "Programme", 0, original, &[]);
     save(&mut app.db, "Printer", 0, "Open", &[]);
@@ -2078,7 +2098,7 @@ fn programme_edit() -> notes::Exchange {
 #[test]
 fn a_reviewed_suggestion_links_to_the_saved_revision_after_restart_and_undo_checks_for_changes() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Friday 21:00.", &[]);
     save(&mut app.db, "Port", 0, "22:40", &[]);
     app.open_chat();
@@ -2103,7 +2123,6 @@ fn a_reviewed_suggestion_links_to_the_saved_revision_after_restart_and_undo_chec
     assert_eq!(record.writer.unwrap()["edited_by_owner"], true);
     drop(app);
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     app.resume_chat(1, None).unwrap();
     let view = draw(&mut app, 90, 22);
     assert!(!view.contains("Review edit") && !view.contains("^Q Review"));
@@ -2123,7 +2142,7 @@ fn a_reviewed_suggestion_links_to_the_saved_revision_after_restart_and_undo_chec
 #[test]
 fn late_evidence_changes_block_apply_even_in_a_temporary_conversation() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Friday 21:00.", &[]);
     save(&mut app.db, "Port", 0, "22:40", &[]);
     app.open_chat();
@@ -2143,7 +2162,7 @@ fn late_evidence_changes_block_apply_even_in_a_temporary_conversation() {
 #[test]
 fn a_linked_passage_can_start_an_editable_rewrite_request_without_an_agent_call() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(
         &mut app.db,
         "Port",
@@ -2176,7 +2195,7 @@ fn a_linked_passage_can_start_an_editable_rewrite_request_without_an_agent_call(
 #[test]
 fn temporary_edits_keep_the_text_and_credit_without_the_question_or_its_evidence() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Friday 21:00.", &[]);
     save(&mut app.db, "Port", 0, "22:40", &[]);
     app.open_chat();
@@ -2205,7 +2224,7 @@ fn temporary_edits_keep_the_text_and_credit_without_the_question_or_its_evidence
 #[test]
 fn edit_the_second_matching_passage_with_unicode_and_windows_line_endings() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let part = "Õhtu 🌙\r\nStart 21:00";
     let original = format!("{part}\r\n\r\n{part}\r\n");
     save(&mut app.db, "Programme", 0, &original, &[]);
@@ -2230,7 +2249,7 @@ fn edit_the_second_matching_passage_with_unicode_and_windows_line_endings() {
 #[test]
 fn a_local_passage_edit_keeps_the_article_sources_and_undo_restores_the_original_writer() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "22:40", &[]);
     let provenance = serde_json::json!({"model":"sample","written_revision":1});
     app.db
@@ -2266,7 +2285,7 @@ fn a_local_passage_edit_keeps_the_article_sources_and_undo_restores_the_original
 #[test]
 fn the_edit_picker_prioritizes_opened_documents_and_excludes_originals_and_out_of_scope_notes() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "A private note", 0, "no", &[]);
     save(&mut app.db, "Other", 0, "yes", &[]);
     save(&mut app.db, "Port", 0, "Ferry at 22:40.", &[]);
@@ -2322,7 +2341,7 @@ fn the_edit_picker_prioritizes_opened_documents_and_excludes_originals_and_out_o
 #[test]
 fn unchanged_lines_do_not_get_deletion_or_insertion_markers_in_review() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let text = "Õhtu 🌙\nFriday at 21:00 · The Breakwater\nNo trailers.";
     save(&mut app.db, "Programme", 0, text, &[]);
     app.open_chat();
@@ -2341,7 +2360,7 @@ fn unchanged_lines_do_not_get_deletion_or_insertion_markers_in_review() {
 #[test]
 fn the_passage_filter_places_the_caret_at_the_first_literal_match() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     let original = format!(
         "İstanbul 🌙 at 21:00 · The Breakwater\n{}",
         "No trailers. ".repeat(9)
@@ -2365,7 +2384,7 @@ fn the_passage_filter_places_the_caret_at_the_first_literal_match() {
 #[test]
 fn track_work_with_clicks_then_record_proof_and_reopen_while_preserving_the_question() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Friday at 20:30", &[]);
     save(
         &mut app.db,
@@ -2420,7 +2439,6 @@ fn track_work_with_clicks_then_record_proof_and_reopen_while_preserving_the_ques
 fn small_work_view_supports_keyboard_only_creation_and_protects_late_edits() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     press(&mut app, &[F(2), Char('n')]);
     app.paste("Check the draft");
     assert!(draw(&mut app, 42, 10).contains("Check the draft"));
@@ -2446,7 +2464,7 @@ fn small_work_view_supports_keyboard_only_creation_and_protects_late_edits() {
 #[test]
 fn a_suggested_task_is_a_draft_until_saved_and_can_be_reopened_from_chat() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Friday", &[]);
     app.open_chat();
     let turn=serde_json::from_value(serde_json::json!({
@@ -2478,7 +2496,6 @@ fn a_suggested_task_is_a_draft_until_saved_and_can_be_reopened_from_chat() {
     assert_eq!(app.chat.draft.text, "What else?");
     assert!(!app.in_work());
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     app.resume_chat(1, None).unwrap();
     click_text(&mut app, "View task");
     assert!(draw(&mut app, 90, 22).contains("Waiting on Mira"));
@@ -2489,7 +2506,6 @@ fn a_suggested_task_is_a_draft_until_saved_and_can_be_reopened_from_chat() {
 fn wide_work_view_wraps_titles_and_returns_to_the_draft_in_one_click() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     app.paste("Where were we?");
     press(&mut app, &[F(2), Char('n')]);
     app.paste("Send the final programme to the printer");
@@ -2505,7 +2521,7 @@ fn wide_work_view_wraps_titles_and_returns_to_the_draft_in_one_click() {
 #[test]
 fn corrected_receipt_surfaces_while_reading_and_both_versions_remain_reachable() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Friday at nine", &[]);
     save(&mut app.db, "Receipt", 0, "Delivery accepted", &[]);
     let run = |db: &mut Notes, args: &[&str]| {
@@ -2573,7 +2589,7 @@ fn corrected_receipt_surfaces_while_reading_and_both_versions_remain_reachable()
 #[test]
 fn an_older_version_is_an_explicit_choice_and_the_form_guards_the_current_document() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Report", 0, "First", &[]);
     save(&mut app.db, "Report", 1, "Second", &[]);
     app.open_chat();
@@ -2607,7 +2623,7 @@ fn an_older_version_is_an_explicit_choice_and_the_form_guards_the_current_docume
 #[test]
 fn choose_receipts_by_subject_or_sender_and_never_switch_the_preview_after_selection() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(
         &mut app.db,
         "outlook-7fa3",
@@ -2649,7 +2665,7 @@ fn choose_receipts_by_subject_or_sender_and_never_switch_the_preview_after_selec
 #[test]
 fn track_from_a_citation_keep_related_tasks_together_and_return_to_the_same_conversation() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Keep this open", &[]);
     save(&mut app.db, "Schedule", 0, "No related work", &[]);
     app.open_chat();
@@ -2688,7 +2704,7 @@ fn track_from_a_citation_keep_related_tasks_together_and_return_to_the_same_conv
 #[test]
 fn compare_finds_the_changed_email_behind_a_summary_even_if_its_text_has_no_link() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Receipt", 0, "Arrived", &[]);
     save(&mut app.db, "Summary", 0, "Confirmed", &[("Receipt", 1)]);
     app.open_chat();
@@ -2720,7 +2736,6 @@ fn compare_finds_the_changed_email_behind_a_summary_even_if_its_text_has_no_link
 fn long_tasks_show_the_whole_draft_and_the_owner_can_clear_a_name_with_a_click() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     click_text(&mut app, "Track a task");
     let title = "Send the complete programme with revised credits, the latest departure and the movie time to North Pier Cinema";
     app.paste(title);
@@ -2739,7 +2754,6 @@ fn long_tasks_show_the_whole_draft_and_the_owner_can_clear_a_name_with_a_click()
 fn a_temporary_chat_can_save_a_task_without_storing_the_request_or_its_origin() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     control(&mut app, 't');
     assert!(app.chat.history.temporary);
     let turn = serde_json::from_value(serde_json::json!({
@@ -2755,7 +2769,7 @@ fn a_temporary_chat_can_save_a_task_without_storing_the_request_or_its_origin() 
     assert!(draw(&mut app, 90, 22).contains("Waiting on Lina"));
     click_text(&mut app, "View task");
     assert!(app.in_work() && app.work.form.is_none());
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     assert!(app.db.conversations().unwrap().is_empty());
     assert_eq!(app.db.work_list().unwrap().len(), 1);
     let row = app.db.work_record("Work-1").unwrap();
@@ -2773,7 +2787,7 @@ fn a_temporary_chat_can_save_a_task_without_storing_the_request_or_its_origin() 
 #[test]
 fn a_busy_catch_up_jumps_to_new_notes_and_finds_a_frozen_change_without_losing_a_question() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Port", 0, "Friday 23:10", &[]);
     app.open_chat();
     press(&mut app, &[F(3), F(4), Esc]);
@@ -2821,7 +2835,6 @@ fn catch_up_shows_the_exact_edit_preserves_a_draft_and_marks_only_the_displayed_
     let mut db = Notes::open(dir.path()).unwrap();
     save(&mut db, "Programme", 0, "Friday at 21:00.", &[]);
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     click_text(&mut app, "What changed since I last checked?");
     click_text(&mut app, "Mark reviewed");
     assert!(draw(&mut app, 90, 22).contains("You're caught up"));
@@ -2864,7 +2877,7 @@ fn catch_up_shows_the_exact_edit_preserves_a_draft_and_marks_only_the_displayed_
 #[test]
 fn compact_catch_up_works_by_keyboard_and_cannot_clear_a_different_scope() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     for i in 0..15 {
         save(&mut app.db, &format!("Agenda-{i}"), 0, "Agenda text", &[]);
     }
@@ -2900,7 +2913,7 @@ fn compact_catch_up_works_by_keyboard_and_cannot_clear_a_different_scope() {
 #[test]
 fn catch_up_lets_me_inspect_an_intermediate_save_even_after_a_restore() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Schedule", 0, "Original start", &[]);
     save(
         &mut app.db,
@@ -2935,7 +2948,7 @@ fn catch_up_lets_me_inspect_an_intermediate_save_even_after_a_restore() {
 #[cfg(target_os = "macos")]
 fn a_catch_up_question_can_refer_to_the_visible_change_without_sending_the_old_text() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Programme", 0, "Wording that was removed", &[]);
     app.open_chat();
     press(&mut app, &[F(3), F(4), Esc]);
@@ -2962,7 +2975,7 @@ fn a_catch_up_question_can_refer_to_the_visible_change_without_sending_the_old_t
 #[test]
 fn another_window_reviewing_the_changes_never_marks_a_later_arrival_for_me() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(&mut app.db, "Receipt", 0, "Approved", &[]);
     app.open_chat();
     press(&mut app, &[F(3)]);
@@ -2992,7 +3005,7 @@ fn another_window_reviewing_the_changes_never_marks_a_later_arrival_for_me() {
 #[test]
 fn quoting_a_change_is_an_explicit_editable_draft_and_never_opens_or_sends_another_version() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     save(
         &mut app.db,
         "Programme",
@@ -3036,7 +3049,7 @@ fn quoting_a_change_is_an_explicit_editable_draft_and_never_opens_or_sends_anoth
 #[test]
 fn build_edit_and_forget_a_project_from_the_question_without_losing_a_draft() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = App::open(dir.path()).unwrap();
+    let mut app = library(dir.path());
     for key in ["Desk", "Permit", "Personal"] {
         save(&mut app.db, key, 0, "Demo", &[]);
     }
@@ -3071,7 +3084,6 @@ fn build_edit_and_forget_a_project_from_the_question_without_losing_a_draft() {
     assert!(app.chat.history.temporary);
     drop(app);
     let mut app = App::open(dir.path()).unwrap();
-    app.open_chat();
     control(&mut app, 'o');
     app.paste("Pier");
     press(&mut app, &[Enter]);

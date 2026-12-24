@@ -267,14 +267,14 @@ impl App<'_> {
             && self.trail.is_empty()
             && matches!(self.page, Page::Chat | Page::Note)
         {
-            let chat = self.page == Page::Chat;
+            if self.page == Page::Chat {
+                return self.refresh_home();
+            }
             let name = self.key().map(str::to_owned);
             let position = (self.reading, self.scroll, self.find.pause());
             let revision = self.reader_revision();
             self.reload(name.as_deref())?;
-            if chat {
-                self.open_chat();
-            } else if revision == self.reader_revision() {
+            if revision == self.reader_revision() {
                 (self.reading, self.scroll, self.find) = position;
             }
         }

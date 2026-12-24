@@ -274,14 +274,7 @@ impl App<'_> {
         }
         let width = usize::from(width - 4);
         match key.code {
-            Esc => {
-                let current = self.key().map(str::to_owned);
-                if self.inbox_changed {
-                    self.reload(current.as_deref())?;
-                } else {
-                    self.select(self.index)?;
-                }
-            }
+            Esc => self.enter_library()?,
             Enter => self.send_chat()?,
             F(5) => self.chat_command('5')?,
             Tab if self.pending.is_none() => self.switch_agent()?,
@@ -379,7 +372,7 @@ impl App<'_> {
                 });
             }
             'f' | 's' => {
-                self.select(self.index)?;
+                self.enter_library()?;
                 self.prompt(if c == 'f' {
                     Prompt::Import
                 } else {

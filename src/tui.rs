@@ -173,11 +173,11 @@ impl<'a> App<'a> {
             query: None,
             index: 0,
             note: None,
-            page: Page::Note,
+            page: Page::Chat,
             chat: chat::Chat::new(Default::default()),
             work: work::Desk::default(),
             review: None,
-            reading: false,
+            reading: true,
             picker: None,
             history: None,
             trail: vec![],
@@ -212,8 +212,25 @@ impl<'a> App<'a> {
             #[cfg(target_os = "macos")]
             article: None,
         };
-        app.reload(None)?;
+        app.refresh_home()?;
         Ok(app)
+    }
+
+    fn refresh_home(&mut self) -> Result<(), Failure> {
+        self.work.reload(&self.db, None)?;
+        if self.note.is_none() && self.query.is_none() {
+            self.keys = self.db.recent()?.into_iter().map(|(key, _)| key).collect();
+        }
+        Ok(())
+    }
+
+    fn enter_library(&mut self) -> Result<(), Failure> {
+        let current = self
+            .note
+            .as_ref()
+            .and_then(|_| self.key())
+            .map(str::to_owned);
+        self.reload(current.as_deref())
     }
 
     fn key(&self) -> Option<&str> {
@@ -1200,7 +1217,6 @@ pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
         app.inbox = folder.to_owned();
     }
     app.imports = Some(crate::inbox::watch::Watch::start(dir, app.inbox.clone())?);
-    app.open_chat();
     let result = run(&mut app);
     let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
