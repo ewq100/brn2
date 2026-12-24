@@ -4,6 +4,7 @@ use super::{Error, Notes};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Source {
@@ -38,6 +39,41 @@ pub struct Exchange {
 }
 
 impl Exchange {
+    pub fn cites(&self, source: &Source) -> bool {
+        crate::references::in_text(&self.answer)
+            .any(|(key, revision)| key == source.key && revision == Some(source.revision))
+    }
+
+    // A broad read may include unrelated notes. Prefer the actual citations,
+    // falling back to opened evidence for answers with no matching citations.
+    pub fn evidence(&self) -> impl Iterator<Item = &Source> {
+        let cited = self.opened.iter().any(|s| self.cites(s));
+        self.opened.iter().filter(move |s| !cited || self.cites(s))
+    }
+
+    pub fn changed_sources(&self, db: &Notes) -> Result<BTreeMap<String, i64>, Error> {
+        let mut changes = BTreeMap::new();
+        for source in self.evidence() {
+            let (now, stale) = db.evidence_status(&source.key, source.revision)?;
+            if now != source.revision {
+                changes.insert(source.key.clone(), now);
+            }
+            // An answer may compare an old summary with the corrected original.
+            if stale {
+                for i in db.changed_inputs(&source.key, source.revision)? {
+                    if !self
+                        .opened
+                        .iter()
+                        .any(|s| s.key == i.key && s.revision == i.current)
+                    {
+                        changes.insert(i.key, i.current);
+                    }
+                }
+            }
+        }
+        Ok(changes)
+    }
+
     pub fn pending(&self) -> bool {
         (self.proposal.is_some() && self.applied.is_none())
             || (self.task.is_some() && self.tracked.is_none())

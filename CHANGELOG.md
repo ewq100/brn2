@@ -59,6 +59,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
   to check its sources or ask a follow-up. With a draft, Recall quotes
   a passage from the same scope without switching conversations. Long
   conversations reuse their on-screen layout while you type.
+- Chat watches for corrections behind the selected or latest answer.
+  Inspect its sources or draft a recheck, even after a restart.
 
 - Sources compares corrections behind a summary. Browse evidence opens
   the recorded or newer version. Library questions can follow these

@@ -188,6 +188,8 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         let link = &visit.link;
         let direction = if link.relation == crate::notes::Relation::Dependent {
             "Used by"
+        } else if link.relation == crate::notes::Relation::Updated {
+            "Updated"
         } else if link.relation == crate::notes::Relation::Source {
             "Source"
         } else if matches!(visit.from, Page::Answer | Page::Chat) {

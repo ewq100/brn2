@@ -1819,6 +1819,102 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
 }
 
 #[test]
+fn live_source_changes_keep_drafts_and_recheck_the_answer_without_sending() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    save(&mut db, "Notice", 0, "22:40", &[]);
+    save(&mut db, "Port", 0, "Ferry 22:40", &[("Notice", 1)]);
+    save(&mut db, "Weather", 0, "Sun", &[]);
+    let mut chat = notes::Conversation::default();
+    let mut answer = chat_exchange();
+    answer.opened.push(notes::work::Source {
+        key: "Weather".into(),
+        revision: 1,
+    });
+    db.remember(&mut chat, answer).unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    app.resume_chat(1, None).unwrap();
+    assert!(!draw(&mut app, 42, 10).contains("Recheck"));
+    save(&mut db, "Weather", 1, "Rain", &[]);
+    assert!(app.check_work());
+    assert!(!draw(&mut app, 42, 10).contains("Recheck"));
+    app.paste("My follow-up");
+    save(&mut db, "Notice", 1, "22:25", &[]);
+    assert!(app.check_work());
+    let view = draw(&mut app, 42, 10);
+    assert!(
+        view.contains("Sources changed") && view.contains("Inspect"),
+        "{view}"
+    );
+    click_text(&mut app, "Inspect");
+    let list = draw(&mut app, 90, 22);
+    for label in ["Cited  Port", "Opened  Weather", "Updated  Notice"] {
+        assert!(list.contains(label), "{list}");
+    }
+    click_text(&mut app, "Updated  Notice");
+    assert_eq!(app.reader_revision(), Some(("Notice".into(), 2)));
+    press(&mut app, &[Esc, F(6)]);
+    assert_eq!(app.chat.draft.text, "My follow-up");
+    control(&mut app, 'u');
+    let view = draw(&mut app, 42, 10);
+    assert!(view.contains("Recheck"), "{view}");
+    click_text(&mut app, "Recheck");
+    assert!(app.chat.draft.text.contains("Recheck") && app.pending.is_none());
+    #[cfg(target_os = "macos")]
+    {
+        let prompt = app.chat.turn_prompt(&app.chat.draft.text);
+        assert!(
+            prompt.contains("Port") && !prompt.contains("Weather"),
+            "{prompt}"
+        );
+    }
+    assert_eq!(db.conversation(1).unwrap().turns.len(), 1);
+    control(&mut app, 'u');
+    press(&mut app, &[F(6)]);
+    assert!(app.chat.draft.text.contains("Recheck"));
+    control(&mut app, 'u');
+    let mut updated = chat_exchange();
+    updated.answer = "Port listed 22:40 [[Port@1]]. The new notice says 22:25 [[Notice@2]].".into();
+    updated.opened.push(notes::work::Source {
+        key: "Notice".into(),
+        revision: 2,
+    });
+    db.remember(&mut chat, updated).unwrap();
+    app.resume_chat(1, None).unwrap();
+    assert!(!draw(&mut app, 90, 22).contains("Sources changed"));
+    app.resume_chat(1, Some((0, "22:40".into()))).unwrap();
+    assert!(draw(&mut app, 90, 22).contains("Recheck"));
+    click_text(&mut app, "Latest");
+    assert!(!draw(&mut app, 90, 22).contains("Recheck"));
+    save(&mut db, "Port", 1, "Revised summary", &[("Notice", 2)]);
+    assert!(app.check_work());
+    assert!(draw(&mut app, 42, 10).contains("Recheck"));
+}
+
+#[test]
+fn inspecting_an_answer_cannot_name_an_out_of_scope_correction() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    save(&mut db, "Hidden notice", 0, "22:40", &[]);
+    save(&mut db, "Port", 0, "Ferry", &[("Hidden notice", 1)]);
+    let mut chat = notes::Conversation {
+        scope: notes::ChatScope::Notes(vec!["Port".into()]),
+        ..Default::default()
+    };
+    db.remember(&mut chat, chat_exchange()).unwrap();
+    save(&mut db, "Hidden notice", 1, "22:25", &[]);
+    let mut app = App::open(dir.path()).unwrap();
+    app.resume_chat(1, None).unwrap();
+    assert!(draw(&mut app, 90, 22).contains("Sources changed"));
+    control(&mut app, 'l');
+    let list = draw(&mut app, 90, 22);
+    assert!(
+        list.contains("Cited  Port") && !list.contains("Hidden"),
+        "{list}"
+    );
+}
+
+#[test]
 fn recall_into_a_draft_uses_only_the_same_project_and_never_switches_chats() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

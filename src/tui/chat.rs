@@ -3,6 +3,12 @@
 use super::*;
 use notes::Conversation;
 
+struct SourceCheck {
+    turn: usize,
+    version: (i64, u64),
+    changed: Option<BTreeMap<String, i64>>,
+}
+
 pub(super) struct Chat {
     pub catchup: Option<catchup::CatchUp>,
     pub history: Conversation,
@@ -12,6 +18,7 @@ pub(super) struct Chat {
     pub scroll: usize,
     pub follow: bool,
     pub recall: Option<(usize, String)>,
+    check: Option<SourceCheck>,
     quote: Option<String>,
     pub keeping: Option<usize>,
     pub transcript: Option<view::Transcript>,
@@ -56,6 +63,7 @@ impl Chat {
             scroll: 0,
             follow: true,
             recall: None,
+            check: None,
             quote: None,
             keeping: None,
             transcript: None,
@@ -79,6 +87,30 @@ impl Chat {
             .as_ref()
             .map(|(index, _)| *index)
             .or_else(|| self.history.turns.len().checked_sub(1))
+    }
+
+    // Tie the check to the same database clock as Catch up. Typing, scrolling
+    // and resizing never query a long chain of inputs on each redraw.
+    pub fn changed_sources(
+        &mut self,
+        db: &Notes,
+        desk: &work::Desk,
+    ) -> Option<&BTreeMap<String, i64>> {
+        let turn = self.active_index()?;
+        let &(external, local, _) = desk.clock.as_ref()?;
+        let version = (external, local);
+        if self
+            .check
+            .as_ref()
+            .is_none_or(|c| c.turn != turn || c.version != version)
+        {
+            self.check = Some(SourceCheck {
+                turn,
+                version,
+                changed: self.history.turns[turn].changed_sources(db).ok(),
+            });
+        }
+        self.check.as_ref()?.changed.as_ref()
     }
 
     pub fn has_quote(&self) -> bool {
@@ -215,20 +247,6 @@ impl App<'_> {
         let mut chat = Chat::new(self.db.conversation(id)?);
         chat.follow = recall.is_none();
         chat.recall = recall;
-        if let Some(last) = chat.context_turns().last() {
-            for source in &last.opened {
-                let (now, stale) = self.db.evidence_status(&source.key, source.revision)?;
-                if now != source.revision || stale {
-                    self.notice = if chat.recall.is_some() {
-                        "Sources changed since this answer."
-                    } else {
-                        "Sources changed since the last answer."
-                    }
-                    .into();
-                    break;
-                }
-            }
-        }
         self.chat = chat;
         Ok(())
     }
@@ -321,6 +339,7 @@ impl App<'_> {
             Esc => self.enter_library()?,
             Enter => self.send_chat()?,
             F(5) => self.chat_command('5')?,
+            F(6) => self.chat_command('6')?,
             Tab if self.pending.is_none() => self.switch_agent()?,
             PageUp | PageDown => self
                 .chat
@@ -342,6 +361,21 @@ impl App<'_> {
         match c {
             '3' => self.catch_key(F(3)).map(|_| ())?,
             '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
+            '6' if self.pending.is_none()
+                && !chat.turns.is_empty()
+                && self.chat.catchup.is_none() =>
+            {
+                if self.chat.draft.text.is_empty() {
+                    let which = if self.chat.recall.is_some() {
+                        "selected"
+                    } else {
+                        "last"
+                    };
+                    self.chat.draft.insert(&format!("Recheck the {which} answer against current sources. Only discuss changes relevant to that question."));
+                } else {
+                    self.notice = "Send or clear your draft before rechecking.".into();
+                }
+            }
             '7' => self.catch_action(catchup::Action::Find)?,
             '9' => self.catch_action(catchup::Action::Saves)?,
             '0' => self.catch_action(catchup::Action::Quote)?,

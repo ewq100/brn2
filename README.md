@@ -109,6 +109,14 @@ Changing scope does this too. After you edit the quote, it counts as draft
 text. Check the draft before sending. BRN asks the agent to check current
 sources when you refer to an earlier answer.
 
+BRN checks the last or selected answer for changes, including corrections
+behind a summary. It checks matching citations when available and all
+opened notes otherwise. **Recheck** (**F6** in chat) prepares a question.
+You can edit it before sending. With an existing draft, click **Inspect**
+instead. **Sources** distinguishes **Cited** from other notes **Opened** by
+the agent. **Updated** points to a changed original in scope that wasn't
+opened. A change is a reason to check a claim. It may still be true.
+
 To use several notes, press **Esc**, mark them with **Space**, then
 **Q**, **Ctrl+O** and choose **Marked only**. The allowed names stay fixed,
 and each turn uses their current revisions. A single selected-note question
@@ -875,7 +883,9 @@ BRN includes a marked excerpt with the beginning and conclusion when
 space allows. A selected search hit reserves one turn for the matching
 passage. The full conversation stays available locally. This context can
 include earlier questions, replies, suggestions and opened revision
-identifiers even when you change clients.
+identifiers even when you change clients. When an answer has matching
+citations, only those opened revisions are listed with it in follow-up
+context. The full record of what the agent opened stays in Sources.
 BRN also identifies the last local change in the conversation. It asks the client
 to reopen evidence for factual claims. Conversation history stays out of
 note search, article sources and the attention list.

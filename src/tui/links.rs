@@ -130,11 +130,10 @@ impl App<'_> {
     }
 
     pub(super) fn opened_link(&self, key: &str, revision: i64) -> Result<notes::Link, Failure> {
-        let (current, _) = self.db.evidence_status(key, revision)?;
         Ok(notes::Link {
             key: key.to_owned(),
             revision,
-            current,
+            current: self.db.latest(key)?,
             relation: notes::Relation::Link,
         })
     }
@@ -220,13 +219,36 @@ impl App<'_> {
             {
                 return self.used_by();
             }
+            let mut updates = self
+                .chat
+                .changed_sources(&self.db, &self.work)
+                .cloned()
+                .unwrap_or_default();
             let mut seen = std::collections::BTreeSet::new();
             let mut links = vec![];
             for turn in self.chat.context_turns().iter().rev() {
                 for source in &turn.opened {
                     if seen.insert((&source.key, source.revision)) {
-                        links.push(self.opened_link(&source.key, source.revision)?);
+                        updates.remove(&source.key);
+                        let mut link = self.opened_link(&source.key, source.revision)?;
+                        if turn.cites(source) {
+                            link.relation = notes::Relation::Source;
+                        }
+                        links.push(link);
                     }
+                }
+            }
+            // A correction behind a summary may never have been opened in
+            // this conversation. Label it separately and respect the selection.
+            let scope = self.chat.history.scope.keys();
+            for (key, current) in updates {
+                if scope.is_none_or(|keys| keys.contains(&key)) {
+                    links.push(notes::Link {
+                        key,
+                        revision: current,
+                        current,
+                        relation: notes::Relation::Updated,
+                    });
                 }
             }
             if links.is_empty() {

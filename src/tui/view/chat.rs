@@ -185,20 +185,40 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             ),
             LILAC,
         )
-    } else if let Some((index, _)) = &app.chat.recall {
-        (
-            format!("Replying to turn {}  ·  Latest clears this", index + 1),
-            GOLD,
-        )
-    } else if app
-        .chat
-        .history
-        .turns
-        .last()
-        .is_some_and(|turn| turn.agent != agent.name)
+    } else if !app.chat.draft.text.is_empty()
+        && app
+            .chat
+            .history
+            .turns
+            .last()
+            .is_some_and(|t| t.agent != agent.name)
     {
         (
             format!("Next send shares recent chat with {}", agent.name),
+            GOLD,
+        )
+    } else if app.chat.active_index().is_some()
+        && let changed @ (Some(true) | None) = app
+            .chat
+            .changed_sources(&app.db, &app.work)
+            .map(|s| !s.is_empty())
+    {
+        let info = match (changed, &app.chat.recall) {
+            (None, _) => "Couldn’t check sources".to_owned(),
+            _ if narrow => "Sources changed".to_owned(),
+            (_, Some((i, _))) => format!("Sources changed since turn {}", i + 1),
+            _ => "Sources changed since the last answer".to_owned(),
+        };
+        if app.chat.draft.text.is_empty() {
+            app.targets.push((status, Target::Key(F(6))));
+            (format!("{info}  ·  F6 Recheck"), GOLD)
+        } else {
+            app.targets.push((status, Target::Control('l')));
+            (format!("{info}  ·  ^L Inspect"), GOLD)
+        }
+    } else if let Some((index, _)) = &app.chat.recall {
+        (
+            format!("Replying to turn {}  ·  Latest clears this", index + 1),
             GOLD,
         )
     } else if let Some(keys) = app.chat.history.scope.keys() {
@@ -494,8 +514,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
             }
         }
         let count = turn.opened.len();
-        let noun = if count == 1 { "source" } else { "sources" };
-        let mut info = format!("{} · {count} {noun}", turn.agent);
+        let mut info = format!("{} · {count} opened", turn.agent);
         let full = format!("{info} · {} · {}", turn.model, turn.effort);
         let space = usize::from(area.width).saturating_sub(if count > 0 { 10 } else { 0 });
         if Span::raw(&full).width() <= space {

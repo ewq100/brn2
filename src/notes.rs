@@ -96,6 +96,7 @@ pub enum Relation {
     Link,
     Backlink,
     Source,
+    Updated,
     Dependent,
 }
 
