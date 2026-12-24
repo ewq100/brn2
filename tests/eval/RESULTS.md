@@ -76,6 +76,25 @@ and Kiro conversations each found and cited both preferences. Kiro also
 pointed out that a generic timetable could not confirm the train number.
 These two turns exercised the terminal and retrieval outside the benchmark.
 
+## Can an update keep a short guide short?
+
+The first Kiro update of a two-sentence ferry guide added message
+timestamps and a list of unrelated unknowns. With the revised writing
+instructions, Kiro and Codex both kept the original heading, corrected
+T32 to G48, retained the pass requirement and cited the two messages in
+two sentences. I checked the preview and both saved versions. Both also
+passed the visual checks and both directions of the citation refresh.
+
+### The strict test still catches an ambiguous link
+
+The short live run at `db7c77a` passed all four article operations
+and five of six questions. Kiro gave the right value 11 and three
+citations for Cedar A but included a condition in the value. The strict
+test failed. In a separate copy I changed “The pilot” to “The Cedar
+pilot” in the two rename notices. Both clients then passed A and B,
+opening and citing the three expected records. The original cases and
+scores stand. This small experiment suggests the missing name matters.
+
 ## Can an agent find a correction sent as a separate reply?
 
 The dispatch office assigned W14, then sent B82 in a message headed
