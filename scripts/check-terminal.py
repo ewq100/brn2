@@ -38,10 +38,13 @@ def exercise(binary, sample, root):
     app = launch()
     screen = bytearray()
 
-    def wait_for(reason, condition):
-        end = time.monotonic() + 10
-        while not condition():
-            if time.monotonic() >= end or app.poll() is not None:
+    def wait_for(reason, condition, timeout=10):
+        end = time.monotonic() + timeout
+        while True:
+            exited = app.poll() is not None
+            if condition():
+                return
+            if time.monotonic() >= end or exited:
                 raise RuntimeError(f"{reason}: {screen[-500:]!r}")
             if select.select([master], [], [], 0.05)[0]:
                 screen.extend(os.read(master, 16384))
@@ -51,6 +54,13 @@ def exercise(binary, sample, root):
         if keys:
             os.write(master, keys)
         wait_for(f"Expected {phrase!r}", lambda: phrase in screen)
+
+    def quit_app():
+        os.write(master, b"q")
+        # A final redraw can fill the PTY buffer. Keep reading until exit.
+        wait_for("Terminal did not quit", lambda: app.returncode is not None, timeout=3)
+        assert app.returncode == 0
+        assert termios.tcgetattr(slave) == before, "Terminal settings changed"
 
     try:
         show(b"", b"Welcome")
@@ -67,14 +77,17 @@ def exercise(binary, sample, root):
         wait_for("Missed replacement PDF", lambda: brn("read", "email-Order-pdf-1")["revision"] == 2)
         assert "19 November" in brn("read", "email-Order")["text"]
         assert "15 November" in brn("read", "email-Order", "1")["text"]
-        show(b"I", b"Order")
-        show(b"\x1b", b"email-Order")
+        show(b"I", b"Watching this folder")
         note = root / "Plan one (1).txt"
         note.write_text("Emergency stock 41")
         show(b"i", b"Paste a path")
         escaped = str(note).replace("(", "\\(").replace(")", "\\)").replace(" ", "\\ ").encode()
-        show(b"\x1b[200~" + escaped + b"\x1b[201~\r", b"Plan one")
-        assert brn("search", "Emergency stock 41")["matches"]
+        os.write(master, b"\x1b[200~" + escaped + b"\x1b[201~\r")
+        # A terminal redraw can skip cells that already match. Verify the
+        # saved note instead of looking for a contiguous name in the diff.
+        wait_for("Pasted path was not imported", lambda: brn("search", "Emergency stock 41")["matches"])
+        assert brn("read", "Plan one (1)")["text"] == "Emergency stock 41"
+        show(b"\x1b", b"History")
         print("Watched email, searchable attachment and pasted path passed.")
 
         # A stuck processor must not hold the terminal open or lose the message.
@@ -86,9 +99,7 @@ def exercise(binary, sample, root):
         started = root / "started"
         wait_for("Processor did not start", lambda: started.exists() and started.stat().st_size)
         pid = int(started.read_text())
-        os.write(master, b"q")
-        assert app.wait(timeout=3) == 0
-        assert termios.tcgetattr(slave) == before, "Terminal settings changed"
+        quit_app()
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -98,11 +109,11 @@ def exercise(binary, sample, root):
         tool.unlink()
         stalled.unlink()
         app = launch()
-        show(b"", b"email-Stall-pdf-1")
+        show(b"", b"Library")
+        wait_for("Unfinished PDF was not processed", lambda: brn("search", "email-Stall-pdf-1")["matches"])
         restored = brn("read", "email-Stall-pdf-1")
         assert restored["pdf"]["pages"] == 2 and restored["revision"] == 1
-        os.write(master, b"q")
-        assert app.wait(timeout=3) == 0 and termios.tcgetattr(slave) == before
+        quit_app()
         assert brn("process") == {}
         print("Quit cancelled extraction and restored the terminal. Relaunch completed the PDF offline.")
     finally:
