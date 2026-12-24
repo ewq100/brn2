@@ -246,13 +246,13 @@ impl App<'_> {
         Ok(())
     }
 
-    pub(super) fn refresh_article(&mut self, choose: bool) -> Result<(), Failure> {
-        let Some((name, article)) = self.visible_article() else {
-            return Ok(());
+    pub(super) fn review_input_first(&mut self) -> Result<bool, Failure> {
+        let (Some(name), Some(note)) = (self.key(), &self.note) else {
+            return Ok(false);
         };
         // A summary may depend on another summary. Show the first one
         // needing work, without giving a client access to the whole chain.
-        for source in article.inputs.iter().filter(|i| !choose && i.stale) {
+        for source in note.inputs.iter().filter(|i| i.stale) {
             let (now, stale) = self.db.evidence_status(&source.key, source.current)?;
             if stale && now == source.current {
                 let message = format!("Review {} before {name}", source.key);
@@ -261,9 +261,19 @@ impl App<'_> {
                 self.reload(Some(&key))?;
                 self.open_sources();
                 self.notice = message;
-                return Ok(());
+                return Ok(true);
             }
         }
+        Ok(false)
+    }
+
+    pub(super) fn refresh_article(&mut self, choose: bool) -> Result<(), Failure> {
+        if !choose && self.review_input_first()? {
+            return Ok(());
+        }
+        let Some((_, article)) = self.visible_article() else {
+            return Ok(());
+        };
         self.source_choice = article
             .inputs
             .iter()

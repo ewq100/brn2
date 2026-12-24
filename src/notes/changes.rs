@@ -50,6 +50,10 @@ impl Conversation {
 }
 
 impl Note {
+    pub fn stale(&self) -> bool {
+        self.inputs.iter().any(|i| i.stale)
+    }
+
     pub fn editable(&self) -> bool {
         self.pdf.is_none() && self.hash.is_none() && self.work_status.is_none()
     }
@@ -244,33 +248,77 @@ impl Notes {
             before_len: p.before.len(),
             after_len: p.after.len(),
         };
-        let inputs: Vec<_> = note
-            .inputs
-            .iter()
-            .map(|i| (i.key.as_str(), i.used))
-            .collect();
         let id = chat.id.filter(|_| !chat.temporary);
-        let comparison = note
-            .comparison
-            .as_ref()
-            .filter(|q| !q.historical_citations(&body, &inputs).is_empty());
-        let revision = self.commit(
-            &p.key,
-            p.base,
-            Edit::Save { body, file: None },
-            &inputs,
-            Kind::Passage {
-                change: &change,
-                conversation: id,
-                guards,
-                comparison,
-            },
-        )?;
+        let revision = self.save_change(&note, body, &change, id, guards, false)?;
         if let Some(i) = turn {
             chat.turns[i].applied = Some(revision);
         }
         chat.last_change = Some(change);
         Ok(revision)
+    }
+
+    // A direct owner edit has no client, conversation or suggested wording.
+    // Only a reviewed plain note may adopt the source versions shown on screen.
+    pub fn revise(&mut self, key: &str, note: &Note, body: &str) -> Result<i64, Failure> {
+        if !note.editable() || body.trim().is_empty() {
+            return Err(invalid("Choose an editable note and keep some text."));
+        }
+        let reviewed = note.stale();
+        if reviewed && (note.is_article || note.inputs.iter().any(|i| !i.pages.is_empty())) {
+            return Err(invalid("Update the article to review its evidence."));
+        }
+        let change = Change {
+            key: key.to_owned(),
+            revision: note.revision.checked_add(1).ok_or_else(crate::usage)?,
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            reason: if reviewed {
+                "Reviewed changed sources."
+            } else {
+                "Edited in Library."
+            }
+            .into(),
+            writer: None,
+            opened: vec![],
+            undo: false,
+            offset: 0,
+            before_len: note.text.len(),
+            after_len: body.len(),
+        };
+        self.save_change(note, body.to_owned(), &change, None, &[], reviewed)
+    }
+
+    fn save_change(
+        &mut self,
+        note: &Note,
+        body: String,
+        change: &Change,
+        conversation: Option<i64>,
+        guards: &[Source],
+        reviewed: bool,
+    ) -> Result<i64, Failure> {
+        let mut inputs = Vec::with_capacity(note.inputs.len());
+        for i in &note.inputs {
+            if reviewed && i.current != i.used {
+                self.check_independent(&change.key, &i.key, i.current)?;
+            }
+            inputs.push((i.key.as_str(), if reviewed { i.current } else { i.used }));
+        }
+        let comparison = note
+            .comparison
+            .as_ref()
+            .filter(|q| !q.historical_citations(&body, &inputs).is_empty());
+        Ok(self.commit(
+            &change.key,
+            note.revision,
+            Edit::Save { body, file: None },
+            &inputs,
+            Kind::Passage {
+                change,
+                conversation,
+                guards,
+                comparison,
+            },
+        )?)
     }
 
     pub fn undo_passage(&mut self, chat: &mut Conversation) -> Result<i64, Failure> {

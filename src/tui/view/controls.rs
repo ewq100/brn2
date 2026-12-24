@@ -1,6 +1,7 @@
 use super::super::picker::Selection;
 use super::*;
 use crate::tui::links;
+use crate::tui::writing::Writing;
 use ratatui::widgets::{BorderType, Clear};
 
 pub(super) type Targets = Vec<(Rect, Target)>;
@@ -199,7 +200,7 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
         Prompt::Check | Prompt::Refresh | Prompt::Details => {
             return article_buttons(frame, app, mode, bar, footer);
         }
-        Prompt::Agent(_) => unreachable!("setup has its own form"),
+        Prompt::Agent(_) | Prompt::Write(_) => unreachable!("full screen form"),
         #[cfg(target_os = "macos")]
         Prompt::PdfPage(pages) => {
             page_label = format!("PDF page  ·  1–{pages}");
@@ -281,8 +282,15 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
     // Short notices leave the actions in place, so copying a passage never
     // hides the button for starting a question about it.
     let notice = label(&app.notice);
-    let inline = bar.height > 1 && Span::raw(&notice).width() + 4 <= usize::from(bar.width);
-    if bar.height > 1 {
+    let inline = bar.height == 2 || Span::raw(&notice).width() + 4 <= usize::from(bar.width);
+    let area = if bar.height == 2 {
+        let area = inset(bar, 2, 0);
+        frame.render_widget(
+            Line::from(excerpt(&notice, area.width).fg(GOLD)),
+            row(area, 0),
+        );
+        row(area, 1)
+    } else if bar.height > 2 {
         let mut block = Block::bordered()
             .border_type(BorderType::Rounded)
             .border_style(EDGE)
@@ -291,8 +299,10 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
             block = block.title(format!(" {notice} ").fg(GOLD).bold());
         }
         frame.render_widget(block, bar);
-    }
-    let area = inset(bar, 2, u16::from(bar.height > 1));
+        inset(bar, 2, 1)
+    } else {
+        inset(bar, 2, 0)
+    };
     if !notice.is_empty() && !inline {
         frame.render_widget(
             Paragraph::new(notice).fg(GOLD).wrap(Wrap { trim: false }),
@@ -338,6 +348,14 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
         shortcuts(frame, app, area, &actions);
     } else if app.page == Page::Sources {
         let mut actions = vec![];
+        if app.changed()
+            && app
+                .note
+                .as_ref()
+                .is_some_and(|n| n.editable() && !n.is_article)
+        {
+            actions.push((Char('r'), "Revise"));
+        }
         if app.note.as_ref().is_some_and(|n| !n.inputs.is_empty()) {
             actions.push((Char('l'), "Browse evidence"));
         }
@@ -350,7 +368,6 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
                     "Full sources"
                 },
             ));
-            actions.push((Char('r'), "Review"));
         }
         actions.push((Esc, "Back"));
         shortcuts(frame, app, area, &actions);
@@ -413,6 +430,9 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
         if app.selection().next().is_some() {
             items.push((Char('a'), ask.as_str()));
         }
+        if app.note.as_ref().is_some_and(|note| note.editable()) {
+            items.push((Char('e'), "Edit"));
+        }
         if app.can_compare() {
             items.push((Char('C'), "Compare"));
         }
@@ -433,11 +453,7 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
             items.push((Char('e'), "View task"));
             items.push((Char(' '), "Mark"));
         } else if app.note.is_some() {
-            items.extend([
-                (Char(' '), "Mark"),
-                (Char('w'), "Write article"),
-                (Char('e'), "Edit"),
-            ]);
+            items.extend([(Char(' '), "Mark"), (Char('w'), "Write article")]);
         }
         shortcuts(frame, app, area, &items);
     }
@@ -784,5 +800,79 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             Layout::horizontal([Min(1), Length(hotkey.len() as u16 + 1)]).areas(rect);
         frame.render_widget(Line::from(vec![icon.fg(SKY), label(name).fg(INK)]), title);
         frame.render_widget(Line::from(hotkey.fg(SKY)).right_aligned(), right);
+    }
+}
+
+pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writing) {
+    let [header, hint, field, message, footer] = Layout::vertical([
+        Length(1),
+        Length(1),
+        Min(3),
+        Length(if app.notice.is_empty() { 1 } else { 2 }),
+        Length(1),
+    ])
+    .areas(area);
+    let editing = mode == Writing::Edit;
+    let title = if editing && app.changed() {
+        "Revise note"
+    } else if editing {
+        "Edit note"
+    } else if mode == Writing::Copy {
+        "New copy · original stays unchanged"
+    } else if mode == Writing::Words {
+        "My words · New library note"
+    } else if app.chat.history.temporary {
+        "Keep in library · temporary chat"
+    } else {
+        "Keep answer as an article"
+    };
+    frame.render_widget(Line::from(format!(" {title}").fg(INK).bold()), header);
+    let tip = if editing && app.changed() {
+        " Save will use the reviewed sources"
+    } else if editing {
+        " Ctrl+S saves a new version"
+    } else {
+        " Name on line 1 · edit the text below"
+    };
+    frame.render_widget(Line::from(tip.fg(SKY)), hint);
+    let description = if !app.notice.is_empty() {
+        label(&app.notice)
+    } else if editing {
+        "The previous version stays in History.".into()
+    } else if let Writing::Answer(index) = mode {
+        let source = &app.chat.history.turns[index];
+        if source.comparison.is_some() {
+            "Citing an earlier version saves the quoted lines too.".to_owned()
+        } else if app.chat.history.temporary {
+            "Only this article will be saved.".to_owned()
+        } else {
+            format!(
+                "{} · Only the sources you cite will be linked.",
+                label(&source.agent)
+            )
+        }
+    } else {
+        "Only this note will be saved locally.".into()
+    };
+    frame.render_widget(
+        Paragraph::new(description)
+            .fg(if app.notice.is_empty() { MUTED } else { GOLD })
+            .wrap(Wrap { trim: true }),
+        inset(message, 1, 0),
+    );
+    app.page_size = field.height.saturating_sub(2);
+    let name = match mode {
+        Writing::Answer(_) => "New article name",
+        Writing::Words | Writing::Copy => "New note name",
+        Writing::Edit => app.key().unwrap_or_default(),
+    };
+    editor(frame, app, field, label(name), SKY);
+    let mut button = button_row(frame, &mut app.targets, footer, 1);
+    button(" ^S Save ", Target::Control('s'), MINT);
+    button("Esc Cancel", Target::Key(Esc), SKY);
+    if editing {
+        button("F5 Save copy", Target::Key(F(5)), SKY);
+    } else {
+        button("Enter New line", Target::Key(Enter), MUTED);
     }
 }

@@ -169,6 +169,8 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     }
     if matches!(app.prompt, Some(Prompt::Agent(_))) {
         setup::draw(frame, app, area);
+    } else if let Some(Prompt::Write(mode)) = app.prompt {
+        controls::writing(frame, app, area, mode);
     } else if app.comparison.is_some() {
         catchup::draw_comparison(frame, app, area);
     } else if app.in_work() {
@@ -205,7 +207,7 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         app.input.height(area.width, min, 6) + if compact { 1 } else { 2 }
     } else if compact {
-        1
+        1 + u16::from(!app.notice.is_empty())
     } else {
         2 + Line::from(label(&app.notice))
             .width()

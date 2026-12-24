@@ -55,10 +55,8 @@ impl App<'_> {
                 };
                 return Ok(None);
             }
-            if self.page == Page::Chat {
-                if self.chat.keeping.is_some() {
-                    return Ok(Some(KeyEvent::from(if down { PageDown } else { PageUp })));
-                } else if let Some(c) = &mut self.chat.catchup {
+            if self.page == Page::Chat && self.prompt.is_none() {
+                if let Some(c) = &mut self.chat.catchup {
                     c.wheel(down);
                 } else {
                     self.chat.scroll_by(down, 3);

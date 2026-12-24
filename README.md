@@ -380,8 +380,11 @@ an input field to position the cursor. Right-click inside it or use
 
 The reply still offers 22 November. Press **s** to see which lines changed
 in the evidence. Press **f** for the complete sources, including the original
-request. Press **r** to review and revise the reply in your editor. The demo
-uses `nano` unless `EDITOR` is set.
+request. Click **Revise** or press **r** to edit the reply in BRN. **Save**
+accepts the source versions you reviewed, even if the wording can stay
+the same. If another source changes, the draft stays open. Use **Save
+copy** to keep it separately. Articles have their own **Update article**
+review so a text edit alone cannot claim a page you haven't checked.
 
 For a quick note, press **c**, type a name on the first line, press **Enter**
 and write or paste the body. **Ctrl+S** saves a new note. If the name is
@@ -408,7 +411,8 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | i, I | Import a file or folder, show watched folder and processing results. |
 | v | Open the PDF in Preview. In an answer or Sources, cycle the inspected pages. |
 | p | Enter a page number to open that page from the PDF revision on screen. |
-| n, e, r, u | Create, edit, review changed inputs, undo the last revision. |
+| e, r, u | Edit in BRN, review changed inputs, undo the last saved edit. **Ctrl+S** saves. **F5** saves a separate copy. |
+| n, E | Create or edit with `$EDITOR`. The demo uses `nano` unless `EDITOR` is set. |
 | s, f, R | Compare sources, toggle full text when evidence changed, reload. |
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |
 | a, w | Ask a read-only question or write a cited article on macOS. |

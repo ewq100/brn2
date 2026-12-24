@@ -106,7 +106,9 @@ click **Save my words** above a message you’ve already sent.
 
 In a new **Library** chat, ask “How do I like to get to Riga?”
 The note is searchable there. An existing project keeps its original
-list until you change it.
+list until you change it. To correct the note, open **Library**, click
+**Edit**, change the text and click **Save**. **History** keeps the
+previous wording. Press **u** to undo the last saved edit.
 
 ## Keep an answer
 

@@ -59,7 +59,8 @@ c               Capture a note or resume a draft
 Ctrl S          Save capture
 Ctrl D twice    Discard draft
 n               Create in $EDITOR
-e               Edit in $EDITOR
+e               Edit in BRN · Ctrl S saves
+E               Edit in $EDITOR
 s               Compare sources · f toggles full text
 r               Review changed sources and edit
 U / o           Update article / choose its sources

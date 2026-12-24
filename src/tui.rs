@@ -15,6 +15,8 @@ mod review;
 mod terminal;
 mod view;
 mod work;
+mod writing;
+use writing::Writing;
 
 use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell};
 use crate::{search::Order, text as search};
@@ -62,6 +64,7 @@ enum Prompt {
     Within,
     Create,
     Capture,
+    Write(Writing),
     Article,
     Ask,
     Agent(&'static str),
@@ -460,9 +463,11 @@ impl<'a> App<'a> {
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
         text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
         if self.review.is_none()
-            && self.chat.keeping.is_none()
             && !self.chat_editor()
-            && !matches!(self.prompt, Some(Prompt::Ask | Prompt::Capture))
+            && !matches!(
+                self.prompt,
+                Some(Prompt::Ask | Prompt::Capture | Prompt::Write(_))
+            )
         {
             text = text.replace(['\n', '\t'], " ");
         }
@@ -488,7 +493,7 @@ impl<'a> App<'a> {
     }
 
     fn chat_editor(&self) -> bool {
-        self.page == Page::Chat && self.chat.keeping.is_none() && self.prompt.is_none()
+        self.page == Page::Chat && self.prompt.is_none()
     }
 
     fn unsaved_capture(&self) -> bool {
@@ -503,7 +508,7 @@ impl<'a> App<'a> {
         }
         let editing = self.review.as_ref().is_some_and(review::Review::dirty)
             || self.work.dirty()
-            || self.chat.keeping.is_some();
+            || matches!(self.prompt, Some(Prompt::Write(_)));
         if (!self.unsaved_capture() && self.chat.draft.text.is_empty() && !editing)
             || self.warning == Some(Warning::Quit)
         {
@@ -519,33 +524,6 @@ impl<'a> App<'a> {
         }
         .into();
         false
-    }
-
-    fn capture(&mut self) -> Result<(), Failure> {
-        let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
-        let name = name.trim().to_owned();
-        if name.is_empty() || body.trim().is_empty() {
-            self.notice = "Enter a name, then text on line 2.".into();
-            return Ok(());
-        }
-        let edit = Edit::Save {
-            body: body.to_owned(),
-            file: None,
-        };
-        match self.db.edit(&name, 0, edit, &[]) {
-            Ok(_) if self.chat.keeping.is_some() => self.kept(&name)?,
-            Ok(rev) => {
-                self.prompt = None;
-                self.query = None;
-                self.input = Input::default();
-                self.after_edit(name, Ok(Some(rev)))?;
-            }
-            Err(notes::Error::Stale(_)) => {
-                self.notice = "Name taken. Edit line 1 to rename.".into()
-            }
-            Err(e) => return Err(e.into()),
-        }
-        Ok(())
     }
 
     fn active_find(&mut self) -> &mut view::Find {
@@ -596,8 +574,8 @@ impl<'a> App<'a> {
             self.review_key_event(key, width, warning)?;
         } else if self.in_work() {
             self.work_key(key, width, warning)?;
-        } else if let Some(saving) = self.chat.keeping {
-            self.keep_key(key, width, saving)?;
+        } else if let Some(Prompt::Write(mode)) = self.prompt {
+            self.writing_key(key, width, mode, warning)?;
         } else if let Some(prompt) = self.prompt {
             return self.prompt_key(prompt, key, width, warning);
         } else if key.code == F(1) && self.pending.is_none() {
@@ -760,6 +738,7 @@ impl<'a> App<'a> {
                     }
                     Prompt::Ask => self.ask(text)?,
                     Prompt::Capture
+                    | Prompt::Write(_)
                     | Prompt::Agent(_)
                     | Prompt::Check
                     | Prompt::Refresh
@@ -963,11 +942,14 @@ impl<'a> App<'a> {
                     *rev = self.db.latest(key)?;
                 }
             }
-            Char('e' | 'r')
+            Char('e' | 'r') if matches!(self.page, Page::Note | Page::Sources) => {
+                self.edit_note(code == Char('r'))?
+            }
+            Char('E')
                 if matches!(self.page, Page::Note | Page::Sources)
                     && let Some(name) = current =>
             {
-                return Ok(Some((name, code == Char('r'))));
+                return Ok(Some((name, self.page == Page::Sources && self.changed())));
             }
             Char('u') => {
                 if let Some((name, rev)) = self.undo.as_ref() {
@@ -1045,9 +1027,7 @@ impl<'a> App<'a> {
     }
 
     fn changed(&self) -> bool {
-        self.note
-            .as_ref()
-            .is_some_and(|n| n.inputs.iter().any(|i| i.stale))
+        self.note.as_ref().is_some_and(notes::Note::stale)
     }
 
     fn show(&mut self, page: Page) {

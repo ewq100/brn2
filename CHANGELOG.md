@@ -36,6 +36,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
   update offline. The earlier wording and writing history remain available.
   Update and fact-check screens now show errors even after scrolling.
 
+- **Edit** opens a note inside BRN. Keep your work with **Save copy**
+  if a later change prevents saving. Press **E** for an external editor.
 - **Save my words** keeps your own message as a note. **Save draft as
   a note** works before you send anything. Both work offline.
 - **By date** finds the newest or oldest matching note, or the ones

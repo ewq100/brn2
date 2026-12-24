@@ -272,7 +272,13 @@ impl Picker {
             if app.reader_note().is_some_and(|n| n.work_status.is_some()) {
                 items.push(('e', "View task in My work"));
             } else if matches!(app.page, Page::Note | Page::Sources) {
-                items.extend([('e', "Edit note"), ('r', "Review evidence and revise")]);
+                if app.note.as_ref().is_some_and(|note| note.editable()) {
+                    items.push(('e', "Edit note in BRN"));
+                }
+                items.extend([
+                    ('E', "Edit in external editor"),
+                    ('r', "Review evidence and revise"),
+                ]);
             }
         }
         #[cfg(target_os = "macos")]

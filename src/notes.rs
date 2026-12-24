@@ -482,7 +482,9 @@ impl Notes {
             // An unchanged brief can still depend on a superseded PDF. Recheck
             // every selected input inside the write lock, including its ancestry.
             let check_sources = match kind {
-                Kind::Passage { change, .. } => !change.undo,
+                // A manual review can replace outdated inputs. Check the
+                // replacement set, which includes every retained dependency.
+                Kind::Passage { change, .. } => !change.undo && note != key,
                 #[cfg(target_os = "macos")]
                 Kind::Article(..) => note != key,
                 _ => false,

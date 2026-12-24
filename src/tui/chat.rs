@@ -3,12 +3,6 @@
 use super::*;
 use notes::{Conversation, Quote};
 
-#[derive(Clone, Copy)]
-pub(super) enum Keep {
-    Answer(usize),
-    Words,
-}
-
 struct SourceCheck {
     turn: usize,
     version: (i64, u64),
@@ -26,7 +20,6 @@ pub(super) struct Chat {
     pub recall: Option<(usize, String)>,
     check: Option<SourceCheck>,
     quote: Option<Quote>,
-    pub keeping: Option<Keep>,
     pub transcript: Option<view::Transcript>,
     #[cfg(target_os = "macos")]
     pub page: usize,
@@ -80,7 +73,6 @@ impl Chat {
             recall: None,
             check: None,
             quote: None,
-            keeping: None,
             transcript: None,
             #[cfg(target_os = "macos")]
             page: 0,
@@ -186,97 +178,6 @@ impl Chat {
 }
 
 impl App<'_> {
-    pub(super) fn keep_answer(&mut self, index: usize) {
-        let Some(turn) = self.chat.history.turns.get(index) else {
-            return;
-        };
-        if self.pending.is_some() || !cfg!(target_os = "macos") {
-            return;
-        }
-        if turn.opened.is_empty() {
-            self.notice = "No sources opened. Use Capture for a personal note.".into();
-            return;
-        }
-        self.input = Input::default();
-        self.input.text = format!("\n{}", turn.answer.trim());
-        self.chat.keeping = Some(Keep::Answer(index));
-    }
-
-    pub(super) fn keep_words(&mut self, index: Option<usize>) {
-        if self.pending.is_some() {
-            return;
-        }
-        let words = if let Some(i) = index {
-            let turn = &self.chat.history.turns[i];
-            turn.comparison
-                .as_ref()
-                .and_then(|q| turn.question.strip_suffix(q.text.trim_end()))
-                .unwrap_or(&turn.question)
-                .trim()
-        } else {
-            self.chat.own_draft()
-        };
-        if words.is_empty() {
-            self.notice = "Add your own words first.".into();
-            return;
-        }
-        self.notice.clear();
-        self.input = Input::default();
-        self.input.text = format!("\n{words}");
-        self.chat.keeping = Some(Keep::Words);
-    }
-
-    pub(super) fn kept(&mut self, name: &str) -> Result<(), Failure> {
-        self.chat.keeping = None;
-        self.input = Input::default();
-        self.query = None;
-        self.reload(Some(name))?;
-        self.open_chat();
-        self.notice = format!("Saved {name} · Esc to read");
-        Ok(())
-    }
-
-    pub(super) fn keep_key(
-        &mut self,
-        key: KeyEvent,
-        width: u16,
-        saving: Keep,
-    ) -> Result<(), Failure> {
-        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
-        match key.code {
-            Esc => {
-                self.chat.keeping = None;
-                self.input = Input::default();
-            }
-            Char('s') if ctrl && matches!(saving, Keep::Words) => self.capture()?,
-            #[cfg(target_os = "macos")]
-            Char('s') if ctrl && let Keep::Answer(index) = saving => {
-                let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
-                let name = name.trim().to_owned();
-                match crate::knowledge::keep(
-                    &mut self.db,
-                    &name,
-                    &self.chat.history.turns[index],
-                    body,
-                ) {
-                    Ok(_) => self.kept(&name)?,
-                    Err((_, _, message)) => self.notice = message,
-                }
-            }
-            Enter => self.input.insert("\n"),
-            PageUp | PageDown => {
-                let direction = if key.code == PageUp { Up } else { Down };
-                for _ in 0..self.page_size {
-                    self.input.edit(direction, usize::from(width - 4));
-                }
-            }
-            _ => {
-                self.input.key(key, usize::from(width - 4));
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn quote_chat(&mut self, id: i64, turn: usize, needle: &str) -> Result<(), Failure> {
         let Some(t) = self.db.recall_pair(id, turn, &self.chat.history.scope)? else {
             self.notice = "That answer is outside this scope.".into();

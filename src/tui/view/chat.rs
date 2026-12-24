@@ -1,11 +1,7 @@
 use super::*;
-use crate::tui::chat::Keep;
 use std::sync::atomic::Ordering;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
-    if let Some(saving) = app.chat.keeping {
-        return keep(frame, app, area, saving);
-    }
     let compact = area.height < 17;
     let size = app.chat.draft.height(area.width, 1, 5) + if compact { 1 } else { 2 };
     let [header, tools, center, status, bar, footer] = Layout::vertical([
@@ -402,62 +398,6 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
             row(area, at + 1),
         );
     }
-}
-
-fn keep(frame: &mut Frame, app: &mut App, area: Rect, saving: Keep) {
-    let [header, hint, field, message, footer] = Layout::vertical([
-        Length(1),
-        Length(1),
-        Min(3),
-        Length(if app.notice.is_empty() { 1 } else { 2 }),
-        Length(1),
-    ])
-    .areas(area);
-    let title = if matches!(saving, Keep::Words) {
-        "My words · New library note"
-    } else if app.chat.history.temporary {
-        "Keep in library · temporary chat"
-    } else {
-        "Keep answer as an article"
-    };
-    frame.render_widget(Line::from(format!(" {title}").fg(INK).bold()), header);
-    frame.render_widget(
-        Line::from(" Name on line 1 · edit the text below".fg(SKY)),
-        hint,
-    );
-    let description = if !app.notice.is_empty() {
-        label(&app.notice)
-    } else if let Keep::Answer(index) = saving {
-        let source = &app.chat.history.turns[index];
-        if source.comparison.is_some() {
-            "Citing an earlier version saves the quoted lines too.".to_owned()
-        } else if app.chat.history.temporary {
-            "Only this article will be saved.".to_owned()
-        } else {
-            format!(
-                "{} · Only the sources you cite will be linked.",
-                label(&source.agent)
-            )
-        }
-    } else {
-        "Only this note will be saved locally.".into()
-    };
-    frame.render_widget(
-        Paragraph::new(description)
-            .fg(if app.notice.is_empty() { MUTED } else { GOLD })
-            .wrap(Wrap { trim: true }),
-        inset(message, 1, 0),
-    );
-    app.page_size = field.height.saturating_sub(2);
-    let name = match saving {
-        Keep::Answer(_) => "New article name",
-        Keep::Words => "New note name",
-    };
-    controls::editor(frame, app, field, name.into(), SKY);
-    let mut button = button_row(frame, &mut app.targets, footer, 1);
-    button(" ^S Save ", Target::Control('s'), MINT);
-    button("Esc Cancel", Target::Key(Esc), SKY);
-    button("Enter New line", Target::Key(Enter), MUTED);
 }
 
 pub(in crate::tui) struct Transcript {

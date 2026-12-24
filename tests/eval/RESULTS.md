@@ -45,6 +45,16 @@ cited the code SX72. The same fixture took 10 and 15 seconds respectively.
 filenames. Both again opened one record, with the right answer and citation
 in 8 and 13 seconds. Timings are individual observations on one Mac.
 
+## Does a correction survive a manual edit and a follow-up?
+
+The supplier reply initially promised 22 November. In BRN we reviewed an
+update, changed the reply to 30 November and reopened the library. Codex
+and Kiro each cited the revised reply. We changed its source again, to
+5 December. Asked “Is that still current?” in the resumed chats, both
+reopened and cited the reply and the correction. They identified the new
+date, the old promise and the need to revise the reply. Neither changed
+the reply. This four-turn exercise is separate from the benchmark.
+
 ## Can a fresh conversation find a personal preference?
 
 We saved “I personally prefer train Z-81” from a message about Riga and
