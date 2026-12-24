@@ -336,6 +336,9 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
             &back
         };
         let mut actions = vec![(Esc, back)];
+        if app.can_quote_passage() {
+            actions.push((Char('J'), "Quote passage"));
+        }
         if app.can_compare() {
             actions.push((Char('C'), "Compare"));
         }
@@ -420,6 +423,9 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
         } else {
             vec![(Char('['), "Previous match"), (Char(']'), "Next match")]
         };
+        if app.can_quote_passage() {
+            items.push((Char('J'), "Quote passage"));
+        }
         if app.can_search_past() {
             items.push((Char('z'), "By date"));
         }
@@ -427,6 +433,9 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
         shortcuts(frame, app, area, &items);
     } else {
         let mut items = vec![];
+        if app.can_quote_passage() {
+            items.push((Char('J'), "Quote passage"));
+        }
         if app.can_search_past() {
             items.push((Char('z'), "By date"));
         }

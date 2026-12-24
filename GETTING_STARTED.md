@@ -23,7 +23,9 @@ which clients are installed. Click **Send** when you want an answer.
 
 If you forget the note’s name, click **Find in notes** while typing.
 Search for “gate R13” and click the matching passage. In a project
-you’ll see only its notes. Press **Esc** to return to the draft.
+you’ll see only its notes. Click **Quote passage** to include the line
+in your question, or press **Esc** to return to the draft without it.
+You can remove the quote or edit the question before sending.
 
 ## See what changed
 

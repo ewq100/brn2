@@ -57,18 +57,23 @@ impl Find {
         }
     }
 
-    fn active(&self) -> Option<(&MatchedLine, &str, usize)> {
+    fn active(&self) -> Option<(&MatchedLine, &str, std::ops::Range<usize>)> {
         let doc = self.layout.as_ref()?;
         let i = doc.matches.partition_point(|m| m.first <= self.hit);
         let m = doc.matches.get(i.checked_sub(1)?)?;
         let line = doc.text.starts[m.row].1.spans[0].content.as_ref();
         let hits = search::ranges(line, &self.terms);
-        Some((m, line, hits.get(self.hit - m.first)?.end))
+        Some((m, line, hits.get(self.hit - m.first)?.clone()))
+    }
+
+    pub fn passage(&self) -> Option<String> {
+        let (_, line, hit) = self.active()?;
+        Some(crate::text::excerpt_at(line, hit.start, 140, 320))
     }
 
     // Undo tab expansion and hidden controls on the selected line only.
     pub fn edit_offset(&self, raw: &str) -> usize {
-        let Some((m, _, end)) = self.active() else {
+        let Some((m, _, hit)) = self.active() else {
             return 0;
         };
         let mut visible = 0;
@@ -78,7 +83,7 @@ impl Find {
                 c if c.is_control() => 0,
                 c => c.len_utf8(),
             };
-            if visible >= m.prefix + end {
+            if visible >= m.prefix + hit.end {
                 return m.source + i + c.len_utf8();
             }
         }
@@ -149,9 +154,9 @@ impl Find {
         let layout = self.layout.as_ref().unwrap();
         if self.follow && self.hits > 0 {
             self.hit = self.hit.min(self.hits - 1);
-            let (m, line, end) = self.active().unwrap();
+            let (m, line, hit) = self.active().unwrap();
             let start = layout.text.starts[m.row].0;
-            let through = wrapped_height(&Line::raw(&line[..end]), area.width);
+            let through = wrapped_height(&Line::raw(&line[..hit.end]), area.width);
             *scroll = (start + through).saturating_sub(usize::from(area.height).div_ceil(2));
         }
         layout

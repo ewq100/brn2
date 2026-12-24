@@ -91,8 +91,12 @@ to return, then type another question.
 While typing, click **Find in notes** or use **Actions** to look something
 up locally. Search for a phrase or click **All words** to find clues in
 any order. A blank search lists the notes in scope. Click the preview
-to read that exact version. **Esc** returns to the unsent draft. Looking
-at a result keeps the same project and leaves your evidence marks alone.
+to read that exact version. **Esc** returns to the unsent draft.
+**Quote passage** (**J**) brings the highlighted line into the question
+with its note and version. On long lines it takes an excerpt around
+the selected match. This replaces any previous quote, keeps the same
+project and leaves evidence marks alone. The client can check the current
+note when you send the question. Use **Compare** for an earlier version.
 
 **History on** stores completed questions, answers, model settings, warnings
 and evidence references in this library, including suggestions. A temporary chat lives only in

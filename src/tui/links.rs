@@ -29,7 +29,7 @@ pub(super) struct Visit {
 }
 
 pub(super) fn reader_key(c: char) -> bool {
-    "@1lLjkmtMyxvp/[]NCK".contains(c)
+    "@1lLjkmtMyxvp/[]NCKJ".contains(c)
 }
 
 pub(super) fn available(link: &notes::Link) -> bool {
@@ -151,15 +151,49 @@ impl App {
         }
     }
 
-    // Use the revision on screen, even if another writer has saved since.
-    pub(super) fn reader_revision(&self) -> Option<(String, i64)> {
-        let revision = self.reader_note()?.revision;
-        let key = self
-            .trail
+    fn reader_key(&self) -> Option<&str> {
+        self.trail
             .last()
             .map(|v| v.link.key.as_str())
-            .or_else(|| self.key())?;
-        Some((key.to_owned(), revision))
+            .or_else(|| self.key())
+    }
+
+    // Use the revision on screen, even if another writer has saved since.
+    pub(super) fn reader_revision(&self) -> Option<(String, i64)> {
+        Some((self.reader_key()?.to_owned(), self.reader_note()?.revision))
+    }
+
+    pub(super) fn can_quote_passage(&self) -> bool {
+        self.find.hits > 0
+            && matches!(self.page, Page::Note | Page::Linked)
+            && self.pending.is_none()
+            && self.work.depth.is_none()
+            && !self.first_note()
+            && self
+                .trail
+                .last()
+                .is_none_or(|v| v.link.current == v.link.revision)
+            && self
+                .reader_key()
+                .is_some_and(|k| self.chat.history.allows(k))
+    }
+
+    pub(super) fn quote_passage(&mut self) -> Result<(), Failure> {
+        let Some((key, revision)) = self.reader_revision() else {
+            return Ok(());
+        };
+        if self.db.latest(&key)? != revision {
+            self.notice = "Newer version saved. Use Compare to quote the change.".into();
+        } else if let Some(line) = self.find.passage() {
+            self.chat.append_quote(notes::Quote {
+                text: format!("\n> Passage from [[{key}@{revision}]]\n> {}", line.trim()),
+                versions: vec![],
+            });
+            self.chat.catchup = None;
+            self.open_chat();
+            self.notice = "Passage added to draft. Nothing sent.".into();
+        }
+        Ok(())
     }
 
     pub(super) fn updates(&mut self) -> Result<(), Failure> {

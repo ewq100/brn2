@@ -846,6 +846,7 @@ impl App {
                 self.picker = Some(Picker::passages(hits, self.terms().to_vec()));
             }
             Char('C') => self.compare()?,
+            Char('J') if self.can_quote_passage() => self.quote_passage()?,
             Char('/') if matches!(self.page, Page::Linked | Page::History) => {
                 self.prompt(Prompt::Within)
             }

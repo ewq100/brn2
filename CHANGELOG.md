@@ -20,6 +20,7 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
   details distinguish text read from page images inspected.
 - **Find in notes** searches the chat’s scope locally. Click a preview
   to open the passage without sending, marking evidence or changing scope.
+  **Quote passage** puts the selected excerpt and version into the draft.
 - Type or paste straight into an empty library. **Create note** opens a
   local review. Once saved, click a note name to read it and return to
   the question with your draft intact.

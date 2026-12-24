@@ -1,6 +1,59 @@
 use super::*;
 
 #[test]
+fn quote_the_selected_passage_into_a_question_without_changing_scope_or_sending() {
+    let (_dir, mut app) = fresh();
+    let text = format!(
+        "Sunday only\nDepot B3 {}Depot T8 for Friday.  \nAnother passenger",
+        "x ".repeat(350)
+    );
+    save(&mut app.db, "Ticket", 0, &text, &[]);
+    save(&mut app.db, "Other", 0, "Depot private", &[]);
+    app.refresh_home().unwrap();
+    app.set_scope(notes::ChatScope::Notes(vec!["Ticket".into()]));
+    app.paste("Where should I go?");
+    press(&mut app, &[F(4)]);
+    app.paste("depot");
+    press(&mut app, &[Enter, Enter]);
+    click_at_size(&mut app, "Next", 42, 10);
+    click_at_size(&mut app, "Quote passage", 42, 10);
+    assert!(app.page == Page::Chat && app.pending.is_none());
+    assert_eq!(app.chat.scope(), "Ticket");
+    assert_eq!(app.chat.own_draft(), "Where should I go?");
+    let draft = &app.chat.draft.text;
+    assert!(
+        draft.contains("[[Ticket@1]]") && draft.ends_with("Depot T8 for Friday."),
+        "{draft}"
+    );
+    assert!(!draft.contains("B3") && !draft.contains("Sunday") && !draft.contains("passenger"));
+    assert!(app.chat.has_quote());
+    click_at_size(&mut app, "Remove quote", 42, 10);
+    assert_eq!(app.chat.draft.text, "Where should I go?");
+    assert!(app.marked.is_empty());
+}
+
+#[test]
+fn a_quote_cannot_cross_the_current_scope_or_silently_switch_to_a_newer_version() {
+    let (_dir, mut app) = in_library();
+    save(&mut app.db, "Ticket", 0, "Depot T8", &[]);
+    save(&mut app.db, "Other", 0, "Schedule", &[]);
+    app.reload(Some("Ticket")).unwrap();
+    app.set_scope(notes::ChatScope::Notes(vec!["Other".into()]));
+    press(&mut app, &[Char('f')]);
+    app.paste("Depot");
+    press(&mut app, &[Enter]);
+    assert!(!draw(&mut app, 90, 22).contains("Quote passage"));
+    press(&mut app, &[Char('J')]);
+    assert!(app.page == Page::Note && app.chat.draft.text.is_empty());
+    app.set_scope(notes::ChatScope::Notes(vec!["Ticket".into()]));
+    assert!(draw(&mut app, 90, 22).contains("Quote passage"));
+    save(&mut app.db, "Ticket", 1, "Gate Q29", &[]);
+    press(&mut app, &[Char('J')]);
+    assert!(app.notice.contains("Compare"), "{}", app.notice);
+    assert!(app.page == Page::Note && app.chat.draft.text.is_empty());
+}
+
+#[test]
 fn mouse_can_find_inside_the_open_note_without_replacing_library_results() {
     let (_dir, mut app) = in_library();
     save(

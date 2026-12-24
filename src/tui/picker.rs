@@ -218,6 +218,9 @@ impl Picker {
         if app.can_compare() {
             items.push(('C', "Compare saved versions"));
         }
+        if app.can_quote_passage() {
+            items.push(('J', "Quote passage in chat"));
+        }
         if app.page == Page::Answer && !app.opened.is_empty() {
             items.push(('l', "Browse notes opened by the agent"));
         }

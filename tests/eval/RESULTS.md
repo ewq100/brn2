@@ -6,6 +6,15 @@ also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
 
+## What if a note changes while the owner writes?
+
+In the terminal we searched 91 fictional receipts, picked one with two
+matches and quoted its Friday pickup line. After we changed the gate
+from T8 to Q29 we sent “What gate should I use for this?” Both clients
+opened only the selected receipt at revision 2 and cited it for Q29.
+The saved question retained the excerpt from revision 1. This was one
+interactive check per client, separate from the scored questions.
+
 ## Can an incomplete PDF review look conclusive?
 
 Yes, in two regressions reproduced with the real CLI and a scripted

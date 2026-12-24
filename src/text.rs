@@ -102,19 +102,23 @@ fn find(line: &str, terms: &[impl AsRef<str>], limit: usize) -> Vec<Range<usize>
 // byte offsets. Bound excerpts without cutting a UTF-8 character.
 pub fn excerpt(text: &str, needle: &str, before: usize, after: usize) -> Option<String> {
     let hit = first(text, needle)?;
+    Some(excerpt_at(text, hit.start, before, after))
+}
+
+pub fn excerpt_at(text: &str, at: usize, before: usize, after: usize) -> String {
     if text.chars().nth(before.saturating_add(after)).is_none() {
-        return Some(text.to_owned());
+        return text.to_owned();
     }
-    let start = text[..hit.start]
+    let start = text[..at]
         .char_indices()
         .rev()
         .nth(before.saturating_sub(1))
         .map_or(0, |(i, _)| i);
-    let tail = &text[hit.start..];
+    let tail = &text[at..];
     let end = tail
         .char_indices()
         .nth(after)
-        .map_or(text.len(), |(i, _)| hit.start + i);
+        .map_or(text.len(), |(i, _)| at + i);
     let mut result = String::new();
     if start != 0 {
         result.push('…');
@@ -123,7 +127,7 @@ pub fn excerpt(text: &str, needle: &str, before: usize, after: usize) -> Option<
     if end < text.len() {
         result.push('…');
     }
-    Some(result)
+    result
 }
 
 // Local quotations and context sent to clients use the same excerpts.
