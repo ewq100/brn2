@@ -118,10 +118,15 @@ excerpts of the selected exchange, even in a long conversation. Click
 Already typing? **Resume** becomes **Recall**. Choose an earlier exchange
 to add an editable quote below your question. Only saved conversations
 with the same scope appear, including the same project name and note list.
-**Remove quote** or **Ctrl+R** takes an intact quote off the end of the draft.
+Adding a new quote replaces the previous intact one. **Remove quote**
+or **Ctrl+R** takes it off the end of the draft.
 Changing scope does this too. After you edit the quote, it counts as draft
 text. Check the draft before sending. BRN asks the agent to check current
 sources when you refer to an earlier answer.
+
+For new messages, **Save my words** leaves out the intact quote even
+after a restart. The conversation keeps the question as you sent it.
+Earlier messages may lack that boundary. Review the text before saving.
 
 BRN checks the last or selected answer for changes, including corrections
 behind a summary. It checks matching citations when available and all

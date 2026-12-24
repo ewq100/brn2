@@ -1,6 +1,44 @@
 use super::*;
 
 #[test]
+#[cfg(target_os = "macos")]
+fn save_my_words_after_restart_keeps_recalled_model_text_out_of_personal_memory() {
+    let (dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Gate 4.", &[]);
+    let mut previous = notes::Conversation::default();
+    app.db.remember(&mut previous, chat_exchange()).unwrap();
+    let own = "I prefer Põhja. Is that possible?";
+    app.paste(own);
+    app.quote_chat(previous.id.unwrap(), 0, "").unwrap();
+    assert!(app.chat.draft.text.contains("Last ferry"));
+    let sent = std::mem::take(&mut app.chat.draft);
+    app.finish_chat(sent, Ok(port_answer(&app.db, "Yes. [[Port@1]]", None)));
+    let id = app.chat.history.id.unwrap();
+    drop(app);
+    let mut app = App::open(dir.path()).unwrap();
+    app.resume_chat(id, None).unwrap();
+    assert!(app.chat.history.turns[0].question.contains("Last ferry"));
+    press(&mut app, &[F(8)]);
+    assert_eq!(app.input.text, format!("\n{own}"));
+}
+
+#[test]
+fn a_new_quote_replaces_the_attached_quote_and_switching_scope_removes_it() {
+    let (_dir, mut app) = fresh();
+    app.paste("What changed?");
+    for text in ["\n> earlier response", "\n> new response"] {
+        app.chat.append_quote(notes::Quote {
+            text: text.into(),
+            versions: vec![],
+        });
+    }
+    assert_eq!(app.chat.own_draft(), "What changed?");
+    assert_eq!(app.chat.draft.text, "What changed?\n> new response");
+    app.set_scope(notes::ChatScope::Notes(vec!["Visit".into()]));
+    assert_eq!(app.chat.draft.text, "What changed?");
+}
+
+#[test]
 fn a_new_arrival_does_not_turn_a_local_draft_into_an_agent_request() {
     let (_dir, mut app) = fresh();
     press(&mut app, &[Char('a')]);

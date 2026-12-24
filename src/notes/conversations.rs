@@ -11,6 +11,10 @@ use super::{Quote, Relation, Source};
 #[derive(Serialize, Deserialize)]
 pub struct Exchange {
     pub question: String,
+    // UTF-8 byte boundary in the saved question. A quotation can include
+    // an earlier model answer even when it carries no source comparison.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote_start: Option<usize>,
     pub answer: String,
     pub agent: String,
     pub model: String,
@@ -43,6 +47,17 @@ pub struct Exchange {
 }
 
 impl Exchange {
+    pub fn own_words(&self) -> &str {
+        self.quote_start
+            .and_then(|i| self.question.get(..i))
+            .or_else(|| {
+                let quote = self.comparison.as_ref()?;
+                self.question.strip_suffix(quote.text.trim_end())
+            })
+            .unwrap_or(&self.question)
+            .trim()
+    }
+
     pub fn sources(&self) -> impl Iterator<Item = &Source> {
         self.opened.iter().chain(
             self.comparison
@@ -276,6 +291,7 @@ mod tests {
     fn exchange(question: &str) -> Exchange {
         Exchange {
             question: question.into(),
+            quote_start: None,
             answer: "Only a discussion".into(),
             agent: "codex".into(),
             model: "sample".into(),

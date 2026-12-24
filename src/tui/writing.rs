@@ -128,12 +128,7 @@ impl App {
             return;
         }
         let words = if let Some(i) = index {
-            let turn = &self.chat.history.turns[i];
-            turn.comparison
-                .as_ref()
-                .and_then(|q| turn.question.strip_suffix(q.text.trim_end()))
-                .unwrap_or(&turn.question)
-                .trim()
+            self.chat.history.turns[i].own_words()
         } else {
             self.chat.own_draft()
         };

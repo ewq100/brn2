@@ -245,18 +245,15 @@ impl App {
             }
             Action::Quote => {
                 if let Some(q) = c.detail.as_ref().and_then(|d| d.quote.clone()) {
-                    self.notice = if self.chat.draft.text.ends_with(&q.text) {
-                        if self.chat.has_quote() {
+                    self.notice =
+                        if self.chat.has_quote() && self.chat.draft.text.ends_with(&q.text) {
                             self.chat.remove_quote();
+                            "Quote removed."
                         } else {
-                            self.chat.draft.remove_suffix(&q.text);
+                            self.chat.append_quote(q);
+                            "Quote added to draft. Nothing sent."
                         }
-                        "Quote removed."
-                    } else {
-                        self.chat.append_quote(q);
-                        "Quote added to draft. Nothing sent."
-                    }
-                    .into();
+                        .into();
                 } else {
                     self.notice = "Select the lines you want to copy.".into();
                 }

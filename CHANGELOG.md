@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- New chat messages remember where a pasted-in quote from **Recall**
+  starts, so **Save my words** leaves it out after you reopen the chat.
+  Adding a quote replaces the previous intact quote.
 - Fact checks report unread PDF text pages and missed scans. Writing
   details distinguish text read from page images inspected.
 - **Find in notes** searches the chat’s scope locally. Click a preview

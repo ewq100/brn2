@@ -165,6 +165,7 @@ impl Chat {
     }
 
     pub fn append_quote(&mut self, quote: Quote) {
+        self.remove_quote();
         if self.draft.text.is_empty() {
             self.local_draft = false;
         }
@@ -335,10 +336,15 @@ impl App {
             result.and_then(|r| crate::conversation::completed(question.to_owned(), r))
         };
         match reply {
-            Ok(exchange) => {
+            Ok(mut exchange) => {
                 self.chat.page = 0;
                 self.chat.recall = None;
-                self.chat.quote = None;
+                exchange.quote_start = self
+                    .chat
+                    .quote
+                    .take()
+                    .filter(|q| request.text.ends_with(&q.text))
+                    .and_then(|q| question.strip_suffix(q.text.trim_end()).map(str::len));
                 if let Err(e) = self.db.remember(&mut self.chat.history, exchange) {
                     self.chat.history.temporary = true;
                     self.chat.error = format!(

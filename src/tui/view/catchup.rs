@@ -200,6 +200,7 @@ pub(super) fn draw_comparison(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
+    let has_quote = app.chat.has_quote();
     let c = app.chat.catchup.as_mut().unwrap();
     let report = &c.report;
     let compact = area.width < 60;
@@ -221,7 +222,10 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
                 );
             }
             if let Some(text) = &detail.quote {
-                let label = match (app.chat.draft.text.ends_with(&text.text), compact) {
+                let label = match (
+                    has_quote && app.chat.draft.text.ends_with(&text.text),
+                    compact,
+                ) {
                     (true, true) => "Unquote",
                     (true, false) => "Remove quote",
                     (false, true) => "Quote",

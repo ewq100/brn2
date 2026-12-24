@@ -82,7 +82,7 @@ impl Picker {
             if let Some(q) = &detail.quote {
                 actions.push((
                     '0',
-                    if app.chat.draft.text.ends_with(&q.text) {
+                    if app.chat.has_quote() && app.chat.draft.text.ends_with(&q.text) {
                         "Remove quote from question"
                     } else {
                         "Quote change in question"
