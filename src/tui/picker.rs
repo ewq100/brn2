@@ -1,5 +1,8 @@
-use super::{App, Input, Page, notes::Link};
-use ratatui::crossterm::event::{KeyCode::*, KeyEvent};
+use super::{
+    App, Failure, Input, Page, catchup, links,
+    notes::{self, Link},
+};
+use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent};
 
 pub(super) enum Kind {
     Commands,
@@ -250,7 +253,7 @@ impl Picker {
             items.push(('x', "Stop agent"));
         } else {
             items.push(('A', "Agent settings · model and effort"));
-            if app.page != Page::History && !app.scope().is_empty() {
+            if app.page != Page::History && app.selection().next().is_some() {
                 items.extend([('a', "Ask a question"), ('w', "Write a cited article")]);
             }
         }
@@ -334,7 +337,7 @@ impl Picker {
         self.entries.into_iter().map(|(name, _)| name).collect()
     }
 
-    pub fn edit(&mut self, key: KeyEvent, db: &super::Notes) -> Result<(), super::Failure> {
+    fn edit(&mut self, key: KeyEvent, db: &super::Notes) -> Result<(), super::Failure> {
         let last = self.matches.len().saturating_sub(1);
         match key.code {
             Home if self.filter.text.is_empty() => self.selected = 0,
@@ -418,5 +421,131 @@ impl Picker {
         scored.sort_unstable();
         self.matches = scored.into_iter().map(|(_, i)| i).collect();
         Ok(())
+    }
+}
+
+impl App<'_> {
+    // All pickers consume their input. Only the library command palette
+    // returns a shortcut to dispatch after it closes.
+    pub(super) fn picker_key(&mut self, key: KeyEvent) -> Result<Option<KeyCode>, Failure> {
+        let picker = self.picker.as_mut().unwrap();
+        match key.code {
+            F(5) if matches!(picker.kind, Kind::Project { .. }) => self.finish_project()?,
+            Enter => return self.choose(),
+            Esc => self.picker = None,
+            _ => picker.edit(key, &self.db)?,
+        }
+        Ok(None)
+    }
+
+    fn choose(&mut self) -> Result<Option<KeyCode>, Failure> {
+        let picker = self.picker.as_ref().unwrap();
+        let Some((name, shortcut)) = picker.entry(picker.selected).cloned() else {
+            return Ok(None);
+        };
+        let mut picker = self.picker.take().unwrap();
+        let i = picker.matches[picker.selected];
+        match picker.kind {
+            Kind::Commands => return Ok(shortcut.map(Char)),
+            Kind::ChatActions => {
+                if let Some(key) = shortcut {
+                    self.chat_command(key)?;
+                }
+            }
+            Kind::Chats(locations) => {
+                let (id, turn) = locations[i];
+                self.resume_chat(
+                    id,
+                    turn.map(|i| (i, picker.filter.text.trim().to_lowercase())),
+                )?;
+            }
+            Kind::Changes => self.catch_action(catchup::Action::Inspect(i))?,
+            Kind::Scope(mut choices) => {
+                if i < choices.len() {
+                    self.choose_scope(choices.swap_remove(i))?;
+                } else {
+                    self.set_scope(notes::ChatScope::Notes(vec![name]));
+                }
+            }
+            Kind::Members => {
+                let mut link = self.opened_link(&name, 1)?;
+                link.revision = link.current;
+                self.follow(link)?;
+            }
+            Kind::Project { ref mut keys, .. } => {
+                if !keys.remove(&name) {
+                    keys.insert(name);
+                }
+                self.picker = Some(picker);
+            }
+            Kind::ProjectName(ref keys) => {
+                let name = picker.filter.text.trim();
+                if name.is_empty() || self.db.project(name).is_ok() {
+                    self.picker = Some(picker);
+                } else {
+                    let project = self.db.save_project(name, keys.clone())?;
+                    self.set_scope(notes::ChatScope::Project(project));
+                }
+            }
+            Kind::ForgetProject(project) => {
+                if i == 1 {
+                    self.db.forget_project(&project)?;
+                    self.notice = "Name removed · Chat scope unchanged".into();
+                }
+            }
+            Kind::Documents => self.choose_passage(name, None)?,
+            Kind::WorkNote(sources) => self.choose_work_note(sources[i].clone(), name),
+            Kind::WorkVersion(versions) => self.choose_work_version(versions[i]),
+            Kind::Saves(key, versions) => {
+                self.follow(self.opened_link(&key, versions[i])?)?;
+            }
+            Kind::FindWork(keys) => self.select_work(&keys[i])?,
+            Kind::Passages {
+                key,
+                revision,
+                ranges,
+            } => {
+                self.start_passage(key, revision, ranges[i].clone(), &picker.filter.text)?;
+            }
+            Kind::Suggestions(indices) => self.review_proposal(Some(indices[i]))?,
+            Kind::UsedBy(_, items) => {
+                let d = &items[i];
+                let mut link = self.opened_link(&d.key, d.revision)?;
+                link.relation = notes::Relation::Dependent;
+                self.follow(link)?;
+            }
+            Kind::Links(ref entries) => {
+                let link = &entries[i];
+                if links::available(link) {
+                    self.follow_source(link.clone(), None)?;
+                } else {
+                    self.picker = Some(picker);
+                }
+            }
+            Kind::Open => {
+                if !self.keys.contains(&name) {
+                    self.keys = picker.keys();
+                    self.query = Some(String::new());
+                    self.attention = 0;
+                }
+                if let Some(index) = self.keys.iter().position(|k| k == &name) {
+                    self.select(index)?;
+                }
+            }
+            Kind::Evidence => {
+                let mut selected = self.selected();
+                if selected.len() == 1 && selected.contains_key(&name) {
+                    self.notice = "Keep one note selected".into();
+                } else {
+                    if selected.remove(&name).is_none() {
+                        let revision = self.db.latest(&name)?;
+                        selected.insert(name, revision);
+                    }
+                    self.marked = selected;
+                }
+                self.scroll = 0;
+            }
+        }
+        Ok(None)
     }
 }

@@ -70,7 +70,7 @@ pub(super) fn edit(
         Err(e) => return Err(e.into()),
     };
     if let Some(key) = source {
-        let rev = db.read(key, None)?.revision;
+        let rev = db.latest(key)?;
         inputs.push(notes::Input {
             key: key.to_owned(),
             used: rev,

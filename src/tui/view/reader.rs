@@ -156,11 +156,11 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     let name = if let Some(mode) = app.prompt.filter(|p| p.panel()) {
         agent_panel(app, mode, &mut lines)
     } else if ask {
-        subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.scope().len());
+        subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.selection().count());
         lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
         lines.push_line("Evidence    ^O  Change selection".fg(SKY).bold());
-        for (key, revision) in app.selected() {
-            lines.push_line(format!("  ◆  {}  ·  v{revision}", label(&key)).fg(INK));
+        for (key, revision) in app.selection() {
+            lines.push_line(format!("  ◆  {}  ·  v{revision}", label(key)).fg(INK));
         }
         lines.push_line("");
         if app.marked.is_empty() && app.note.as_ref().is_some_and(|n| n.pdf.is_some()) {

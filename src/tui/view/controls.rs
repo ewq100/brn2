@@ -361,7 +361,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             if app.copy_body().is_some() {
                 actions.push((Char('y'), "y", "Copy answer"));
             }
-            if app.editable_request().is_none() && !app.scope().is_empty() {
+            if app.editable_request().is_none() && app.selection().next().is_some() {
                 actions.push((Char('a'), "a", "Ask"));
             }
             actions.push((Char('A'), "A", "Agent settings"));
@@ -398,7 +398,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         } else {
             format!("Ask {} · {}", app.agent.name, app.marked.len())
         };
-        if !app.scope().is_empty() {
+        if app.selection().next().is_some() {
             items.push((Char('a'), "a", ask.as_str()));
         }
         items.push((
@@ -633,11 +633,6 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         frame.render_widget(Line::from(empty.fg(MUTED)), row(inner, 2));
     }
-    let scope = if matches!(picker.kind, Kind::Evidence) {
-        app.scope()
-    } else {
-        vec![]
-    };
     for index in offset..count.min(offset + visible) {
         let rect = row(inner, (index - offset + 2) as u16);
         let (name, key) = picker.entry(index).unwrap();
@@ -692,7 +687,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         let icon = if let Kind::Project { keys, .. } = &picker.kind {
             if keys.contains(name) { "✓ " } else { "○ " }
-        } else if scope.contains(name) {
+        } else if matches!(picker.kind, Kind::Evidence)
+            && app.selection().any(|(key, _)| key == name)
+        {
             "◆ "
         } else if selected {
             "› "

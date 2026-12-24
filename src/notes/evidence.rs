@@ -14,14 +14,7 @@ pub struct Dependent {
 impl Notes {
     pub fn used_by(&self, key: &str) -> Result<(i64, Vec<Dependent>), Error> {
         let _snapshot = self.0.unchecked_transaction()?;
-        let revision = self
-            .0
-            .query_row(
-                "SELECT max(revision) FROM revisions WHERE key=?1",
-                [key],
-                |r| r.get::<_, Option<i64>>(0),
-            )?
-            .ok_or(Error::Missing)?;
+        let revision = self.latest(key)?;
         Ok((
             revision,
             self.dependents(key, revision, |_, _, latest| latest)?,

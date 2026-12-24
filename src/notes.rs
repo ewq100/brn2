@@ -305,6 +305,13 @@ impl Notes {
         Ok(())
     }
 
+    pub fn latest(&self, key: &str) -> Result<i64, Error> {
+        self.0
+            .prepare_cached("SELECT max(revision) FROM revisions WHERE key=?1")?
+            .query_row([key], |r| r.get::<_, Option<i64>>(0))?
+            .ok_or(Error::Missing)
+    }
+
     pub fn read(&mut self, key: &str, at: Option<i64>) -> Result<Note, Error> {
         // Read the text and check its inputs against the same snapshot.
         let tx = self.0.transaction()?;
