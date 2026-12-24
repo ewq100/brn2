@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Detect circular evidence before spending a writing turn or saving a
+  manual change. Ordinary links and earlier revisions stay available.
+
 - **Review updates** lists notes with changed evidence in the order you
   can work on them. See which source needs review first, compare changes
   and reopen the list after each save. The CLI shows the same priority.

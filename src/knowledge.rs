@@ -367,6 +367,13 @@ impl Article {
         let mut evidence = db.snapshot(sources)?;
         evidence.comparison = comparison;
         for source in sources {
+            if base > 0 {
+                db.check_independent(
+                    key,
+                    source,
+                    evidence.revision(source).ok_or(notes::Error::Missing)?,
+                )?;
+            }
             if evidence.stale(source) {
                 return Err((
                     3,

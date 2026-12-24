@@ -594,6 +594,30 @@ fn no_article_from_an_outdated_source_even_if_only_its_parent_changed() {
 }
 
 #[test]
+fn an_article_cannot_be_rebuilt_from_its_own_summary() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "22 November", 0);
+    write_article(&w, FIRST, 0);
+    for (name, source) in [("intermediate", "delivery"), ("flyer", "intermediate")] {
+        w.run(
+            &["save", name, "0", "--if-current", source, "1"],
+            "22 November",
+            0,
+        );
+    }
+    let failure = w.run(
+        &["article", "codex", "delivery", "report", "flyer"],
+        "Rewrite",
+        2,
+    );
+    let message = failure["message"].as_str().unwrap();
+    assert!(message.contains("flyer") && message.contains("delivery"));
+    assert!(!message.contains("intermediate"));
+    assert_eq!(w.run(&["read", "delivery"], "", 0)["revision"], 1);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+}
+
+#[test]
 fn a_real_citation_does_not_make_a_wrong_confirmation_true() {
     let w = Workspace::new();
     w.run(

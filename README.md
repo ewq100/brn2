@@ -455,6 +455,11 @@ article name, it offers the same review before replacement. Use this route
 to add sources or give specific instructions. The command-line `article`
 operation still writes directly.
 
+BRN stops before asking a writer to use a source that already depends
+on the article. Otherwise saving the update would immediately invalidate
+its own evidence. Choose the underlying record instead. The same check
+applies to recorded inputs in a manual save. Plain links can go both ways.
+
 ## Run it
 
 Install [Rustup](https://rustup.rs/) and a C compiler (on macOS, run

@@ -55,6 +55,32 @@ fn attention_lists_only_current_notes_with_changed_inputs() {
 }
 
 #[test]
+fn live_inputs_cannot_loop_back_to_the_note_being_saved() {
+    let w = Workspace::new();
+    w.run(&["save", "Plan", "0"], "Wording", 0);
+    w.run(
+        &["save", "Poster", "0", "--if-current", "Plan", "1"],
+        "Based on Plan",
+        0,
+    );
+    let error = w.run(
+        &["save", "Plan", "1", "--if-current", "Poster", "1"],
+        "Wording",
+        2,
+    );
+    assert!(error["message"].as_str().unwrap().contains("Poster"));
+    assert_eq!(w.run(&["read", "Plan"], "", 0)["revision"], 1);
+    // The dependency can be dropped. A reference in prose is not a recorded input.
+    w.run(&["save", "Poster", "1"], "See [[Plan@1]]", 0);
+    w.run(
+        &["save", "Plan", "1", "--if-current", "Poster", "2"],
+        "New wording",
+        0,
+    );
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+}
+
+#[test]
 fn review_summaries_before_the_notes_that_rely_on_them() {
     let w = Workspace::new();
     w.run(&["save", "Port", "0"], "Gate A", 0);

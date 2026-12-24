@@ -23,6 +23,7 @@ pub enum Error {
     ManagedWork,
     CorruptOriginal,
     Stale(String),
+    Circular(String, String),
     Storage(rusqlite::Error),
 }
 
@@ -585,6 +586,13 @@ impl Notes {
         edit: Edit,
         inputs: &[(&str, i64)],
     ) -> Result<i64, Error> {
+        if base > 0 && matches!(edit, Edit::Save { .. }) {
+            for &(source, revision) in inputs {
+                if key != source {
+                    self.check_independent(key, source, revision)?;
+                }
+            }
+        }
         self.commit(key, base, edit, inputs, Kind::Note)
     }
 

@@ -11,17 +11,37 @@ pub struct Dependent {
     pub direct: bool,
 }
 
+fn ancestry<'a>(
+    db: &'a Connection,
+    query: &str,
+) -> rusqlite::Result<rusqlite::CachedStatement<'a>> {
+    db.prepare_cached(&format!(
+        "WITH RECURSIVE tree(k,v) AS (
+            SELECT ?1,?2 UNION
+            SELECT i.input_key,i.input_revision FROM tree
+            JOIN revision_inputs i ON i.key=k AND i.revision=v
+         ) {query}"
+    ))
+}
+
 impl Notes {
+    // Saving a new version of the target would immediately invalidate
+    // this input. The ancestry of a pinned revision cannot change.
+    pub fn check_independent(&self, key: &str, source: &str, revision: i64) -> Result<(), Error> {
+        if ancestry(&self.0, "SELECT 1 FROM tree WHERE k=?3")?
+            .exists(params![source, revision, key])?
+        {
+            return Err(Error::Circular(source.to_owned(), key.to_owned()));
+        }
+        Ok(())
+    }
+
     // Visit the saved edges, including any inspected pages on parallel
     // paths to the same revision. A later correction must stay out of scope.
     pub fn evidence_chain(&self, key: &str, revision: i64) -> Result<Vec<Input>, Error> {
-        let mut stmt = self.0.prepare_cached(
-            "WITH RECURSIVE tree(k,v) AS (
-                SELECT ?1,?2 UNION
-                SELECT i.input_key,i.input_revision FROM tree
-                JOIN revision_inputs i ON i.key=k AND i.revision=v
-             )
-             SELECT DISTINCT i.input_key,i.input_revision,
+        let mut stmt = ancestry(
+            &self.0,
+            "SELECT DISTINCT i.input_key,i.input_revision,
                     (SELECT max(revision) FROM revisions WHERE key=i.input_key),
                     p.page
              FROM tree JOIN revision_inputs i ON i.key=k AND i.revision=v
@@ -139,16 +159,10 @@ impl Notes {
         key: &str,
         revision: i64,
     ) -> Result<Vec<Input>, Error> {
-        let mut stmt = db.prepare_cached(
-            "WITH RECURSIVE cited(k,v) AS (
-                 SELECT input_key, input_revision FROM revision_inputs
-                 WHERE key=?1 AND revision=?2
-                 UNION
-                 SELECT i.input_key,i.input_revision FROM cited
-                 JOIN revision_inputs i ON i.key=k AND i.revision=v
-             )
-             SELECT k,v,(SELECT max(revision) FROM revisions WHERE key=k) AS head,1
-             FROM cited WHERE head>v ORDER BY k,v DESC",
+        let mut stmt = ancestry(
+            db,
+            "SELECT k,v,(SELECT max(revision) FROM revisions WHERE key=k) AS head,1
+             FROM tree WHERE (k,v)<>(?1,?2) AND head>v ORDER BY k,v DESC",
         )?;
         Ok(stmt
             .query_map(params![key, revision], input)?

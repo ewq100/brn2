@@ -120,6 +120,13 @@ impl From<notes::Error> for Failure {
                 (4, "missing", "Conversation does not exist.".into())
             }
             notes::Error::Stale(key) => (3, "stale", format!("Read {key:?} again before editing.")),
+            notes::Error::Circular(source, target) => (
+                2,
+                "input",
+                format!(
+                    "{source:?} depends on {target:?}. Remove {source:?} from the selection or use an independent source."
+                ),
+            ),
             notes::Error::Storage(e) => (1, "storage", e.to_string()),
         }
     }
