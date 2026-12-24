@@ -345,7 +345,7 @@ The busy-inbox exercise reproduced a missed correction. Fifty captures
 put both the withdrawn receipt and the port update outside the ten
 items a client first saw. The [regression test](tests/changes.rs) now
 requires the task, receipt and port update in the first three rows.
-The [terminal exercise](src/tui/tests.rs) checks jumping between groups,
+The [terminal exercise](src/tui/tests/recent_changes.rs) checks jumping between groups,
 finding a specific preview and reading the version shown before a late
 edit without losing the question.
 

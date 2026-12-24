@@ -487,7 +487,7 @@ impl Picker {
     }
 }
 
-impl App<'_> {
+impl App {
     fn finish_checklist(&mut self) -> Result<(), Failure> {
         let Kind::Checklist(goal, keys) = &self.picker.as_ref().unwrap().kind else {
             return Ok(());

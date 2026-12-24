@@ -9,7 +9,7 @@ pub(super) enum Writing {
     Copy,
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn edit_note(&mut self, review: bool) -> Result<(), Failure> {
         let Some(note) = self.note.as_ref() else {
             return Ok(());

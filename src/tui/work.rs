@@ -231,7 +231,7 @@ impl Desk {
     }
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn check_work(&mut self) -> bool {
         if self.picker.is_some()
             || self.pending.is_some()

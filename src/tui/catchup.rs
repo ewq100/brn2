@@ -113,7 +113,7 @@ impl CatchUp {
     }
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn can_compare(&self) -> bool {
         self.reader_note().is_some_and(|n| n.revision > 1)
             || self.page == Page::History && self.note.as_ref().is_some_and(|n| n.revision > 1)

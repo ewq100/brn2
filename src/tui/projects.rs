@@ -14,7 +14,7 @@ pub(super) enum Choice {
     Forget(String),
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn pick_scope(&mut self) -> Result<(), Failure> {
         let projects = self.db.projects()?;
         let mut choices = vec![("All library notes".into(), Choice::Use(ChatScope::Library))];

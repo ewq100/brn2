@@ -141,8 +141,8 @@ fn scroll_key(scroll: &mut usize, code: KeyCode, page: u16) -> bool {
     true
 }
 
-struct App<'a> {
-    dir: &'a Path,
+struct App {
+    dir: PathBuf,
     recovered: bool,
     db: Notes,
     inbox: PathBuf,
@@ -206,11 +206,11 @@ struct App<'a> {
     confirmation: Option<(crate::knowledge::Update, view::Panel)>,
 }
 
-impl<'a> App<'a> {
-    fn open(dir: &'a Path) -> Result<Self, Failure> {
+impl App {
+    fn open(dir: &Path) -> Result<Self, Failure> {
         let db = Notes::open(dir)?;
         let mut app = Self {
-            dir,
+            dir: dir.to_owned(),
             recovered: false,
             agent: Agent::load(&db, "codex")?,
             tools: crate::setup::doctor(dir),

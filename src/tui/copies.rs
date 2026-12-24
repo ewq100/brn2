@@ -28,7 +28,7 @@ impl Transfer {
     }
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn start_transfer(&mut self, recover: bool) -> Result<(), Failure> {
         let folder = if recover { "Recovered" } else { "Backups" };
         self.transfer = Some(Transfer {

@@ -11,7 +11,7 @@ use ratatui::crossterm::{
 };
 use std::io::{IsTerminal, stdout};
 
-impl App<'_> {
+impl App {
     fn target(&self, event: MouseEvent) -> Option<(ratatui::layout::Rect, view::Target)> {
         self.targets
             .iter()
@@ -154,7 +154,7 @@ impl App<'_> {
         terminal.show_cursor()?;
         execute!(stdout(), DisableMouseCapture, DisableBracketedPaste)?;
         ratatui::try_restore()?;
-        let result = shell::edit(&mut self.db, self.dir, &name, review, None);
+        let result = shell::edit(&mut self.db, &self.dir, &name, review, None);
         enable_raw_mode()?;
         execute!(stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
         if self.mouse {

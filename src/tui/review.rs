@@ -125,7 +125,7 @@ fn passages(text: &str) -> Vec<Range<usize>> {
     ranges
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn edit_from_link(&self) -> bool {
         self.page == Page::Linked
             && self.work.depth.is_none()

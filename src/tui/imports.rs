@@ -33,7 +33,7 @@ pub(super) fn folder_or_file(text: &str) -> Result<PathBuf, Failure> {
     }
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn queue_import(&mut self, text: &str) -> Result<(), Failure> {
         let path = if text.is_empty() {
             self.inbox.clone()

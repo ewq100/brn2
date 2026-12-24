@@ -54,7 +54,7 @@ pub(super) fn versions(sources: impl IntoIterator<Item = notes::Link>) -> Vec<no
     links
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn citation(
         &mut self,
         turn: Option<usize>,

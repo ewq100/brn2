@@ -15,7 +15,7 @@ impl Prompt {
     }
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn reviewing_article(&self) -> bool {
         #[cfg(target_os = "macos")]
         return self.response.as_ref().is_some_and(|r| r.update.is_some());
@@ -64,7 +64,7 @@ impl App<'_> {
     }
 
     pub(super) fn open_setup(&mut self) -> Result<(), Failure> {
-        self.tools = crate::setup::doctor(self.dir);
+        self.tools = crate::setup::doctor(&self.dir);
         self.agent = Agent::load(&self.db, self.agent.name)?;
         self.prompt(Prompt::Agent(self.agent.name));
         Ok(())

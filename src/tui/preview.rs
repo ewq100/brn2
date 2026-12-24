@@ -92,7 +92,7 @@ impl Drop for Preview {
     }
 }
 
-impl App<'_> {
+impl App {
     pub(super) fn has_viewed_pages(&self) -> bool {
         match self.page {
             Page::Sources => self
