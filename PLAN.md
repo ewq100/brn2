@@ -1,34 +1,83 @@
 # BRN 2 plan
 
-**One owner, one Mac, terminal first.** Keep the experiment small enough that a coding agent can make a change, see it work and catch a regression in the same session.
+**One owner, one Mac, question first.** A session that ends with an answer is a
+complete success. Start typing or pasting as soon as the terminal opens. No
+project picker, document selection or chat setup should stand in the way.
 
-**Where to resume.** Run [the terminal demo](README.md#try-the-full-screen-terminal) to compare a draft with updated evidence. Use [Send to BRN captures](README.md#import-send-to-brn-captures) and [PDF extraction](README.md#read-an-attached-pdf) for evidence. [Codex and Kiro](README.md#agent-access) can investigate selected notes and write cited articles. Copilot and Antigravity remain test clients. Keep the desktop app parked.
-
-You can change models, close conversations and replace the interface without losing what you learned or the work you have in progress.
-
-The first version earns its place by helping you pick up something you last thought about a month ago. You should be able to ask what changed, see the evidence, make a decision and get a useful draft in one sitting.
+Keep the current Rust app, SQLite history, library, capture tools and official
+Codex and Kiro clients. The library remains available for reading and editing.
+Keep Copilot and Antigravity experimental and the separate Mac app parked.
+See [release history](CHANGELOG.md) for what has shipped and [next change](#next-change)
+for the current work.
 
 ## 1. Start with one complete experience
 
-Open BRN in Terminal. Drop in a supplier report and an email. Ask what changed since the last review. The report confirms delivery on 22 November. A supplier requests 15 November. BRN keeps the distinction between a request and a commitment, cites both and asks whether you want to move the date.
+### Friday at North Pier Cinema
 
-You say, “Keep the 22nd and draft a reply.” BRN saves the decision and the draft. It asks no further permission for that instruction. The draft stays unsent. Close the app, switch agents and ask what remains open. BRN should know what you decided, why, and that the supplier still needs a reply.
+Use fictional records with real agents. Start on a blank prompt. Ask “What’s
+happening?”, then “What’s the latest on North Pier?”, “What was it before?”
+and “How do you know?” The answer should identify the ferry change and the
+supplier’s request to credit Mira Tamm. Mention that Lina is handling the two
+outstanding Oral History transcripts only when relevant. Keep these projects
+distinct. Clarify genuinely ambiguous references with a short choice.
 
-The hard part is what happens a week later. When you change the date again, BRN should flag the old draft and offer to update it. When you ask what you knew last Tuesday, it should still be able to explain the earlier decision.
+The port notice moves the last ferry from 23:10 to 22:40. The projection
+sheet gives 102 minutes including credits. The site visit gives a 12-minute
+walk. Test the consequences without writing anything to the programme.
+
+| Start | Reach pier | Margin | Cinema clearance |
+| --- | --- | --- | --- |
+| 21:00 advertised | 22:54 | 14 minutes late | Cleared |
+| 20:45 hypothetical | 22:39 | 1 minute spare | Still needed |
+| 20:30 alternative | 22:24 | 16 minutes spare | Cleared |
+
+An on-time start and no trailers are assumptions. Whether a minute is enough
+is a judgment. Approval requires independent evidence. The old ferry gave
+the advertised screening 16 minutes to spare. Cite each contributing source.
+A recommendation, a hypothetical and a decision have different meanings.
+
+Copy a sentence, inspect the exact port notice and return to the same draft
+and position. Try 20:45. Stop here or continue into work. In the latter case,
+compare the proposed 20:30 paragraph with the protected original, approve
+that edit, then ask whether the printer received it. Editing the programme
+cannot close the delivery task. Verify undo with and without a competing edit.
+
+Repeat with keyboard and mouse, a narrow terminal, a restart and a change of
+agent. Replace a source between questions. The earlier answer must still
+lead to the revision it used. Test an unrelated record with similar wording
+and one outside the permitted scope. Record what a real agent missed.
+
+### Supplier regression
+
+Keep the existing [supplier journey](tests/handoff.rs). A supplier requests
+15 November. A report confirms the 22nd. Record the decision to keep the 22nd,
+prepare an unsent reply, restart and switch clients. After delivery moves,
+flag the old draft and preserve the original decision and its evidence.
 
 ## 2. Keep the product small
 
-- **Memory** holds readable Markdown articles, confirmed decisions and preferences you can inspect and correct. [Keep the original bytes of deliberate imports](#email-and-attachment-imports). Build searchable text and figures from them. Cite the exact message, attachment and page behind a claim.
-- **Work** opens on a current brief, relevant documents, a draft and outstanding commitments. Conversations are available when you need the reasoning behind an outcome. Use ordinary notes for briefs. Give commitments their own status so closing a chat cannot complete a task.
-- **Attention** shows decisions, conflicts and failures that need you. Routine changes belong in a quiet, undoable history. An empty attention list is a good outcome.
+- **Sources** retain [originals](#email-and-attachment-imports), searchable text,
+  figures, conversion gaps and the revision or page behind a claim.
+- **Knowledge** is readable, editable Markdown. Use ordinary notes for project
+  briefs, preferences, reasons and confirmed decisions.
+- **Conversations** preserve a line of inquiry. Prior answers help resolve
+  references. Recheck the underlying evidence for facts. An idea mentioned in
+  a chat never becomes an accepted decision just because it was discussed.
+- **Commitments** need an owner, a next step and evidence of completion when
+  that distinction matters. Give them structure only as the workflow needs it.
 
-Use `brn2` during development. Build an interactive prompt, scriptable commands and JSON output over the same Rust services. The terminal needs capture, search, resume, inspect sources, change agent, review changes, Undo and Stop. Stay in Terminal until the owner has used it for daily work and asks to start the Mac app. The separate Send to BRN menu-bar helper supplies input files.
+Keep ordinary typing in the prompt. Paste into an editable draft. Click or use
+the keyboard to inspect evidence and return. Dragging over text should select
+it. Prefer one short answer with optional detail. Highlight missing evidence,
+conflicts and how current the answer is. Omit empty categories.
 
-The opening view should answer “What needs me?” and “Where did I leave off?” Show a short list of decisions and recent work with a place to type or drop a file. Keep model choice, sources, changes and detailed activity one command away. A routine batch of reports might produce a single finding or none.
+Make the client and accessible scope visible before sending. Keep restricted
+and private conversations separate. Opening a link cannot widen access. A
+question gives no permission to alter documents. Store local conversations
+separately from accepted knowledge. Explain both local and provider retention.
 
-A project brief should distinguish what someone reported, what you confirmed, when it took effect and what remains uncertain. Preserve the reason for a correction. The date a file arrived cannot decide which rule applies. Eventually you should be able to ask “Which assumptions behind this decision have changed?” and follow the answer back to the original evidence.
-
-Exclude teams, invites, user roles, shared ownership, branch management, collaboration queues and server administration. Keep working offline for local reads, writing, search and recovery. Online agents still receive the context you authorize.
+Keep local reading, editing, search, backup and recovery usable offline.
+No teams, shared roles, server administration or blanket approval queues.
 
 ## 3. Storage decision
 
@@ -101,20 +150,31 @@ Keep prompts short. Give the agent a goal, accessible commands, scope and a way 
 
 ## 7. Build in order
 
-| Stage | Deliverable | Move on when |
-| --- | --- | --- |
-| 1. One working journey | Isolated Rust terminal prototype on a synthetic workspace, first scripted, then with Codex and Kiro | Complete the supplier example, restart, switch agents, recover the decision and undo an update without losing a later edit. |
-| 2. Storage decision | [Completed the comparison](#3-storage-decision) | SQLite retained. Both Git prototypes removed. |
-| 3. All four agents | Add Copilot and Antigravity using official interfaces | Each qualified route can identify its selected model, read permitted evidence, produce a draft, stop cleanly and report denial without switching providers. |
-| 4. Smallest useful tool set | Compare the three investigation approaches on the same frozen library | Select the simplest reliable approach per task. Check private scope, stale edits, Stop and recovery independently of answer quality. |
-| 5. Daily terminal use | Import, current work briefs, attention list, reliable editing, backup and restore | A restored workspace can explain earlier decisions and resume work. Repeated reports add useful exceptions without creating repetitive notes or reviews. |
-| 6. Mac experience (deferred) | Native reading, writing, inline evidence, comparisons and explicit document export | The desktop and terminal can resume the same work and preserve drafts across interruptions. |
+These are experience milestones. Deliver a small usable journey, test it
+with both agents and revise the next step from observations.
 
-Keep BRN 1 intact throughout. Use synthetic fixtures to verify isolation, Stop, recovery and restore. Defer scheduled maintenance, extra agent roles, vector search and graphs until a recurring need justifies them.
+1. **Conversation.** Open at a prompt. Stream answers. Follow up without
+   restating the subject, change clients, reopen a saved conversation, or
+   keep one private. Preserve the editable question on failure or Stop.
+2. **Discovery.** Start with library search and precise optional selections.
+   Prove the agent can find evidence outside Recent. Test conflicting dates,
+   aliases, references, missing sources and larger libraries. A project
+   mention is a topic, never an access grant. Keep scope explicit.
+3. **Exploration.** Open evidence from the answer, then the supporting passage
+   or image. Carry drafts and positions across hops. Show calculations,
+   options and temporary changes without touching the source. Start with
+   ordinary answers and tables. Defer a general simulator.
+4. **Work.** Take the discussion to the relevant passage. Compare the original,
+   proposed text and reason for protected work. Recheck versions immediately
+   before saving. Keep comments and ordinary reversible edits lightweight.
+5. **Commitments and attention.** Track open work and its completion evidence.
+   Add reliable change times and a last-seen point before claiming to know
+   what changed yesterday or since the last visit. Keep routine background
+   work quiet and make exceptions, review and Stop easy to find.
 
-### What comes later
-
-After the terminal proves useful, focus the Mac app on long documents, typography, search, passage comments, cited answers, comparisons and draft recovery. Use the same Rust services from the terminal and desktop. Preserve tables and figures in full imports. Export documents, presentations, spreadsheets, PDFs and HTML only when requested. A prepared reply stays a draft until there is evidence of delivery.
+Do not turn every distinction into a table or tool. Defer scheduled
+maintenance, more agent roles, vector search and graphs until a repeated
+failure justifies them. Use the same terminal for daily work first.
 
 ## 8. Make each experiment easy to verify
 
@@ -161,7 +221,7 @@ Bash combined several opens in one call. Letting the structured read accept mult
 
 ## Email and attachment imports
 
-**Proposed next import experiment.** Today's CLI imports UTF-8 text. For the Mac shortcut, treat the inbox as temporary. First verify that its export contains the full message and embedded attachments. A link alone cannot recover a missing PDF.
+**Original import experiment.** Test recoverability without the inbox folder. A link alone cannot recover a missing PDF. The current watcher leaves incoming files in place.
 
 1. Keep one exact copy of the EML, keyed by its content hash. Unpack embedded attachments on demand. Keep separately supplied files in their own right. Repeating an identical import should add nothing.
 2. Save the original and its reference together. Verify the saved bytes before removing the inbox copy. On failure leave the copy for retry. Mark incomplete extraction so it can be rerun from the saved source.
@@ -188,7 +248,7 @@ We added D after seeing the gap. Rendering pages with more than one drawing pick
 
 ### Where to keep originals
 
-**Try one SQLite database with a separate originals table first.** It gives one atomic save and one working backup path. Ordinary note reads and searches should never fetch the bytes. Reconsider hash-named files beside the database if large attachments make full backup or recovery too slow.
+**Keep one SQLite database with a separate originals table.** It gives one atomic save and one working backup path. Ordinary note reads and searches should never fetch the bytes. Reconsider hash-named files beside the database if large attachments make full backup or recovery too slow.
 
 We tested both layouts on one Apple silicon Mac with 5,000 synthetic notes of about 1 KiB each. Each pair used the same random bytes, then reversed the order for a second pass. Times below span the two runs. Search is the median of 30 fresh CLI processes per run. Without originals it took 28.6 ms.
 
@@ -254,7 +314,7 @@ On the indexed report both agents initially opened pages 1, 13, 37 and 49. With 
 
 Each combination ran once per report, 24 live turns in total. Times include client startup and any agent-run extraction. BRN's one-time import and extraction took 41–70 ms separately. The cases share a task and two share a layout. Treat timings as observations. The experiment used temporary page and shell tools.
 
-### Mac terminal release candidate
+### Mac terminal release checks
 
 The [terminal workflow](GETTING_STARTED.md) now processes standalone PDFs, email attachments and forwarded attachments locally. The watched inbox runs while the TUI is open. An interrupted extraction resumes from the stored original on the next launch. Repeated scans protect local edits and restored revisions.
 
@@ -264,4 +324,14 @@ Run [the release check](check-release) on a Mac. It exercises setup, automatic c
 
 ## Next change
 
-Try the [first-run guide](GETTING_STARTED.md) on a second Mac with a separate user library. Check a fresh installation, the Send to BRN folder, a new scanned document, a changed attachment and a restore without the original folder. For a public prebuilt download, sign and notarize the universal binary with an Apple Developer ID and test the downloaded archive. Keep the separate GUI deferred.
+Build the first North Pier conversation on the [0.2.0 library](CHANGELOG.md).
+Start with a visible scope, ask without selecting a note, follow up through
+the other client, inspect the recorded revision and resume after restarting.
+Check that a hypothetical leaves the programme and its inputs unchanged.
+Keep the selected-note workflow and the scriptable one-shot commands.
+
+Keep distribution verification separate. Rehearse the [first-run guide](GETTING_STARTED.md)
+on another Mac with its own library, Send to BRN, a scanned document, a
+changed attachment and recovery without the inbox. Before public binary
+distribution, sign and notarize with an Apple Developer ID and test a
+downloaded archive.
