@@ -17,14 +17,13 @@ impl App<'_> {
             .iter()
             .rev()
             .find(|(rect, _)| rect.contains((event.column, event.row).into()))
-            .copied()
+            .cloned()
     }
 
     pub(super) fn mouse_event(&mut self, event: MouseEvent) -> Result<Option<KeyEvent>, Failure> {
         use MouseEventKind::{ScrollDown, ScrollUp};
         use view::Target;
-        let hit = self.target(event);
-        let target = hit.map(|(_, target)| target);
+        let (hit, target) = self.target(event).unzip();
         let down = event.kind == ScrollDown;
         if matches!(event.kind, ScrollDown | ScrollUp) {
             if let Some(panel) = self.comparison.as_mut() {
@@ -90,7 +89,7 @@ impl App<'_> {
                 Some(Target::Editor(..) | Target::Work(work::Action::Focus(..)))
             )
         {
-            if let Some((rect, Target::Work(action))) = hit {
+            if let (Some(rect), Some(Target::Work(action))) = (hit, target) {
                 self.work_action(action, event.column - rect.x)?;
             }
             if let Some(text) = clipboard::paste() {
@@ -103,14 +102,14 @@ impl App<'_> {
                 Some(Target::Key(key)) => return Ok(Some(key.into())),
                 Some(Target::Catch(action)) => self.catch_action(action)?,
                 Some(Target::Work(action)) => {
-                    self.work_action(action, event.column - hit.unwrap().0.x)?
+                    self.work_action(action, event.column - hit.unwrap().x)?
                 }
                 Some(Target::WorkSource { entry, proof }) => self.inspect_work(proof, entry)?,
                 Some(Target::Control(c)) => {
                     return Ok(Some(KeyEvent::new(Char(c), KeyModifiers::CONTROL)));
                 }
                 Some(Target::Editor(start, end)) => {
-                    let col = event.column - hit.unwrap().0.x;
+                    let col = event.column - hit.unwrap().x;
                     let field = if let Some(p) = self.picker.as_mut() {
                         &mut p.filter
                     } else if let Some(review) = &mut self.review {
@@ -128,7 +127,9 @@ impl App<'_> {
                         return Ok(Some(Enter.into()));
                     }
                 }
-                Some(Target::Citation(turn, index)) => self.citation(turn, index)?,
+                Some(Target::Citation(turn, index, words)) => {
+                    self.citation(turn, index, words.as_deref())?
+                }
                 Some(Target::SuggestionReview(index)) => self.review_proposal(Some(index))?,
                 Some(Target::Keep(index)) => self.keep_answer(index),
                 Some(Target::Suggestion(text)) => {
@@ -280,18 +281,14 @@ fn run(app: &mut App) -> std::io::Result<()> {
                                         | view::Target::Keep(_)
                                 ))
                             )
-                            && let Some((rect, _)) = app
-                                .targets
-                                .iter()
-                                .find(|(rect, t)| {
-                                    matches!(t, view::Target::Reader)
-                                        && rect.contains((mouse.column, mouse.row).into())
-                                })
-                                .copied() =>
+                            && let Some((rect, _)) = app.targets.iter().find(|(rect, t)| {
+                                matches!(t, view::Target::Reader)
+                                    && rect.contains((mouse.column, mouse.row).into())
+                            }) =>
                     {
                         // Defer focus until release. Focusing can hide the sidebar
                         // and reflow the document under the pointer.
-                        drag = Some(clipboard::Drag::new(rect, mouse.column, mouse.row));
+                        drag = Some(clipboard::Drag::new(*rect, mouse.column, mouse.row));
                         continue;
                     }
                     _ => {}

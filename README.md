@@ -88,10 +88,12 @@ memory until replaced or you quit. Both modes use the selected provider,
 whose retention and billing rules still apply. Opening BRN, inspecting a
 source and reading history work offline.
 
-Ask for the exact wording to see a short quotation. Click its citation or
-choose it in **Sources**. BRN opens the recorded revision and highlights
-the quote if it can match the words on a line and the citation occurs
-once in that answer. Otherwise you can **Find here** (`/`) and use
+Ask for the exact wording to see a short quotation. Click its citation,
+including either part of a fully visible wrapped citation. BRN opens
+the recorded revision and highlights matching words. For repeated
+citations it uses the visible quote next to the one you clicked.
+**Sources** opens that revision without picking between quotes.
+You can also **Find here** (`/`) and use
 **Next** or **Prev**. **Newest** opens a later revision separately.
 **Esc** goes back one step, keeping your position and question.
 

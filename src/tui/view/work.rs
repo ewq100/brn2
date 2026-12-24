@@ -700,7 +700,7 @@ fn edit(frame: &mut Frame, targets: &mut Targets, area: Rect, f: &Form) {
                 rect,
             );
             let hit = Target::Work(Action::Pick(i));
-            targets.push((label_area, hit));
+            targets.push((label_area, hit.clone()));
             targets.push((rect, hit));
         } else {
             let field = &f.fields[i];
@@ -744,7 +744,7 @@ fn edit(frame: &mut Frame, targets: &mut Targets, area: Rect, f: &Form) {
                 }
                 let hit = Target::Work(Action::Focus(i, range.start, range.end));
                 if offset == 0 {
-                    targets.push((label_area, hit));
+                    targets.push((label_area, hit.clone()));
                 }
                 targets.push((part, hit));
             }

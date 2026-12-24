@@ -52,14 +52,14 @@ fn light(color: Color) -> Color {
     })
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(super) enum Target {
     Catch(super::catchup::Action),
     Work(super::work::Action),
     WorkSource { entry: Option<usize>, proof: bool },
     Key(KeyCode),
     Suggestion(&'static str),
-    Citation(Option<usize>, usize),
+    Citation(Option<usize>, usize, Option<Box<str>>),
     SuggestionReview(usize),
     Keep(usize),
     Control(char),

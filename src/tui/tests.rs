@@ -2441,7 +2441,60 @@ fn two_quotes_of_the_same_source_never_jump_to_the_wrong_one() {
     app.chat.history.turns.push(turn);
     click_text(&mut app, "[[Port@1]]");
     assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    assert_eq!(app.find.query, "opening day");
+    press(&mut app, &[Esc]);
+    draw(&mut app, 90, 22);
+    let target = app
+        .targets
+        .iter()
+        .rev()
+        .find(|(_, action)| matches!(action, view::Target::Citation(..)))
+        .unwrap()
+        .0;
+    app.mouse_event(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: target.x,
+        row: target.y,
+        modifiers: KeyModifiers::NONE,
+    })
+    .unwrap();
+    assert_eq!(app.find.query, "closing day");
+    press(&mut app, &[Esc]);
+    control(&mut app, 'l');
+    press(&mut app, &[Enter]);
     assert!(app.find.query.is_empty());
+}
+
+#[test]
+fn each_visible_piece_of_a_wrapped_citation_opens_the_saved_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let name = "Põhja terminal – updated November gate assignments 0123456789";
+    save(&mut app.db, name, 0, "Opening day.", &[]);
+    let mut turn = chat_exchange();
+    turn.answer = format!("“Opening day” [[{name}@1]]");
+    turn.opened[0].key = name.into();
+    app.chat.history.turns.push(turn);
+    let snapshot = draw(&mut app, 42, 18);
+    let parts: Vec<_> = app
+        .targets
+        .iter()
+        .filter_map(|(rect, action)| matches!(action, view::Target::Citation(..)).then_some(*rect))
+        .collect();
+    assert!(parts.len() >= 2, "{snapshot}");
+    for rect in parts {
+        app.mouse_event(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: rect.right() - 1,
+            row: rect.y,
+            modifiers: KeyModifiers::NONE,
+        })
+        .unwrap();
+        assert_eq!(app.reader_revision(), Some((name.into(), 1)));
+        assert_eq!(app.find.query, "opening day");
+        press(&mut app, &[Esc]);
+        assert_eq!(draw(&mut app, 42, 18), snapshot);
+    }
 }
 
 #[test]

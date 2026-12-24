@@ -5,12 +5,7 @@ use super::view::Find;
 
 // Only jump when the words inside the quotation marks occur in the
 // source. Paraphrases and unrelated numbers are not passage anchors.
-fn quote<'a>(text: &'a str, key: &str, revision: i64) -> Option<&'a str> {
-    let token = format!("[[{key}@{revision}]]");
-    let (before, rest) = text.split_once(&token)?;
-    if rest.contains(&token) {
-        return None;
-    }
+pub(super) fn quote(before: &str) -> Option<&str> {
     let line = before
         .trim_end()
         .rsplit(['\n', ']'])
@@ -60,7 +55,12 @@ pub(super) fn versions(sources: impl IntoIterator<Item = notes::Link>) -> Vec<no
 }
 
 impl App<'_> {
-    pub(super) fn citation(&mut self, turn: Option<usize>, index: usize) -> Result<(), Failure> {
+    pub(super) fn citation(
+        &mut self,
+        turn: Option<usize>,
+        index: usize,
+        words: Option<&str>,
+    ) -> Result<(), Failure> {
         let (key, rev) = if let Some(i) = turn {
             let input = self.chat.history.turns[i].sources().nth(index).unwrap();
             (input.key.as_str(), input.revision)
@@ -72,13 +72,14 @@ impl App<'_> {
         } else {
             return Ok(());
         };
-        self.follow_source(self.opened_link(key, rev)?, turn)
+        self.follow_source(self.opened_link(key, rev)?, turn, words)
     }
 
     pub(super) fn follow_source(
         &mut self,
         link: notes::Link,
         turn: Option<usize>,
+        visible: Option<&str>,
     ) -> Result<(), Failure> {
         let text = match self.page {
             Page::Chat if !self.in_work() => {
@@ -95,7 +96,19 @@ impl App<'_> {
             _ => self.reader_note().map(|n| &n.text),
         };
         let words = text
-            .and_then(|t| quote(t, &link.key, link.revision))
+            .and_then(|t| {
+                let token = format!("[[{}@{}]]", link.key, link.revision);
+                let (before, rest) = t.split_once(&token)?;
+                if !rest.contains(&token) {
+                    return quote(before);
+                }
+                // Only a click can distinguish repeated citations. Verify the
+                // visible quotation against the unwrapped answer before using it.
+                let wanted = visible?;
+                t.match_indices(&token)
+                    .filter_map(|(i, _)| quote(&t[..i]))
+                    .find(|q| *q == wanted)
+            })
             .map(Find::new);
         self.follow(link)?;
         if let Some(find) = words

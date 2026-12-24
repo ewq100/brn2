@@ -477,6 +477,7 @@ pub(super) fn citations<'a>(
     if tokens.is_empty() {
         return result;
     }
+    let mut rows = Vec::new();
     for y in area.y..area.bottom() {
         let mut row = String::new();
         let mut x = area.x;
@@ -485,20 +486,59 @@ pub(super) fn citations<'a>(
             row.push_str(symbol);
             x += Span::raw(symbol).width().max(1) as u16;
         }
-        if !row.contains("[[") {
-            continue;
-        }
-        for (i, token) in tokens.iter().enumerate() {
-            for (offset, _) in row.match_indices(token) {
-                let x = area.x + Span::raw(&row[..offset]).width() as u16;
-                result.push((
-                    Rect::new(x, y, Span::raw(token).width() as u16, 1),
-                    Target::Citation(turn, i),
-                ));
+        rows.push(row);
+    }
+    for (n, row) in rows.iter().enumerate() {
+        for (start, _) in row.match_indices('[') {
+            for (i, token) in tokens.iter().enumerate() {
+                let Some(parts) = citation_rects(area, &rows, n, start, token) else {
+                    continue;
+                };
+                let before = if n > 0 && row[..start].trim().is_empty() {
+                    &rows[n - 1]
+                } else {
+                    &row[..start]
+                };
+                let words = crate::tui::links::quote(before).map(Box::from);
+                let action = Target::Citation(turn, i, words);
+                result.extend(parts.into_iter().map(|rect| (rect, action.clone())));
             }
         }
     }
     result
+}
+
+fn citation_rects(
+    area: Rect,
+    rows: &[String],
+    first: usize,
+    mut start: usize,
+    mut token: &str,
+) -> Option<Vec<Rect>> {
+    let mut parts = Vec::new();
+    for (n, row) in rows.iter().enumerate().skip(first) {
+        let part = &row[start..];
+        let last = part.starts_with(token);
+        let chunk = if last { token } else { part.trim_end() };
+        if chunk.is_empty() {
+            return None;
+        }
+        let rest = token.strip_prefix(chunk)?;
+        let x = area.x + Span::raw(&row[..start]).width() as u16;
+        parts.push(Rect::new(
+            x,
+            area.y + n as u16,
+            Span::raw(chunk).width() as u16,
+            1,
+        ));
+        if last {
+            return Some(parts);
+        }
+        // A soft wrap can consume the space between two words.
+        token = rest.strip_prefix(' ').unwrap_or(rest);
+        start = 0;
+    }
+    None
 }
 
 pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {

@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Click long citations across line breaks. When two quotes cite the same
+  record, the clicked one can take you to its own passage.
+
 - Detect circular evidence before spending a writing turn or saving a
   manual change. Ordinary links and earlier revisions stay available.
 

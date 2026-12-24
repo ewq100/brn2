@@ -535,7 +535,7 @@ impl App<'_> {
             Kind::Links(ref entries) => {
                 let link = &entries[i];
                 if links::available(link) {
-                    self.follow_source(link.clone(), None)?;
+                    self.follow_source(link.clone(), None, None)?;
                 } else {
                     self.picker = Some(picker);
                 }
