@@ -171,13 +171,7 @@ impl Picker {
                 actions.push(('g', "View inspected PDF pages"));
             }
         }
-        Self::new(
-            Kind::ChatActions,
-            actions
-                .into_iter()
-                .map(|(key, name)| (name.to_owned(), Some(key)))
-                .collect(),
-        )
+        Self::actions(Kind::ChatActions, actions)
     }
 
     pub fn commands(app: &App) -> Self {
@@ -325,8 +319,12 @@ impl Picker {
                 items.push(('e', "Edit a passage"));
             }
         }
+        Self::actions(Kind::Commands, items)
+    }
+
+    fn actions(kind: Kind, items: Vec<(char, &str)>) -> Self {
         Self::new(
-            Kind::Commands,
+            kind,
             items
                 .into_iter()
                 .map(|(key, name)| (name.to_owned(), Some(key)))

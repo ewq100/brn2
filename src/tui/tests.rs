@@ -1496,7 +1496,7 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
     assert_eq!(app.scroll, 3);
     click(&mut app, "· Order", left);
     assert_eq!(app.key(), Some("Order"));
-    click(&mut app, "Commands", left);
+    click(&mut app, "Actions", left);
     click(&mut app, "Capture a note", left);
     assert!(app.prompt == Some(Prompt::Capture));
 }
@@ -1720,7 +1720,7 @@ fn markdown_preview_and_small_panes_keep_plain_text_available() {
     assert!(screen.contains(raw) && !screen.contains("Library"));
     for (width, height) in [(42, 10), (43, 11), (64, 16), (65, 17), (80, 24), (130, 36)] {
         press(&mut app, &[Char(':')]);
-        assert!(draw(&mut app, width, height).contains("Commands"));
+        assert!(draw(&mut app, width, height).contains("Library actions"));
         press(&mut app, &[Esc, Char('c')]);
         app.paste("🟢".repeat(60).as_str());
         draw(&mut app, width, height);
@@ -2305,17 +2305,45 @@ fn drag_is_bounded_to_visible_reader_cells_in_both_directions() {
 }
 
 fn click_text(app: &mut App, label: &str) {
-    let screen = draw(app, 90, 22);
-    let at = screen[..screen.find(label).unwrap()].chars().count() as u16;
+    click_at_size(app, label, 90, 22);
+}
+
+fn click_at_size(app: &mut App, label: &str, width: u16, height: u16) {
+    let screen = draw(app, width, height);
+    let at = screen[..screen
+        .find(label)
+        .unwrap_or_else(|| panic!("Missing {label} in {screen}"))]
+        .chars()
+        .count() as u16;
     let click = MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
-        column: at % 90,
-        row: at / 90,
+        column: at % width,
+        row: at / width,
         modifiers: KeyModifiers::NONE,
     };
     if let Some(key) = app.mouse_event(click).unwrap() {
-        assert!(app.handle(key, 90).unwrap().is_none());
+        assert!(app.handle(key, width).unwrap().is_none());
     }
+}
+
+#[test]
+fn narrow_library_actions_reach_the_writer_and_return_to_the_unsent_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Dock", 0, "Gate A", &[]);
+    let click = |app: &mut App, label| click_at_size(app, label, 42, 10);
+    app.paste("When should I leave?");
+    click(&mut app, "Library  ");
+    click(&mut app, "Actions");
+    app.paste("write");
+    click(&mut app, "Write a cited article");
+    assert!(app.prompt == Some(Prompt::Article));
+    click(&mut app, "Cancel");
+    click(&mut app, "Actions");
+    click(&mut app, "Ask BRN");
+    assert!(app.page == Page::Chat);
+    assert_eq!(app.chat.draft.text, "When should I leave?");
+    assert!(app.pending.is_none());
 }
 
 #[test]

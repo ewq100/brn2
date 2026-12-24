@@ -43,87 +43,59 @@ pub(super) fn hints<'a>(
     targets: &mut Targets,
     area: Rect,
     color: Color,
-    actions: impl IntoIterator<Item = (&'a str, &'a str, Target)>,
+    actions: impl IntoIterator<Item = (impl Into<String>, &'a str, Target)>,
 ) {
+    let mut x = area.x;
     let mut line = Line::default();
     for (key, name, target) in actions {
-        let width = (Span::raw(key).width() + Span::raw(name).width() + 1) as u16;
-        let x = area.x + line.width() as u16;
+        let key = Span::raw(key.into());
+        let width = (key.width() + Span::raw(name).width() + 1) as u16;
         if x + width > area.right() {
             continue;
         }
+        let tint = match target {
+            Target::Key(Char('a' | 'w' | 'E' | 'F' | 'U')) => LILAC,
+            Target::Key(Char('S')) => MINT,
+            Target::Key(Char('D')) => ROSE,
+            _ => color,
+        };
         targets.push((Rect::new(x, area.y, width, 1), target));
-        line.push_span(key.fg(color).bold());
+        line.push_span(key.fg(tint).bold());
         line.push_span(format!(" {name}   ").fg(INK));
+        x += width + 3;
     }
     frame.render_widget(line, area);
 }
 
-fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &str, &str)]) {
-    let footer = area.bottom() == frame.area().bottom();
-    let mut x = area.x;
-    let page = (footer && app.pdf_pages().is_some()).then_some((Char('p'), "p", "PDF page"));
-    let article = footer && app.prompt.is_none() && app.visible_article().is_some();
-    let check = (article && cfg!(target_os = "macos") && app.pending.is_none()).then_some((
-        Char('F'),
-        "F",
-        "Check facts",
-    ));
-    let details = article.then_some((Char('d'), "d", "Writing details"));
-    let updates = (footer
-        && app.attention > 0
-        && app.prompt.is_none()
-        && matches!(app.page, Page::Note | Page::Sources))
-    .then_some((Char('K'), "K", "Updates"));
-    let update = (article && app.can_refresh()).then_some((Char('U'), "U", "Update article"));
-    let history = footer && app.page == Page::History && app.prompt.is_none();
-    let find = history.then_some((Char('/'), "/", "Find here"));
-    let matches = history && app.active_find().hits > 1;
-    for (key, name, action) in find
-        .into_iter()
-        .chain(matches.then_some((Char('.'), ".", "Next")))
-        .chain(matches.then_some((Char(','), ",", "Prev")))
-        .chain(page)
-        .chain(update)
-        .chain(updates)
-        .chain(check)
-        .chain(details)
-        .chain(items.iter().copied())
-    {
-        let action = match key {
-            Char('l') if app.page == Page::Answer && !app.opened.is_empty() => "Opened",
-            Char('l')
-                if !footer
-                    && app.page == Page::Sources
-                    && app.note.as_ref().is_some_and(|n| !n.inputs.is_empty()) =>
-            {
-                "Browse evidence"
-            }
-            Char('l' | 'L') if app.reader_note().is_none() => continue,
-            _ => action,
-        };
-        let width = (Span::raw(name).width() + Span::raw(action).width() + 1) as u16;
-        if x + width > area.right() {
-            continue;
-        }
-        let rect = Rect::new(x, area.y, width, 1);
-        let color = match key {
-            Char('a' | 'w' | 'E' | 'F' | 'U') => LILAC,
-            Char('S') => MINT,
-            Char('D') => ROSE,
-            _ => SKY,
-        };
-        frame.render_widget(
-            Line::from(vec![
-                name.fg(color).bold(),
-                " ".into(),
-                action.fg(if footer { MUTED } else { INK }),
-            ]),
-            rect,
-        );
-        app.targets.push((rect, Target::Key(key)));
-        x += width + 3;
-    }
+// A button always advertises the same key that clicking it sends.
+fn shortcut(key: KeyCode, action: &str) -> (String, &str, Target) {
+    let name = match key {
+        Char(' ') => "Space".into(),
+        Enter => "Enter".into(),
+        Down => "↓".into(),
+        PageUp => "PgUp".into(),
+        PageDown => "PgDn".into(),
+        _ => key.to_string(),
+    };
+    (name, action, Target::Key(key))
+}
+
+fn control(key: char, action: &str) -> (String, &str, Target) {
+    (
+        format!("^{}", key.to_ascii_uppercase()),
+        action,
+        Target::Control(key),
+    )
+}
+
+fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &str)]) {
+    hints(
+        frame,
+        &mut app.targets,
+        area,
+        SKY,
+        items.iter().map(|&(key, action)| shortcut(key, action)),
+    );
 }
 
 pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: String, color: Color) {
@@ -162,168 +134,149 @@ pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: Strin
     frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
 }
 
+fn article_buttons(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect) {
+    let area = row(inset(bar, 2, 0), bar.height / 2);
+    let back = (Esc, "Back");
+    let scroll = (Down, "Scroll");
+    #[cfg(target_os = "macos")]
+    if app.confirmation.is_some() {
+        shortcuts(frame, app, area, &[(Char('S'), "Apply"), back, scroll]);
+        frame.render_widget("Local review  ·  No agent call".fg(MUTED), footer);
+        return;
+    }
+    if mode == Prompt::Details {
+        shortcuts(frame, app, area, &[back, scroll, (End, "Bottom")]);
+        frame.render_widget("Local history  ·  No agent call".fg(MUTED), footer);
+        return;
+    }
+    let verb = if mode == Prompt::Refresh {
+        "Preview"
+    } else {
+        "Check"
+    };
+    let send = if mode == Prompt::Refresh && area.width < 48 {
+        verb.to_owned()
+    } else {
+        format!("{verb} with {}", app.agent.name)
+    };
+    shortcuts(frame, app, area, &[(Enter, &send), (Tab, "Agent"), back]);
+    if mode == Prompt::Refresh {
+        let mut actions = vec![(Char('o'), "Choose sources")];
+        #[cfg(target_os = "macos")]
+        if app.original_sources()
+            && app
+                .note
+                .as_ref()
+                .is_some_and(crate::knowledge::Update::can_keep_wording)
+        {
+            actions.push((Char('w'), "Keep wording"));
+        }
+        shortcuts(frame, app, footer, &actions);
+    } else if !app.check.chain.is_empty() {
+        let label = if app.check.trace {
+            "Direct only"
+        } else {
+            "Include originals"
+        };
+        shortcuts(frame, app, footer, &[(Char('t'), label), back, scroll]);
+    } else {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[(PageUp, "Up"), (PageDown, "Down"), back],
+        );
+    }
+}
+
+fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect) {
+    let submit = |name| shortcut(Enter, name);
+    let cancel = shortcut(Esc, "Cancel");
+    let pause = shortcut(Esc, "Pause");
+    #[cfg(target_os = "macos")]
+    let page_label;
+    let (caption, actions) = match mode {
+        Prompt::Check | Prompt::Refresh | Prompt::Details => {
+            return article_buttons(frame, app, mode, bar, footer);
+        }
+        Prompt::Agent(_) => unreachable!("setup has its own form"),
+        #[cfg(target_os = "macos")]
+        Prompt::PdfPage(pages) => {
+            page_label = format!("PDF page  ·  1–{pages}");
+            (page_label.as_str(), vec![submit("Open in Preview"), cancel])
+        }
+        Prompt::Import => (
+            "Import  ·  Paste a path or leave blank for Inbox",
+            vec![submit("Import"), cancel],
+        ),
+        Prompt::Capture => (
+            "Capture  ·  Name on first line",
+            vec![
+                control('s', "Save"),
+                pause,
+                control('d', "Discard"),
+                submit("New line"),
+            ],
+        ),
+        Prompt::Within => ("Find here  ·  Blank clears", vec![submit("Find"), cancel]),
+        Prompt::Search | Prompt::Words => {
+            let (title, switch) = if mode == Prompt::Search {
+                ("Exact phrase  ·  Blank lists all notes", "All words")
+            } else {
+                ("All words  ·  Any order", "Exact phrase")
+            };
+            (
+                title,
+                vec![
+                    submit("Search"),
+                    shortcut(Tab, switch),
+                    shortcut(Esc, "Back"),
+                ],
+            )
+        }
+        Prompt::Create => ("Name your note", vec![submit("Open editor"), cancel]),
+        Prompt::Article => ("Name the article", vec![submit("Continue"), cancel]),
+        Prompt::Ask => {
+            let (title, verb) = if app.article_key.is_some() {
+                ("Write article", "Write")
+            } else {
+                ("Ask", "Send")
+            };
+            (
+                title,
+                vec![
+                    submit(verb),
+                    control('o', "Evidence"),
+                    pause,
+                    shortcut(Tab, "Agent"),
+                    control('n', "New line"),
+                ],
+            )
+        }
+    };
+    let (caption, color) = if !app.notice.is_empty() {
+        (label(&app.notice), GOLD)
+    } else {
+        (
+            caption.to_owned(),
+            if mode == Prompt::Ask { LILAC } else { SKY },
+        )
+    };
+    editor(frame, app, bar, caption, color);
+    hints(frame, &mut app.targets, footer, color, actions);
+}
+
 pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
     let footer = inset(footer, 1, 0);
     if let Some(mode) = app.prompt {
         app.targets.clear();
-        #[cfg(target_os = "macos")]
-        let page_label;
-        let (caption, hints) = match mode {
-            Prompt::Agent(_) => unreachable!("setup has its own form"),
-            Prompt::Check | Prompt::Refresh | Prompt::Details => {
-                let area = inset(bar, 2, 0);
-                #[cfg(target_os = "macos")]
-                if app.confirmation.is_some() {
-                    shortcuts(
-                        frame,
-                        app,
-                        row(area, area.height / 2),
-                        &[
-                            (Char('S'), "S", "Apply"),
-                            (Esc, "Esc", "Back"),
-                            (Down, "↓", "Scroll"),
-                        ],
-                    );
-                    frame.render_widget(
-                        Line::from("Local review  ·  No agent call".fg(MUTED)),
-                        footer,
-                    );
-                    return;
-                }
-                if mode != Prompt::Details {
-                    let verb = if mode == Prompt::Refresh {
-                        "Preview"
-                    } else {
-                        "Check"
-                    };
-                    let send = if mode == Prompt::Refresh && area.width < 48 {
-                        verb.to_owned()
-                    } else {
-                        format!("{verb} with {}", app.agent.name)
-                    };
-                    shortcuts(
-                        frame,
-                        app,
-                        row(area, area.height / 2),
-                        &[
-                            (Enter, "Enter", &send),
-                            (Tab, "Tab", "Agent"),
-                            (Esc, "Esc", "Back"),
-                        ],
-                    );
-                } else {
-                    shortcuts(
-                        frame,
-                        app,
-                        row(area, area.height / 2),
-                        &[
-                            (Esc, "Esc", "Back"),
-                            (Down, "↓", "Scroll"),
-                            (End, "End", "Bottom"),
-                        ],
-                    );
-                }
-                if mode == Prompt::Check && !app.check.chain.is_empty() {
-                    let label = if app.check.trace {
-                        "Direct only"
-                    } else {
-                        "Include originals"
-                    };
-                    shortcuts(
-                        frame,
-                        app,
-                        footer,
-                        &[
-                            (Char('t'), "t", label),
-                            (Esc, "Esc", "Back"),
-                            (Down, "↓", "Scroll"),
-                        ],
-                    );
-                    return;
-                }
-                #[cfg(target_os = "macos")]
-                if mode == Prompt::Refresh {
-                    let mut actions = vec![(Char('o'), "o", "Choose sources")];
-                    if app.original_sources()
-                        && app
-                            .note
-                            .as_ref()
-                            .is_some_and(crate::knowledge::Update::can_keep_wording)
-                    {
-                        actions.push((Char('w'), "w", "Keep wording"));
-                    }
-                    shortcuts(frame, app, footer, &actions);
-                    return;
-                }
-                let hint = if mode == Prompt::Refresh {
-                    "Esc Cancel   ·   Review before saving"
-                } else if mode == Prompt::Check {
-                    "Esc Cancel   ·   PgUp/Dn Review evidence"
-                } else {
-                    "Local history   ·   No agent call"
-                };
-                frame.render_widget(Line::from(hint.fg(MUTED)), footer);
-                return;
-            }
-            #[cfg(target_os = "macos")]
-            Prompt::PdfPage(pages) => {
-                page_label = format!("PDF page  ·  1–{pages}");
-                (page_label.as_str(), "Enter Open in Preview   Esc Cancel")
-            }
-            Prompt::Import => (
-                "Import  ·  Paste a path or leave blank for Inbox",
-                "Enter Import   Esc Cancel",
-            ),
-            Prompt::Capture => (
-                "Capture  ·  Name on first line",
-                "^S Save   Esc Pause   ^D Discard   Enter New line",
-            ),
-            Prompt::Within => ("Find here  ·  Blank clears", "Enter Find   Esc Cancel"),
-            Prompt::Search => (
-                "Exact phrase  ·  Blank lists all notes",
-                "Enter Search   Tab All words   Esc Back",
-            ),
-            Prompt::Words => (
-                "All words  ·  Any order",
-                "Enter Search   Tab Exact phrase   Esc Back",
-            ),
-            Prompt::Create => ("Name your note", "Enter Open editor   Esc Cancel"),
-            Prompt::Article => ("Name the article", "Enter Continue   Esc Cancel"),
-            Prompt::Ask if app.article_key.is_some() => (
-                "Write article",
-                "Enter Write   Tab Agent   ^O Evidence   Esc Pause   ^N New line",
-            ),
-            Prompt::Ask => (
-                "Ask",
-                "Enter Send   Tab Agent   ^O Evidence   Esc Pause   ^N New line",
-            ),
-        };
-        let color = if !app.notice.is_empty() {
-            GOLD
-        } else if mode == Prompt::Ask {
-            LILAC
-        } else {
-            SKY
-        };
-        let caption = if app.notice.is_empty() {
-            caption.to_owned()
-        } else {
-            label(&app.notice)
-        };
-        editor(frame, app, bar, caption, color);
-        let actions = hints.split("   ").filter_map(|pair| {
-            let (key, action) = pair.split_once(' ')?;
-            let target = match key {
-                "Enter" => Target::Key(Enter),
-                "Tab" => Target::Key(Tab),
-                "Esc" => Target::Key(Esc),
-                _ => Target::Control(key.strip_prefix('^')?.chars().next()?.to_ascii_lowercase()),
-            };
-            Some((key, action, target))
-        });
-        self::hints(frame, &mut app.targets, footer, color, actions);
-        return;
+        return form(frame, app, mode, bar, footer);
     }
+    library_buttons(frame, app, bar);
+    library_footer(frame, app, footer);
+}
+
+fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
     // Short notices leave the actions in place, so copying a passage never
     // hides the button for starting a question about it.
     let notice = label(&app.notice);
@@ -361,67 +314,69 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         } else {
             &back
         };
-        let mut actions = vec![(Esc, "Esc", back)];
+        let mut actions = vec![(Esc, back)];
         if app.can_compare() {
-            actions.push((Char('C'), "C", "Compare"));
+            actions.push((Char('C'), "Compare"));
         }
-        actions.push((Char('/'), "/", "Find here"));
+        actions.push((Char('/'), "Find here"));
         if app.work.depth.is_none() && app.reader_note().is_some_and(|n| n.work_status.is_some()) {
-            actions.push((Char('e'), "e", "View task"));
+            actions.push((Char('e'), "View task"));
         } else if app.work.depth.is_none() {
             if app.edit_from_link() {
-                actions.push((Char('e'), "e", "Edit"));
+                actions.push((Char('e'), "Edit"));
             }
-            actions.push((Char('T'), "T", "Tasks"));
+            actions.push((Char('T'), "Tasks"));
         }
         shortcuts(frame, app, area, &actions);
     } else if app.page == Page::History {
-        let mut actions = vec![(Char('['), "[", "Older"), (Char(']'), "]", "Newer")];
+        let mut actions = vec![(Char('['), "Older"), (Char(']'), "Newer")];
         if app.can_compare() {
-            actions.push((Char('C'), "C", "Compare"));
+            actions.push((Char('C'), "Compare"));
         }
-        actions.push((Char('1'), "1", "Current note"));
+        actions.push((Char('1'), "Current note"));
         shortcuts(frame, app, area, &actions);
     } else if app.page == Page::Sources {
-        let mut actions = vec![(Char('l'), "l", "Browse evidence")];
+        let mut actions = vec![];
+        if app.note.as_ref().is_some_and(|n| !n.inputs.is_empty()) {
+            actions.push((Char('l'), "Browse evidence"));
+        }
         if app.changed() {
             actions.push((
                 Char('f'),
-                "f",
                 if app.full_sources {
                     "Changes only"
                 } else {
                     "Full sources"
                 },
             ));
-            actions.push((Char('r'), "r", "Review"));
+            actions.push((Char('r'), "Review"));
         }
-        actions.push((Esc, "Esc", "Back"));
+        actions.push((Esc, "Back"));
         shortcuts(frame, app, area, &actions);
     } else if app.page == Page::Answer {
         let mut actions = vec![];
         if app.pending.is_some() {
-            actions.push((Esc, "Esc", "Browse notes"));
+            actions.push((Esc, "Browse notes"));
         } else if app.reviewing_article() {
             actions.extend([
-                (Char('S'), "S", "Apply"),
-                (Char('D'), "D", "Discard"),
-                (Char('y'), "y", "Copy draft"),
+                (Char('S'), "Apply"),
+                (Char('D'), "Discard"),
+                (Char('y'), "Copy draft"),
             ]);
         } else {
             if app.response.as_ref().is_some_and(|r| r.follow_up.is_some()) {
-                actions.push((Char('f'), "f", "Follow up"));
+                actions.push((Char('f'), "Follow up"));
             }
             if app.editable_request().is_some() {
-                actions.push((Char('E'), "E", "Edit request"));
+                actions.push((Char('E'), "Edit request"));
             }
             if app.copy_body().is_some() {
-                actions.push((Char('y'), "y", "Copy answer"));
+                actions.push((Char('y'), "Copy answer"));
             }
             if app.editable_request().is_none() && app.selection().next().is_some() {
-                actions.push((Char('a'), "a", "Ask"));
+                actions.push((Char('a'), "Ask"));
             }
-            actions.push((Char('A'), "A", "Agent settings"));
+            actions.push((Char('A'), "Agent settings"));
         }
         shortcuts(frame, app, area, &actions);
     } else if app.reading && app.page != Page::Note {
@@ -429,11 +384,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             frame,
             app,
             area,
-            &[
-                (PageUp, "PgUp", "Page up"),
-                (PageDown, "PgDn", "Page down"),
-                (Esc, "Esc", "Back"),
-            ],
+            &[(PageUp, "Page up"), (PageDown, "Page down"), (Esc, "Back")],
         );
     } else if app.find.hits > 1 && app.page == Page::Note {
         shortcuts(
@@ -441,9 +392,9 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             app,
             area,
             &[
-                (Char('['), "[", "Previous match"),
-                (Char(']'), "]", "Next match"),
-                (Enter, "Enter", "Switch focus"),
+                (Char('['), "Previous match"),
+                (Char(']'), "Next match"),
+                (Enter, "Switch focus"),
             ],
         );
     } else {
@@ -456,14 +407,13 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             format!("Ask {} · {}", app.agent.name, app.marked.len())
         };
         if app.selection().next().is_some() {
-            items.push((Char('a'), "a", ask.as_str()));
+            items.push((Char('a'), ask.as_str()));
         }
         if app.can_compare() {
-            items.push((Char('C'), "C", "Compare"));
+            items.push((Char('C'), "Compare"));
         }
         items.push((
             Char('c'),
-            "c",
             if app.draft.text.is_empty() {
                 "Capture"
             } else {
@@ -471,121 +421,118 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             },
         ));
         if cfg!(target_os = "macos") && app.note.as_ref().is_some_and(|n| n.pdf.is_some()) {
-            items.push((Char('v'), "v", "View PDF"));
+            items.push((Char('v'), "View PDF"));
         } else {
-            items.push((Char('i'), "i", "Import"));
+            items.push((Char('i'), "Import"));
         }
         if app.note.as_ref().is_some_and(|n| n.work_status.is_some()) {
-            items.push((Char('e'), "e", "View task"));
-            items.push((Char(' '), "Space", "Mark"));
+            items.push((Char('e'), "View task"));
+            items.push((Char(' '), "Mark"));
         } else if app.note.is_some() {
             items.extend([
-                (Char(' '), "Space", "Mark"),
-                (Char('w'), "w", "Write article"),
-                (Char('e'), "e", "Edit"),
+                (Char(' '), "Mark"),
+                (Char('w'), "Write article"),
+                (Char('e'), "Edit"),
             ]);
         }
         shortcuts(frame, app, area, &items);
     }
+}
+
+fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
+    let mut keys = Vec::new();
+    if app.page == Page::History {
+        keys.push((Char('/'), "Find here"));
+        if app.active_find().hits > 1 {
+            keys.extend([(Char('.'), "Next"), (Char(','), "Prev")]);
+        }
+    }
+    if app.pdf_pages().is_some() {
+        keys.push((Char('p'), "PDF page"));
+    }
+    if app.can_refresh() {
+        keys.push((Char('U'), "Update article"));
+    }
+    if app.attention > 0 && matches!(app.page, Page::Note | Page::Sources) {
+        keys.push((Char('K'), "Updates"));
+    }
+    if app.visible_article().is_some() {
+        if cfg!(target_os = "macos") && app.pending.is_none() {
+            keys.push((Char('F'), "Check facts"));
+        }
+        keys.push((Char('d'), "Writing details"));
+    }
+    let links = [(Char('l'), "Links"), (Char('L'), "Used by")];
+    let help = [(Char('?'), "Help"), (Char('q'), "Quit")];
+    let scroll = (Down, "Scroll");
+    let back = (Esc, "Back");
     if app.page == Page::Linked {
-        let mut actions = vec![(Char('l'), "l", "Links"), (Char('L'), "L", "Used by")];
+        keys.extend(links);
         if app
             .trail
             .last()
             .is_some_and(|v| v.link.current > v.link.revision)
         {
-            actions.push((Char('N'), "N", "Newest"));
+            keys.push((Char('N'), "Newest"));
         }
         if app.find.hits > 1 {
-            actions.extend([(Char(']'), "]", "Next"), (Char('['), "[", "Prev")]);
+            keys.extend([(Char(']'), "Next"), (Char('['), "Prev")]);
         }
-        actions.extend([
-            (Down, "↓", "Scroll"),
-            (
-                Char('1'),
-                "1",
-                if app.work.depth.is_some() {
-                    "My work"
-                } else {
-                    "Start"
-                },
-            ),
-            (Char('m'), "m", "Markdown"),
-        ]);
+        let start = if app.work.depth.is_some() {
+            "My work"
+        } else {
+            "Start"
+        };
+        keys.extend([scroll, (Char('1'), start), (Char('m'), "Markdown")]);
         if app.work.depth.is_none() {
-            actions.extend([(Char('@'), "@", "Open"), (Char('q'), "q", "Quit")]);
+            keys.extend([(Char('@'), "Open"), (Char('q'), "Quit")]);
         }
-        shortcuts(frame, app, footer, &actions);
     } else if app.page == Page::History {
-        shortcuts(
-            frame,
-            app,
-            footer,
-            &[
-                (Esc, "Esc", "Back"),
-                (Char('l'), "l", "Links"),
-                (Char('L'), "L", "Used by"),
-            ],
-        );
+        keys.push(back);
+        keys.extend(links);
     } else if app.reading {
-        shortcuts(
-            frame,
-            app,
-            footer,
-            &[
-                (Down, "↓", "Scroll"),
-                (Esc, "Esc", "Back"),
-                (Char('l'), "l", "Links"),
-                (Char('L'), "L", "Used by"),
-                (Char('b'), "b", "Sidebar"),
-                (Char('?'), "?", "Help"),
-                (Char('q'), "q", "Quit"),
-            ],
-        );
-    } else if app.try_words() {
-        shortcuts(
-            frame,
-            app,
-            footer,
-            &[
-                (Tab, "Tab", "Try all words"),
-                (Char('H'), "H", "Past versions"),
-                (Char('/'), "/", "Find"),
-                (Esc, "Esc", "Back"),
-            ],
-        );
-    } else if app.query.is_some() {
-        let mut actions = vec![(Esc, "Esc", "Clear search")];
-        if app.can_search_past() {
-            actions.push((Char('H'), "H", "Past versions"));
+        keys.extend([scroll, back]);
+        if app.reader_note().is_some() {
+            keys.extend(links);
+        } else if app.page == Page::Answer && !app.opened.is_empty() {
+            keys.push((Char('l'), "Opened"));
         }
-        actions.extend([
-            (Char('/'), "/", "Find"),
-            (Char('l'), "l", "Links"),
-            (Char('L'), "L", "Used by"),
-            (Enter, "Enter", "Read"),
-            (Char('?'), "?", "Help"),
-            (Char('q'), "q", "Quit"),
+        keys.push((Char('b'), "Sidebar"));
+        keys.extend(help);
+    } else if app.try_words() {
+        keys.extend([
+            (Tab, "Try all words"),
+            (Char('H'), "Past versions"),
+            (Char('/'), "Find"),
+            back,
         ]);
-        shortcuts(frame, app, footer, &actions);
     } else {
-        shortcuts(
-            frame,
-            app,
-            footer,
-            &[
-                (Char('Q'), "Q", "Ask BRN"),
-                (Char('@'), "@", "Open"),
-                (Char('/'), "/", "Search"),
-                (Char('l'), "l", "Links"),
-                (Char('L'), "L", "Used by"),
-                (Char('?'), "?", "Help"),
-                (Char('q'), "q", "Quit"),
-                (Enter, "Enter", "Read"),
-                (Char('b'), "b", "Sidebar"),
-            ],
-        );
+        let filtered = app.query.is_some();
+        if filtered {
+            keys.push((Esc, "Clear search"));
+            if app.can_search_past() {
+                keys.push((Char('H'), "Past versions"));
+            }
+            keys.push((Char('/'), "Find"));
+        } else {
+            keys.extend([
+                (Char('Q'), "Ask BRN"),
+                (Char('@'), "Open"),
+                (Char('/'), "Search"),
+            ]);
+        }
+        if app.reader_note().is_some() {
+            keys.extend(links);
+        }
+        if filtered {
+            keys.push((Enter, "Read"));
+        }
+        keys.extend(help);
+        if !filtered {
+            keys.extend([(Enter, "Read"), (Char('b'), "Sidebar")]);
+        }
     }
+    shortcuts(frame, app, area, &keys);
 }
 
 pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -604,7 +551,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     app.targets.clear();
     let caption = match picker.kind {
-        Kind::Commands => "Commands",
+        Kind::Commands => "Library actions",
         Kind::ChatActions => "Conversation",
         Kind::Chats {
             quote_in: Some(_), ..

@@ -66,7 +66,7 @@ to return, then type another question.
 | Enter / Ctrl+N | Send / insert a line break. A paste never sends. |
 | Tab | Switch between Codex and Kiro. The next send includes recent chat context. |
 | Ctrl+O | Choose Library, a project, a single note or the current marks. |
-| Ctrl+P | Browse conversation actions, including capture and import. |
+| Ctrl+P | Open **Actions** in the conversation or library, including capture and import. |
 | Ctrl+E | Edit a document in this scope. Use End to reach the end of the question line. |
 | Ctrl+Q | Review a suggested edit or task. Choose one if there are several. |
 | F2 | Open My work. Press again to return to the same draft. |

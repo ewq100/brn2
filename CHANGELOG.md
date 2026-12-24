@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Actions** stays visible in the library at 42 columns. Open it by
+  mouse to reach writing, imports, settings and the conversation.
+
 - Find a passage in History and follow it across versions. Scrolling
   through a long history entry or article proposal reuses the layout.
 

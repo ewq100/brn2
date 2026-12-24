@@ -263,6 +263,14 @@ fn brand(app: &App) -> Span<'static> {
     }
 }
 
+fn actions_label(width: u16) -> &'static str {
+    if width < 68 {
+        " Actions "
+    } else {
+        " ^P Actions "
+    }
+}
+
 fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     let running = app.pending.is_some();
     let elapsed = app.started.elapsed();
@@ -312,24 +320,26 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
             can_act.then_some(('W', " My work ", SKY)),
         )
     };
-    let show_menu = area.width >= 62 && app.prompt.is_none() && app.work.depth.is_none();
+    let actions = if app.prompt.is_none() && app.work.depth.is_none() {
+        actions_label(area.width)
+    } else {
+        ""
+    };
     let [left, right, button, menu] = Layout::horizontal([
         Min(1),
         Length(Span::raw(&state).width() as u16 + 2),
         Length(action.map_or(0, |(_, text, _)| text.len() as u16 + 1)),
-        Length(if show_menu { 15 } else { 0 }),
+        Length(actions.len() as u16),
     ])
     .areas(area);
-    let name = key_label(
-        &app.dir.file_name().unwrap_or_default().to_string_lossy(),
-        left.width,
-        13,
-    );
     frame.render_widget(Block::default().bg(RAIL), area);
-    frame.render_widget(
-        Line::from(vec![brand(app), "  /  ".fg(EDGE), name.fg(INK).bold()]),
-        left,
-    );
+    let mut title = Line::from(brand(app));
+    if left.width >= 18 {
+        let name = app.dir.file_name().unwrap_or_default().to_string_lossy();
+        title.push_span("  /  ".fg(EDGE));
+        title.push_span(key_label(&name, left.width, 13).fg(INK).bold());
+    }
+    frame.render_widget(title, left);
     frame.render_widget(
         Line::from(format!("{state}  "))
             .right_aligned()
@@ -341,12 +351,9 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(Line::from(caption.fg(PAPER).bg(ink).bold()), button);
         app.targets.push((button, Target::Key(Char(key))));
     }
-    if show_menu {
-        frame.render_widget(
-            Line::from(vec![" ^P ".bg(FOCUS).fg(INK).bold(), " Commands".fg(MUTED)]),
-            menu,
-        );
-        app.targets.push((menu, Target::Key(Char(':'))));
+    if !actions.is_empty() {
+        frame.render_widget(Line::from(actions.fg(LILAC).bold()), menu);
+        app.targets.push((menu, Target::Control('p')));
     }
 }
 

@@ -26,7 +26,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             .bg(SKY)
             .bold()
     };
-    let actions = if narrow { " Actions " } else { " ^P Actions " };
+    let actions = actions_label(area.width);
     let mode = if app.chat.history.temporary {
         "Temporary"
     } else {
