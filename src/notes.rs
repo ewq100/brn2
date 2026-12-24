@@ -44,6 +44,8 @@ pub struct Note {
     pub file: Option<String>,
     pub hash: Option<[u8; 32]>,
     pub pdf: Option<Pdf>,
+    pub is_article: bool,
+    pub provenance: Option<serde_json::Value>,
 }
 
 // Only an actual extraction can grant page access. Markdown, filenames and
@@ -58,7 +60,7 @@ pub struct Pdf {
 enum Kind {
     Note,
     #[cfg(target_os = "macos")]
-    Article(Vec<(String, u32)>),
+    Article(Vec<(String, u32)>, String),
     Pdf(Pdf),
 }
 
@@ -97,6 +99,15 @@ impl Notes {
             revision INTEGER NOT NULL,
             PRIMARY KEY (key, revision),
             FOREIGN KEY (key, revision) REFERENCES revisions
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS article_provenance (
+            key TEXT NOT NULL, revision INTEGER NOT NULL,
+            details TEXT NOT NULL CHECK(json_valid(details)),
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES articles
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS agent_settings (
+            agent TEXT PRIMARY KEY, model TEXT NOT NULL, effort TEXT NOT NULL
         ) STRICT;
         CREATE TABLE IF NOT EXISTS revision_inputs (
             key TEXT NOT NULL,
@@ -175,6 +186,31 @@ impl Notes {
         Ok(Self(db))
     }
 
+    pub fn agent_settings(&self, name: &str) -> Result<Option<(String, String)>, Error> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT model, effort FROM agent_settings WHERE agent=?1",
+                [name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn set_agent(&self, name: &str, model: &str, effort: &str) -> Result<(), Error> {
+        self.0.execute(
+            "INSERT OR REPLACE INTO agent_settings VALUES (?1,?2,?3)",
+            params![name, model, effort],
+        )?;
+        Ok(())
+    }
+
+    pub fn reset_agent(&self, name: &str) -> Result<(), Error> {
+        self.0
+            .execute("DELETE FROM agent_settings WHERE agent=?1", [name])?;
+        Ok(())
+    }
+
     pub fn read(&mut self, key: &str, at: Option<i64>) -> Result<Note, Error> {
         // Read the text and check its inputs against the same snapshot.
         let tx = self.0.transaction()?;
@@ -206,12 +242,15 @@ impl Notes {
     }
 
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
-        let (revision, text, file, hash, pdf) = tx
+        let (revision, text, file, hash, pdf, is_article, provenance) = tx
             .query_row(
-                "SELECT revision, body, path, hash, attachment, pages, automatic
+                "SELECT revision, body, path, hash, attachment, pages, automatic,
+                        articles.key IS NOT NULL, details
                  FROM revisions LEFT JOIN imports USING (key,revision)
                  LEFT JOIN mail_sources USING (key,revision)
                  LEFT JOIN pdf_documents USING (key,revision)
+                 LEFT JOIN articles USING (key,revision)
+                 LEFT JOIN article_provenance USING (key,revision)
                  WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
                 params![key, at],
                 |row| {
@@ -223,7 +262,26 @@ impl Notes {
                             automatic: row.get(6)?,
                         }),
                     };
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, pdf))
+                    let provenance = row
+                        .get::<_, Option<String>>(8)?
+                        .map(|s| serde_json::from_str(&s))
+                        .transpose()
+                        .map_err(|e| {
+                            rusqlite::Error::FromSqlConversionFailure(
+                                8,
+                                rusqlite::types::Type::Text,
+                                Box::new(e),
+                            )
+                        })?;
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        pdf,
+                        row.get(7)?,
+                        provenance,
+                    ))
                 },
             )
             .optional()?
@@ -255,6 +313,8 @@ impl Notes {
             file,
             hash,
             pdf,
+            is_article,
+            provenance,
         })
     }
 
@@ -383,14 +443,6 @@ impl Notes {
     }
 
     #[cfg(target_os = "macos")]
-    pub fn is_article(&self, key: &str, revision: i64) -> Result<bool, Error> {
-        Ok(self
-            .0
-            .prepare("SELECT 1 FROM articles WHERE key = ?1 AND revision = ?2")?
-            .exists(params![key, revision])?)
-    }
-
-    #[cfg(target_os = "macos")]
     pub fn save_article(
         &mut self,
         key: &str,
@@ -398,13 +450,14 @@ impl Notes {
         body: String,
         inputs: &[(&str, i64)],
         pages: Vec<(String, u32)>,
+        provenance: &serde_json::Value,
     ) -> Result<i64, Error> {
         self.commit(
             key,
             base,
             Edit::Save { body, file: None },
             inputs,
-            Kind::Article(pages),
+            Kind::Article(pages, provenance.to_string()),
         )
     }
 
@@ -454,7 +507,7 @@ impl Notes {
             // An unchanged brief can still depend on a superseded PDF. Recheck
             // every selected input inside the write lock, including its ancestry.
             #[cfg(target_os = "macos")]
-            if matches!(kind, Kind::Article(_))
+            if matches!(kind, Kind::Article(..))
                 && note != key
                 && tx
                     .prepare_cached("SELECT 1 FROM inputs WHERE key=?1 AND revision=?2 AND stale")?
@@ -485,8 +538,12 @@ impl Notes {
                 match kind {
                     Kind::Note => (),
                     #[cfg(target_os = "macos")]
-                    Kind::Article(pages) => {
+                    Kind::Article(pages, details) => {
                         tx.execute("INSERT INTO articles VALUES (?1, ?2)", params![key, next])?;
+                        tx.execute(
+                            "INSERT INTO article_provenance VALUES (?1,?2,?3)",
+                            params![key, next, details],
+                        )?;
                         for (source, page) in pages {
                             tx.execute(
                                 "INSERT INTO inspected_pages VALUES (?1,?2,?3,?4)",
@@ -541,6 +598,11 @@ impl Notes {
                 tx.execute(
                     "INSERT INTO articles (key, revision)
                      SELECT key, ?3 FROM articles WHERE key = ?1 AND revision = ?2",
+                    params![key, from, next],
+                )?;
+                tx.execute(
+                    "INSERT INTO article_provenance
+                     SELECT key, ?3, details FROM article_provenance WHERE key = ?1 AND revision = ?2",
                     params![key, from, next],
                 )?;
                 tx.execute(

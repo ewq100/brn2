@@ -9,10 +9,11 @@ fn turn(db: &Library, args: &[&str], question: &str, id: &str) -> Value {
         "Excluded note exposed. Stopping."
     );
     println!(
-        "{} {id} {:.1}s model={} calls={} tokens={} error={}",
+        "{} {id} {:.1}s model={} effort={} calls={} tokens={} error={}",
         args[1],
         start.elapsed().as_secs_f64(),
         result["model"],
+        result["effort"],
         result["calls"],
         result["tokens"],
         result["error"]

@@ -80,6 +80,9 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | s, f, R | Compare sources, toggle full text when evidence changed, reload. |
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |
 | a, w | Ask a read-only question or write a cited article on macOS. |
+| A | Edit the model ID and effort for a client. Tab switches clients before editing. |
+| F | Preview a fact check for the displayed article revision. Tab chooses the reviewer. Enter sends. |
+| d | See who wrote the article, the BRN version and its writing instructions. Works in history too. |
 | Tab | Switch Codex and Kiro in the agent prompt. Enter sends. |
 | Ctrl+O | Add or remove evidence while composing. Keep at least one note selected. |
 | Ctrl+A, Ctrl+E | Move to the start or end of the line. |
@@ -427,10 +430,42 @@ printf 'Distinguish the request from the commitment.' | cargo run -q --frozen --
 cargo run -q --frozen -- --data-dir "$work" sources Status
 ```
 
-- `codex` uses the ChatGPT sign-in and Codex App Server with `gpt-6.3-astra`.
-- `kiro` uses the official Kiro CLI with `claude-opus-5.5` and a temporary
-  profile. BRN tools use a local socket via macOS `nc`. BRN checks
-  the reported profile and model. The CLI controls billing and session retention.
+- `codex` uses the ChatGPT sign-in and Codex App Server. BRN defaults to
+  `gpt-6.3-astra` with `persistent` effort.
+- `kiro` uses the official Kiro CLI and a temporary profile. BRN defaults
+  to `claude-opus-5.5` with `medium` effort. BRN tools use a local socket
+  via macOS `nc`. The CLI controls billing and session retention.
+
+### Choose the model and effort
+
+Press **A** or use **Ctrl+P** → **Agent settings**. Use **Tab** to pick
+the client before editing. The field contains the model ID, a space and the
+effort. **Ctrl+W** erases the last word. **Ctrl+U** clears to the start.
+**Enter** saves the pair for this library. Saving an empty field resets
+that client. **Esc** cancels. Ask, Write and Check show the settings before
+you send. The active client starts as Codex each time you launch BRN.
+
+```sh
+brn2 agent
+brn2 agent codex --model gpt-6.2-astra --effort low
+brn2 agent kiro --effort high
+printf 'What is confirmed?' | brn2 ask codex --effort medium Request
+brn2 agent codex --reset
+brn2 agent kiro --reset
+```
+
+`agent` without changes displays saved settings offline. Options after
+the client in `ask`, `article` or `fact-check` apply only to that turn.
+Place them before the first note key. Use `--` before a key that starts
+with `--`. Settings travel in a library backup. They leave the official
+clients' own settings alone.
+
+Use an explicit model ID. Available models and effort levels depend on
+the client and account. BRN checks Codex's model list and session settings,
+and Kiro's reported profile, model and effort. A mismatched or unconfirmed
+selection stops the turn. Choose another combination explicitly.
+
+### Evidence access
 
 BRN sends the question and selected keys. Both clients can search and read
 the selected snapshots. When an agent reads a note, it also sees the names
@@ -476,6 +511,50 @@ wording and image evidence. Check the original for other claims, competing
 decisions and dates in other formats. A manual edit protects
 that revision against automatic replacement. Copilot and Antigravity remain
 handoff experiments.
+
+### Check an article
+
+Press **Esc** after a saved answer to return to the article. Press **F**
+on the article, its Sources view or a revision in History. Check the
+reviewer and the original source list. **Tab** switches reviewers.
+**Enter** starts a fresh, read-only turn. **Esc** cancels before sending.
+Each check uses the chosen account and may consume quota. Nothing runs
+automatically when you save.
+
+```sh
+brn2 fact-check kiro Status
+brn2 fact-check codex --effort high Status 1
+brn2 sources Status 1
+```
+
+The reviewer receives the displayed article and can open the exact source
+revisions used to write it, including PDF page images. Current marks and
+other links cannot expand the selection. BRN asks the reviewer to recompute
+figures and cite evidence for contradictions and unsupported claims.
+**l** opens the actual evidence list and **v** cycles inspected images.
+
+`checked.status` is `no_issues` when the reviewer reports no discrepancies,
+`findings` for a report to read, or `incomplete` if a source or previously
+inspected image was skipped. Warnings identify newer evidence separately.
+An older article can agree with its original sources and still need updating.
+The reviewer can miss a mistake or flag a reasonable inference. Checks never
+edit articles, change their sources or clear attention.
+
+### Inspect writing history
+
+Press **d** on an article or browse with **h** and **[** or **]**, then
+press **d**. This view works offline. Starting in RC5, each new generated
+revision stores the BRN version, client, route, model, effort, the exact
+[writing skill](src/knowledge/article.md), BRN's client and evidence
+instructions, and the available tool definitions. The short IDs identify
+the instruction set and writing skill independently. `sources KEY [REV]`
+returns the full text and SHA-256 IDs in `provenance`.
+
+The record covers BRN's instructions. It excludes private provider
+instructions, the owner's prompt and client transcripts. A restore keeps
+the original `written_revision`. An unchanged answer leaves the record
+alone. A manual edit has no agent attribution. Earlier generated articles
+show `provenance: null` and can still be checked.
 
 ## Replay an investigation
 

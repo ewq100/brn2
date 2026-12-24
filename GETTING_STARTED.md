@@ -55,6 +55,21 @@ The installer replaces the command and leaves the library alone.
    name, then an instruction. Press **s** on the saved note to see its
    sources. Here **v** shows the pages from the revisions used for the article.
    Treat model output as a draft and verify decisions and totals.
+6. Press **Esc** on the response to return to the saved article. Press
+   **F** to see what the reviewer will receive. Use **Tab** to switch
+   clients and **Enter** to check. The check compares the article with
+   its original sources and leaves it unchanged. An incomplete check
+   tells you which note or image the reviewer skipped.
+7. Press **d** on the article to see the writer, model, effort, BRN version
+   and writing instructions. This works offline, including on an earlier
+   revision in **h** history. Articles written before RC5 lack this record.
+
+To change the model or effort, press **A**. Pick Codex or Kiro with **Tab**
+before editing. Replace the model ID and effort, keeping a space between
+them. **Ctrl+W** clears the last word. **Enter** saves for this library.
+To reset a client, clear the whole field with **Ctrl+U** and press **Enter**.
+BRN checks the combination when you send a request. Run `brn2 agent` to see
+both settings from the command line.
 
 If a request fails, check `brn2 doctor`. Keep the same notes selected
 and press **a** again, or **w** and enter the same article name. Edit the
@@ -92,10 +107,12 @@ The default folder is `~/Library/Application Support/BRN2`. To try another
 library, run `brn2 --data-dir "/path/to/test" init` and use the same
 `--data-dir` option before every command. There is no sync service.
 
-Only an explicit question or article request starts an AI turn. Your prompt,
-selected notes, requested page images and, for an update, the previous
-article can reach the chosen provider. Its account, billing and retention
-settings apply. Stopping cannot recall information already sent.
+Only a question, article request or fact check starts an AI turn. Your
+prompt, selected notes, requested page images and the article you update
+or check can reach the chosen provider. A check uses the original source
+revisions even if you have marked different notes. The provider's account,
+billing and retention settings apply. Stopping cannot recall information
+already sent.
 
 ```sh
 brn2 backup "$HOME/BRN-backup"

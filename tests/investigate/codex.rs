@@ -53,6 +53,14 @@ fn investigate(agent: &str, model: &str, route: &str) {
     assert_eq!(report["agent"], agent);
     assert_eq!(report["route"], route);
     assert_eq!(report["model"], model);
+    assert_eq!(
+        report["effort"],
+        if agent == "codex" {
+            "persistent"
+        } else {
+            "medium"
+        }
+    );
     for item in report["opened"].as_array().unwrap() {
         let key = item["key"].as_str().unwrap();
         assert!(SCOPE.contains(&key));
@@ -71,6 +79,8 @@ fn stop() {
     let saved = lib.w.run(&["read", "draft"], "", 0);
     let answer = client::turn(
         lib.w.dir.path(),
+        "gpt-6.3-astra",
+        "persistent",
         QUESTION,
         &std::sync::atomic::AtomicBool::new(false),
         crate::scope::tools().to_vec(),

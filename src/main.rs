@@ -1,3 +1,4 @@
+mod agent;
 mod backup;
 #[cfg(target_os = "macos")]
 mod codex;
@@ -36,8 +37,10 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 tui [CAPTURE_DIR]
   brn2 shell
   brn2 resume
-  brn2 ask AGENT KEY...  (macOS, question from stdin)
-  brn2 article AGENT KEY SOURCE...  (macOS, instructions from stdin)
+  brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
+  brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
+  brn2 article AGENT [OPTIONS] KEY SOURCE...  (macOS, instructions from stdin)
+  brn2 fact-check AGENT [OPTIONS] KEY [REV]  (macOS, read only)
   brn2 inbox [CAPTURE_DIR]
   brn2 import KEY FILE  (text, EML or PDF)
   brn2 process [KEY]  (retry unfinished documents or one stored original)
@@ -57,7 +60,8 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 save KEY BASE [--if-current INPUT REV]...
   brn2 restore KEY FROM BASE
 
-Agents: codex or kiro. PDF commands require Poppler on PATH.
+Agents: codex or kiro. Override one turn with --model ID or --effort LEVEL.
+Use -- before a key that looks like an option. PDF commands require Poppler on PATH.
 BASE is the revision you read, or 0 for
 a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
 existing note the text depends on. Read reports stale_inputs if those notes
@@ -149,15 +153,36 @@ fn input_error(e: io::Error) -> Failure {
 fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let open = || Notes::open(dir).map_err(storage);
     match (command, args) {
+        ("agent", _) => return agent::Agent::configure(&open()?, args),
         #[cfg(target_os = "macos")]
-        ("ask", [agent, keys @ ..]) if !keys.is_empty() => {
+        ("ask" | "article" | "fact-check", _) => {
+            let (agent, keys) = agent::Agent::parse(&open()?, args)?;
+            let [key, sources @ ..] = keys else {
+                return Err(usage());
+            };
+            if command == "fact-check" {
+                let at = match sources {
+                    [] => None,
+                    [rev] => Some(revision(rev)?),
+                    _ => return Err(usage()),
+                };
+                return knowledge::fact_check(
+                    dir,
+                    &agent,
+                    key,
+                    at,
+                    &std::sync::atomic::AtomicBool::new(false),
+                );
+            }
+            if command == "article" && sources.is_empty() {
+                return Err(usage());
+            }
             let question = io::read_to_string(io::stdin()).map_err(input_error)?;
-            return investigation::ask(dir, agent, keys, &question);
-        }
-        #[cfg(target_os = "macos")]
-        ("article", [agent, key, sources @ ..]) if !sources.is_empty() => {
-            let instruction = io::read_to_string(io::stdin()).map_err(input_error)?;
-            return knowledge::article(dir, agent, key, sources, &instruction);
+            return if command == "ask" {
+                investigation::ask(dir, &agent, keys, &question)
+            } else {
+                knowledge::article(dir, &agent, key, sources, &question)
+            };
         }
         ("process", []) => {
             return Ok(
@@ -295,9 +320,11 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let note = open()?.read(key, at).map_err(storage)?;
             if command == "sources" {
                 let inputs: Vec<_> = note.inputs.iter().map(input_json).collect();
-                return Ok(
-                    json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file}),
-                );
+                let mut sources = json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file});
+                if note.is_article {
+                    sources["provenance"] = json!(note.provenance);
+                }
+                return Ok(sources);
             }
             return Ok(note_json(key, note));
         }

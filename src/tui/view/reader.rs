@@ -40,6 +40,9 @@ ASK  ·  macOS
 Space           Mark or unmark a note for the agent
 a               Ask about marked notes or the active one
 w               Write a cited article from those notes
+F               Check facts against original sources
+d               Writing details for this article revision
+A               Set each agent's model and effort
 Ctrl O          Pick evidence while composing
 Ctrl N          New line in agent prompt
 Ctrl A / E      Line start / end
@@ -54,7 +57,7 @@ x               Stop the active agent
 q               Quit";
 
 pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
-    let ask = app.prompt == Some(Prompt::Ask);
+    let ask = app.prompt == Some(Prompt::Ask) || app.prompt.is_some_and(Prompt::panel);
     let active = app.reading || !app.sidebar;
     let accent = if ask {
         LILAC
@@ -110,8 +113,11 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut warning_rows = 0;
     let mut follow = None;
     let mut subtitle = String::new();
-    let name = if ask {
+    let name = if let Some(mode) = app.prompt.filter(|p| p.panel()) {
+        agent_panel(app, mode, &mut lines)
+    } else if ask {
         subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.scope().len());
+        lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
         lines.push_line("Evidence    ^O  Change selection".fg(SKY).bold());
         for (key, revision) in app.selected() {
             lines.push_line(format!("  ◆  {}  ·  v{revision}", label(&key)).fg(INK));
@@ -127,12 +133,12 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 "Sends instructions and evidence access. Includes the existing article on update."
                     .fg(GOLD),
             );
-            format!("Write with {}  /  {}", app.agent, label(key))
+            format!("Write with {}  /  {}", app.agent.name, label(key))
         } else {
             lines.push_line(
                 "Read only · Sends instructions and allows access to these notes.".fg(MUTED),
             );
-            format!("Ask {}", app.agent)
+            format!("Ask {}", app.agent.name)
         }
     } else if let Some(visit) = app.trail.last() {
         let link = &visit.link;
@@ -488,11 +494,131 @@ fn markdown(text: &str, preview: bool) -> Text<'static> {
     out
 }
 
+fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: bool) {
+    let Some(p) = &note.provenance else {
+        lines.push_line("Writing details unavailable for this older article.".fg(MUTED));
+        return;
+    };
+    let value = |v: &serde_json::Value| label(v.as_str().unwrap_or("?"));
+    let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
+    let skill = &p["skill"];
+    let instructions = &p["instructions"];
+    lines.push_line(
+        format!(
+            "Written by {}  ·  {}  ·  {} effort",
+            value(&p["agent"]),
+            value(&p["model"]),
+            value(&p["effort"])
+        )
+        .fg(LILAC)
+        .bold(),
+    );
+    lines.push_line(
+        format!(
+            "BRN {}  ·  {}  ·  written for v{}",
+            value(&p["app_version"]),
+            value(&p["route"]),
+            p["written_revision"]
+        )
+        .fg(MUTED),
+    );
+    lines.push_line(
+        format!(
+            "Article skill {}  ·  Instructions {}",
+            short(&skill["version"]),
+            short(&p["instructions_version"])
+        )
+        .fg(MUTED),
+    );
+    if full {
+        lines.push_line("");
+        lines.push_line("Writing skill".fg(SKY).bold());
+        lines.extend(Text::raw(body(skill["text"].as_str().unwrap_or_default())));
+        lines.push_line("");
+        lines.push_line("Agent instructions".fg(SKY).bold());
+        if let Some(client) = instructions["client"].as_object() {
+            for text in client.values() {
+                lines.push_line(value(text));
+            }
+        }
+        lines.extend(Text::raw(body(
+            instructions["evidence"].as_str().unwrap_or_default(),
+        )));
+        lines.push_line("");
+        lines.push_line("Available tools".fg(SKY).bold());
+        for tool in instructions["tools"].as_array().into_iter().flatten() {
+            lines.push_line(format!(
+                "{}  ·  {}",
+                value(&tool["name"]),
+                value(&tool["description"])
+            ));
+        }
+    }
+}
+
+fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
+    let agent = &app.agent;
+    if matches!(mode, Prompt::Agent(_)) {
+        lines.push_line(
+            format!("{}  ·  {}", agent.model, agent.effort)
+                .fg(LILAC)
+                .bold(),
+        );
+        lines.push_line("Edit the model ID and effort below. Leave blank to reset.".fg(INK));
+        lines.push_line(format!("Effort  ·  {}", agent.efforts()).fg(SKY));
+        lines.push_line("");
+        lines.push_line(
+            "Saved for this library. BRN checks model access on the next request.".fg(MUTED),
+        );
+        return format!("Agent settings  /  {}", agent.name);
+    }
+    let Some((key, note)) = app.visible_article() else {
+        return "Article unavailable".to_owned();
+    };
+    let title = format!("{}  ·  v{}", label(key), note.revision);
+    if mode == Prompt::Details {
+        writing_details(note, lines, true);
+        return format!("Writing details  /  {title}");
+    }
+    lines.push_line(
+        format!(
+            "{}  ·  {}  ·  {} effort",
+            agent.name, agent.model, agent.effort
+        )
+        .fg(LILAC)
+        .bold(),
+    );
+    lines.push_line(
+        "Sends this article and gives access to its original sources. No edits.".fg(INK),
+    );
+    lines.push_line("");
+    lines.push_line("Original evidence".fg(SKY).bold());
+    for input in &note.inputs {
+        let mut line = format!("{}@{}", label(&input.key), input.used);
+        if !input.pages.is_empty() {
+            line.push_str(&format!("  ·  PDF pages {:?}", input.pages));
+        }
+        if input.used != input.current {
+            line.push_str(&format!("  ·  now v{}", input.current));
+        } else if input.stale {
+            line.push_str("  ·  underlying evidence changed");
+        }
+        lines.push_line(line.fg(if input.stale { GOLD } else { INK }));
+    }
+    lines.push_line("");
+    writing_details(note, lines, false);
+    format!("Check facts  /  {title}")
+}
+
 pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     let mut lines = Text::default();
     let Some(note) = &app.note else {
         return lines;
     };
+    if note.is_article {
+        writing_details(note, &mut lines, false);
+        lines.push_line("");
+    }
     if let Some(file) = &note.file {
         lines.push_line(label(file).fg(MUTED));
     }

@@ -3,6 +3,11 @@ use crate::{Failure, Notes, investigation, notes, storage, usage};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
+
+pub const WRITING_SKILL: &str = include_str!("knowledge/article.md");
+mod check;
+pub use check::fact_check;
 
 fn invalid(message: &str) -> Failure {
     (5, "agent", format!("{message} No article saved."))
@@ -162,14 +167,22 @@ fn conflicts(text: &str, day: u8, month: &str) -> bool {
 
 pub fn article(
     dir: &Path,
-    agent: &str,
+    agent: &crate::agent::Agent,
     key: &str,
     sources: &[String],
     instruction: &str,
 ) -> Result<Value, Failure> {
     let mut db = Notes::open(dir).map_err(storage)?;
     let article = Article::prepare(&mut db, key, sources, instruction)?;
-    let result = investigation::ask(dir, agent, sources, &article.prompt)?;
+    let result = investigation::ask_cancellable(
+        dir,
+        agent,
+        sources,
+        &article.prompt,
+        &AtomicBool::new(false),
+        None,
+        Some(WRITING_SKILL),
+    )?;
     article.save(&mut db, result)
 }
 
@@ -205,7 +218,7 @@ impl Article {
         }
         let (base, previous) = match db.read(key, None) {
             Ok(note) => {
-                if !db.is_article(key, note.revision).map_err(storage)? {
+                if !note.is_article {
                     return Err((
                         3,
                         "stale",
@@ -237,12 +250,7 @@ impl Article {
         }
         // Include the exact checked text. A second read could send a concurrent owner edit.
         let prompt = format!(
-            "Write or update a Markdown article. Open every selected source. Distinguish requests, decisions and current conflicts. Cite the decision for each confirmed date. \
-            Give the current facts. Omit superseded values, prior suggestions and change history unless the owner explicitly asks for them. \
-            Cite each source next to its claims using exactly [[key@revision]]. Include page numbers outside those brackets when available. \
-            Return only Markdown. Begin with a descriptive H1 heading. Omit code fences. When a source revision changes, recheck its claims and return the full article with updated citations even if the facts are unchanged. \
-            Return exactly UNCHANGED only if a previous article exists and its text and citations are current.\n\
-            Previous article (context only): {}\nOwner request: {instruction}",
+            "\nPrevious article (context only): {}\nOwner request: {instruction}",
             json!(previous)
         );
         Ok(Self {
@@ -292,14 +300,22 @@ impl Article {
             }
             validate(db, body, &inputs, &pages)?;
             if previous != body {
+                let body = body.to_owned();
+                let details = result
+                    .get_mut("provenance")
+                    .filter(|p| p.is_object())
+                    .ok_or_else(|| invalid("Missing writing details."))?;
+                details["written_revision"] = json!(base.saturating_add(1));
                 revision = db
-                    .save_article(&key, base, body.to_owned(), &inputs, pages)
+                    .save_article(&key, base, body, &inputs, pages, details)
                     .map_err(storage)?;
             }
         }
         // No write means no transaction checked the target or its dependencies.
         // Report the saved article's actual state, even after a late edit.
         if revision == base {
+            // This turn didn't write the existing revision.
+            result.as_object_mut().unwrap().remove("provenance");
             let inputs = match db.read(&key, None) {
                 Ok(note) if note.revision == base => note.inputs,
                 Ok(_) => return Err(storage(notes::Error::Stale(key))),
@@ -356,6 +372,7 @@ fn article_keeps_only_the_pages_seen_by_the_tool_after_restore() {
         .save(
             &mut db,
             json!({
+                "provenance":{},
                 "answer":"# Delivery\nConfirmed for 30 November [[report@1]]. See page 2 for gate 7. See text on page 1.",
                 "opened":[{"key":"report","revision":1}],
                 "pages":[{"key":"report","revision":1,"page":2}]

@@ -6,7 +6,19 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
     let footer = area.bottom() == frame.area().bottom();
     let mut x = area.x;
     let page = (footer && app.pdf_pages().is_some()).then_some((Char('p'), "p", "PDF page"));
-    for (key, name, action) in page.into_iter().chain(items.iter().copied()) {
+    let article = footer && app.prompt.is_none() && app.visible_article().is_some();
+    let check = (article && cfg!(target_os = "macos") && app.pending.is_none()).then_some((
+        Char('F'),
+        "F",
+        "Check facts",
+    ));
+    let details = article.then_some((Char('d'), "d", "Writing details"));
+    for (key, name, action) in page
+        .into_iter()
+        .chain(check)
+        .chain(details)
+        .chain(items.iter().copied())
+    {
         let action = match key {
             Char('l') if app.page == Page::Answer && !app.opened.is_empty() => "Opened",
             Char('l') if app.reader_note().is_none() => continue,
@@ -36,7 +48,49 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         app.targets.clear();
         #[cfg(target_os = "macos")]
         let page_label;
+        let agent_label;
         let (caption, hints) = match mode {
+            Prompt::Agent(_) => {
+                agent_label = format!("{}  ·  model ID and effort", app.agent.name);
+                (
+                    agent_label.as_str(),
+                    "Enter Save   Tab Agent   Esc Cancel   ^W Erase word   ^U Clear",
+                )
+            }
+            Prompt::Check | Prompt::Details => {
+                let area = inset(bar, 2, 0);
+                if mode == Prompt::Check {
+                    let send = format!("Check with {}", app.agent.name);
+                    shortcuts(
+                        frame,
+                        app,
+                        row(area, area.height / 2),
+                        &[
+                            (Enter, "Enter", &send),
+                            (Tab, "Tab", "Agent"),
+                            (Esc, "Esc", "Back"),
+                        ],
+                    );
+                } else {
+                    shortcuts(
+                        frame,
+                        app,
+                        row(area, area.height / 2),
+                        &[
+                            (Esc, "Esc", "Back"),
+                            (Down, "↓", "Scroll"),
+                            (End, "End", "Bottom"),
+                        ],
+                    );
+                }
+                let hint = if mode == Prompt::Check {
+                    "Esc Cancel   ·   PgUp/Dn Review evidence"
+                } else {
+                    "Local history   ·   No agent call"
+                };
+                frame.render_widget(Line::from(hint.fg(MUTED)), footer);
+                return;
+            }
             #[cfg(target_os = "macos")]
             Prompt::PdfPage(pages) => {
                 page_label = format!("PDF page  ·  1–{pages}");
@@ -204,9 +258,9 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         let ask = if app.pending.is_some() {
             "View answer".to_owned()
         } else if app.marked.is_empty() {
-            format!("Ask {}", app.agent)
+            format!("Ask {}", app.agent.name)
         } else {
-            format!("Ask {} · {}", app.agent, app.marked.len())
+            format!("Ask {} · {}", app.agent.name, app.marked.len())
         };
         if !app.scope().is_empty() {
             items.push((Char('a'), "a", ask.as_str()));

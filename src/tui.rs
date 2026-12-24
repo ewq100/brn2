@@ -1,4 +1,5 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
+mod agents;
 mod imports;
 mod input;
 mod links;
@@ -7,7 +8,7 @@ mod picker;
 mod preview;
 mod search;
 mod view;
-use crate::{Edit, Failure, Notes, input_error, notes, shell, storage};
+use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell, storage};
 use input::Input;
 use picker::{Kind, Picker};
 use ratatui::crossterm::{
@@ -52,6 +53,9 @@ enum Prompt {
     Capture,
     Article,
     Ask,
+    Agent(&'static str),
+    Check,
+    Details,
 }
 
 struct Question {
@@ -98,9 +102,11 @@ struct App<'a> {
     page_size: u16,
     scroll: usize,
     prompt: Option<Prompt>,
+    before_panel: usize,
     input: Input,
     draft: Input,
     question: Option<Question>,
+    submitted: Option<Question>,
     retry: Option<Question>,
     warning: Option<Warning>,
     hit: usize,
@@ -111,7 +117,7 @@ struct App<'a> {
     notice: String,
     undo: Option<(String, i64)>,
     marked: BTreeMap<String, i64>,
-    agent: &'static str,
+    agent: Agent,
     pending: Option<JoinHandle<Turn>>,
     cancel: Arc<AtomicBool>,
     answer: String,
@@ -123,9 +129,11 @@ struct App<'a> {
 
 impl<'a> App<'a> {
     fn open(dir: &'a Path) -> Result<Self, Failure> {
+        let db = Notes::open(dir).map_err(storage)?;
         let mut app = Self {
             dir,
-            db: Notes::open(dir).map_err(storage)?,
+            agent: Agent::load(&db, "codex")?,
+            db,
             inbox: dir.join("Inbox"),
             imports: None,
             last_import: String::new(),
@@ -153,9 +161,11 @@ impl<'a> App<'a> {
             page_size: 1,
             scroll: 0,
             prompt: None,
+            before_panel: 0,
             input: Input::default(),
             draft: Input::default(),
             question: None,
+            submitted: None,
             retry: None,
             warning: None,
             hit: 0,
@@ -166,7 +176,6 @@ impl<'a> App<'a> {
             notice: String::new(),
             undo: None,
             marked: BTreeMap::new(),
-            agent: "codex",
             pending: None,
             cancel: Arc::default(),
             answer: String::new(),
@@ -285,19 +294,26 @@ impl<'a> App<'a> {
     fn start_turn(&mut self, job: JoinHandle<Turn>) {
         // Keep the owner's editor contents, never the expanded article prompt.
         let request = self.take_question();
-        self.opened.clear();
-        self.preview.answer.clear();
-        self.preview.index = 0;
         self.answer = format!(
             "{}  ·  {}\n\n{}\n\n",
-            self.agent,
+            self.agent.name,
             request.scope.join(", "),
             request.input.text.trim()
         );
         // Ctrl+O may have changed the selection since the editor opened.
         self.question
             .take_if(|q| q.scope == request.scope && q.article == request.article);
-        self.retry = Some(request);
+        self.retry = None;
+        self.submitted = Some(request);
+        self.begin_response(job);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn begin_response(&mut self, job: JoinHandle<Turn>) {
+        self.opened.clear();
+        self.preview.answer.clear();
+        self.preview.index = 0;
+        self.started = Instant::now();
         self.pending = Some(job);
         self.prompt = None;
         self.page = Page::Answer;
@@ -325,8 +341,12 @@ impl<'a> App<'a> {
                 .as_deref()
                 .map(|key| crate::knowledge::Article::prepare(&mut self.db, key, &keys, &question))
                 .transpose()?;
-            let agent = self.agent;
+            let agent = self.agent.clone();
             let dir = self.dir.to_owned();
+            let skill = self
+                .article
+                .as_ref()
+                .map(|_| crate::knowledge::WRITING_SKILL);
             let question = self
                 .article
                 .as_ref()
@@ -334,15 +354,15 @@ impl<'a> App<'a> {
                 .unwrap_or(question);
             self.cancel.store(false, Ordering::Relaxed);
             let stop = Arc::clone(&self.cancel);
-            self.started = Instant::now();
             self.start_turn(std::thread::spawn(move || {
                 crate::investigation::ask_cancellable(
                     &dir,
-                    agent,
+                    &agent,
                     &keys,
                     &question,
                     &stop,
                     Some(notes),
+                    skill,
                 )
             }));
         }
@@ -358,7 +378,7 @@ impl<'a> App<'a> {
     fn finish(&mut self) {
         if let Some(turn) = self.pending.take_if(|job| job.is_finished()) {
             self.opened.clear();
-            let request = self.retry.take();
+            let request = self.submitted.take();
             let result = turn
                 .join()
                 .unwrap_or_else(|_| Err((5, "agent", "Agent stopped unexpectedly.".into())));
@@ -402,7 +422,9 @@ impl<'a> App<'a> {
                         if let (Some(model), Some(route)) =
                             (reply["model"].as_str(), reply["route"].as_str())
                         {
-                            self.answer.push_str(&format!("{model}  ·  {route}\n"));
+                            let effort = reply["effort"].as_str().unwrap_or("unknown");
+                            self.answer
+                                .push_str(&format!("{model}  ·  {effort} effort  ·  {route}\n"));
                         }
                         // Only the local investigation log can supply answer links.
                         for item in reply["opened"].as_array().into_iter().flatten() {
@@ -467,7 +489,12 @@ impl<'a> App<'a> {
     }
 
     fn prompt(&mut self, mode: Prompt) {
+        if mode.panel() {
+            self.before_panel = self.scroll;
+            self.scroll = 0;
+        }
         self.input = match mode {
+            Prompt::Agent(_) => self.agent_input(),
             Prompt::Capture => std::mem::take(&mut self.draft),
             Prompt::Ask => {
                 let scope = self.scope();
@@ -491,6 +518,9 @@ impl<'a> App<'a> {
     }
 
     fn paste(&mut self, text: &str) {
+        if matches!(self.prompt, Some(Prompt::Check | Prompt::Details)) {
+            return;
+        }
         self.warning = None;
         self.notice.clear();
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -682,9 +712,16 @@ impl<'a> App<'a> {
             }
         }
         if let Some(prompt) = self.prompt {
+            if matches!(prompt, Prompt::Check | Prompt::Details) {
+                self.review_key(prompt, key.code)?;
+                return Ok(None);
+            }
             match key.code {
                 Esc => {
-                    if prompt == Prompt::Capture {
+                    if let Prompt::Agent(previous) = prompt {
+                        self.agent = Agent::load(&self.db, previous)?;
+                        self.scroll = self.before_panel;
+                    } else if prompt == Prompt::Capture {
                         self.draft = std::mem::take(&mut self.input);
                         if !self.draft.text.is_empty() {
                             self.notice = "c  Resume unsaved capture".into();
@@ -729,13 +766,16 @@ impl<'a> App<'a> {
                 Char(_) if ctrl => {}
                 PageDown if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_add(1),
                 PageUp if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_sub(1),
-                Tab if prompt == Prompt::Ask => {
-                    self.agent = if self.agent == "codex" {
-                        "kiro"
+                Tab if prompt == Prompt::Ask => self.switch_agent()?,
+                Tab if matches!(prompt, Prompt::Agent(_)) => {
+                    if self.input.text != self.agent_input().text {
+                        self.notice = "Save or cancel your changes first".into();
                     } else {
-                        "codex"
+                        self.switch_agent()?;
+                        self.input = self.agent_input();
                     }
                 }
+                Enter if matches!(prompt, Prompt::Agent(_)) => self.save_agent()?,
                 Enter => {
                     let text = self.input.text.trim().to_owned();
                     if text.is_empty() && !matches!(prompt, Prompt::Search | Prompt::Import) {
@@ -775,7 +815,9 @@ impl<'a> App<'a> {
                             self.prompt(Prompt::Ask);
                         }
                         Prompt::Ask => self.ask(text)?,
-                        Prompt::Capture => unreachable!(),
+                        Prompt::Capture | Prompt::Agent(_) | Prompt::Check | Prompt::Details => {
+                            unreachable!()
+                        }
                     }
                 }
                 code => self.input.edit(code, (width - 4).into()),
@@ -924,16 +966,30 @@ impl<'a> App<'a> {
                 self.cancel.store(true, Ordering::Relaxed);
                 self.notice = "Stopping agent…".into();
             }
-            Char('a' | 'w') if self.pending.is_some() => {
+            Char('a' | 'w' | 'F' | 'A') if self.pending.is_some() => {
                 self.page = Page::Answer;
                 self.reading = true;
                 self.scroll = 0;
             }
+            Char('A') => {
+                self.agent = Agent::load(&self.db, self.agent.name)?;
+                self.prompt(Prompt::Agent(self.agent.name));
+            }
+            Char('d') if self.visible_article().is_some() => self.prompt(Prompt::Details),
+            Char('F') if cfg!(target_os = "macos") && self.visible_article().is_some() => {
+                self.agent = Agent::load(&self.db, self.agent.name)?;
+                self.prompt(Prompt::Check);
+            }
+            Char('d' | 'F') => self.notice = "Open a saved article or its history first.".into(),
             Char('a') if !self.scope().is_empty() => {
+                self.agent = Agent::load(&self.db, self.agent.name)?;
                 self.article_key = None;
                 self.prompt(Prompt::Ask);
             }
-            Char('w') if !self.scope().is_empty() => self.prompt(Prompt::Article),
+            Char('w') if !self.scope().is_empty() => {
+                self.agent = Agent::load(&self.db, self.agent.name)?;
+                self.prompt(Prompt::Article);
+            }
             Char('g') if !self.answer.is_empty() => self.show(Page::Answer),
             Char('s') if self.note.is_some() => {
                 self.open_sources();

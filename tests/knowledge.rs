@@ -26,6 +26,19 @@ fn from_sources(
     status: i32,
     late_edit: Option<(&str, &str)>,
 ) -> Value {
+    let mut args = vec!["article", "codex", "delivery"];
+    args.extend(keys);
+    simulate(w, &args, keys, answer, status, late_edit).0
+}
+
+fn simulate(
+    w: &Workspace,
+    args: &[&str],
+    keys: &[&str],
+    answer: &str,
+    status: i32,
+    late_edit: Option<(&str, &str)>,
+) -> (Value, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let read = json!({"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":keys}}});
     std::fs::write(dir.path().join("read"), format!("{read}\n")).unwrap();
@@ -39,11 +52,20 @@ echo '{"id":1,"result":{}}'
 read -r initialized
 read -r account
 echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+read -r models
+echo '{"id":6,"result":{"data":[{"model":"gpt-6.3-astra","supportedReasoningEfforts":[{"reasoningEffort":"persistent"}]},{"model":"test-model","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"high"}]}]}}'
 read -r thread
-echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
+case "$thread" in
+    *'"model":"test-model"'*)
+        echo '{"id":3,"result":{"model":"test-model","modelProvider":"openai","reasoningEffort":"low","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}' ;;
+    *)
+        echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","reasoningEffort":"persistent","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}' ;;
+esac
+printf '%s\n' "$thread" > "$HOME/thread"
 read -r turn
 /bin/cat "$HOME/read"
 read -r result
+printf '%s\n' "$result" > "$HOME/evidence"
 printf '%s\n' "$turn" > "$HOME/turn"
 while [ -f "$HOME/pause" ]; do /bin/sleep 0.01; done
 /bin/cat "$HOME/answer"
@@ -54,7 +76,12 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
     std::fs::set_permissions(shim, std::fs::Permissions::from_mode(0o700)).unwrap();
     let msg =
         json!({"method":"item/completed","params":{"item":{"phase":"final_answer","text":answer}}});
-    std::fs::write(dir.path().join("answer"), format!("{msg}\n")).unwrap();
+    let reroute = if answer == "REROUTE" {
+        "{\"method\":\"model/rerouted\",\"params\":{\"toModel\":\"other\"}}\n"
+    } else {
+        ""
+    };
+    std::fs::write(dir.path().join("answer"), format!("{reroute}{msg}\n")).unwrap();
     let pause = dir.path().join("pause");
     if late_edit.is_some() {
         std::fs::write(&pause, "").unwrap();
@@ -64,8 +91,8 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         .env("HOME", dir.path())
         .env("PATH", dir.path())
         .current_dir(w.dir.path())
-        .args(["--data-dir", ".", "article", "codex", "delivery"])
-        .args(keys)
+        .args(["--data-dir", "."])
+        .args(args)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
         .stdout(Stdio::piped())
@@ -90,17 +117,218 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         let turn = std::fs::read_to_string(dir.path().join("turn")).unwrap();
         assert!(turn.contains("updated citations even if the facts are unchanged"));
     }
-    if answer == NEXT {
+    if answer == NEXT && status == 0 {
         let turn = std::fs::read_to_string(dir.path().join("turn")).unwrap();
         assert!(turn.contains("Confirmed for 22 November"));
         assert!(!turn.contains("unselected text"));
     }
-    serde_json::from_slice(if status == 0 {
+    let result: Value = serde_json::from_slice(if status == 0 {
         &output.stdout
     } else {
         &output.stderr
     })
-    .unwrap()
+    .unwrap();
+    let turn = std::fs::read_to_string(dir.path().join("turn")).unwrap_or_default();
+    if status == 0 {
+        let thread: Value =
+            serde_json::from_slice(&std::fs::read(dir.path().join("thread")).unwrap()).unwrap();
+        let request: Value = serde_json::from_str(&turn).unwrap();
+        assert_eq!(thread["params"]["model"], result["model"]);
+        assert_eq!(
+            thread["params"]["config"]["model_reasoning_effort"],
+            result["effort"]
+        );
+        assert_eq!(request["params"]["effort"], result["effort"]);
+        if let Some(details) = result.get("provenance") {
+            assert_eq!(
+                thread["params"]["developerInstructions"],
+                details["instructions"]["client"]["developer"]
+            );
+            assert!(
+                request["params"]["input"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains(details["skill"]["text"].as_str().unwrap())
+            );
+        }
+    }
+    (
+        result,
+        turn,
+        std::fs::read_to_string(dir.path().join("evidence")).unwrap_or_default(),
+    )
+}
+
+#[test]
+fn overrides_are_local_to_a_turn_and_only_confirmed_settings_can_write() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "22 November", 0);
+    let args = [
+        "article",
+        "codex",
+        "--model",
+        "test-model",
+        "--effort",
+        "low",
+        "delivery",
+        "report",
+    ];
+    let (result, _, _) = simulate(&w, &args, &["report"], FIRST, 0, None);
+    assert_eq!(result["provenance"]["model"], "test-model");
+    assert_eq!(result["provenance"]["effort"], "low");
+    assert_eq!(w.run(&["agent", "codex"], "", 0)["effort"], "persistent");
+    w.run(
+        &["agent", "codex", "--model", "test-model", "--effort", "low"],
+        "",
+        0,
+    );
+    assert_eq!(write_article(&w, "UNCHANGED", 0)["model"], "test-model");
+    for level in ["high", "persistent"] {
+        let mut bad = args;
+        bad[5] = level;
+        let (error, turn, evidence) = simulate(&w, &bad, &["report"], NEXT, 5, None);
+        assert!(turn.is_empty() && evidence.is_empty());
+        assert!(error["message"].as_str().unwrap().contains("effort"));
+    }
+    let error = write_article(&w, "REROUTE", 5);
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("switched models")
+    );
+    assert_eq!(w.run(&["read", "delivery"], "", 0)["revision"], 1);
+}
+
+#[test]
+fn writing_details_follow_the_saved_revision_through_undo_and_recovery() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "22 November", 0);
+    let first = write_article(&w, FIRST, 0);
+    let read = |rev| w.run(&["sources", "delivery", rev], "", 0);
+    let details = read("1")["provenance"].clone();
+    assert_eq!(first["provenance"], details);
+    assert_eq!(details["app_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(details["agent"], "codex");
+    assert_eq!(details["route"], "chatgpt");
+    assert_eq!(details["model"], "gpt-6.3-astra");
+    assert_eq!(details["effort"], "persistent");
+    assert_eq!(details["written_revision"], 1);
+    assert_eq!(
+        details["skill"]["text"],
+        include_str!("../src/knowledge/article.md")
+    );
+    assert_eq!(details["skill"]["version"].as_str().unwrap().len(), 64);
+    assert_eq!(details["instructions_version"].as_str().unwrap().len(), 64);
+    assert!(
+        details["instructions"]["client"]["base"]
+            .as_str()
+            .unwrap()
+            .contains("evidence")
+    );
+    assert!(!details.to_string().contains("22 November"));
+    assert!(!details.to_string().contains("Summarize the confirmed date"));
+    assert!(
+        write_article(&w, "UNCHANGED", 0)
+            .get("provenance")
+            .is_none()
+    );
+    w.run(&["save", "report", "1"], "30 November", 0);
+    write_article(&w, NEXT, 0);
+    assert_eq!(read("2")["provenance"]["written_revision"], 2);
+    assert_eq!(
+        read("2")["provenance"]["instructions_version"],
+        details["instructions_version"]
+    );
+    w.run(&["save", "delivery", "2"], "Owner text", 0);
+    assert!(read("3").get("provenance").is_none());
+    w.run(&["restore", "delivery", "1", "3"], "", 0);
+    assert_eq!(read("4")["provenance"], details);
+    w.run(&["backup", "copy"], "", 0);
+    let recovered = Workspace::new();
+    recovered.run(
+        &["recover", w.dir.path().join("copy").to_str().unwrap()],
+        "",
+        0,
+    );
+    assert_eq!(
+        recovered.run(&["sources", "delivery"], "", 0)["provenance"],
+        details
+    );
+}
+
+#[test]
+fn writing_details_and_article_commit_together_even_if_sqlite_refuses_the_record() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "22 November", 0);
+    let first = write_article(&w, FIRST, 0);
+    w.run(&["save", "report", "1"], "30 November", 0);
+    let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER stop_record BEFORE INSERT ON article_provenance
+        BEGIN SELECT RAISE(ABORT, 'no room for writing details'); END;",
+    )
+    .unwrap();
+    assert_eq!(write_article(&w, NEXT, 1)["error"], "storage");
+    w.run(&["read", "delivery", "2"], "", 4);
+    let old = w.run(&["sources", "delivery"], "", 0);
+    assert_eq!(old["provenance"], first["provenance"]);
+    assert_eq!(old["inputs"][0]["used"], 1);
+    db.execute_batch("DROP TRIGGER stop_record").unwrap();
+    assert_eq!(write_article(&w, NEXT, 0)["revision"], 2);
+    assert_eq!(
+        w.run(&["sources", "delivery"], "", 0)["inputs"][0]["used"],
+        2
+    );
+}
+
+#[test]
+fn check_the_original_article_and_evidence_without_editing_anything() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "Original record 22 November", 0);
+    w.run(&["save", "private", "0"], "Never shown", 0);
+    write_article(&w, FIRST, 0);
+    w.run(
+        &["save", "report", "1"],
+        "Replacement record 30 November",
+        0,
+    );
+    write_article(&w, NEXT, 0);
+    let before = w.run(&["resume"], "", 0);
+    let saved = w.run(&["sources", "delivery", "1"], "", 0);
+    let args = ["fact-check", "codex", "delivery", "1"];
+    let (result, turn, evidence) = simulate(&w, &args, &["report"], "OK", 0, None);
+    assert!(turn.contains("Confirmed for 22 November") && turn.contains("Recompute"));
+    assert!(!turn.contains("30 November") && !turn.contains("private"));
+    assert!(evidence.contains("Original record"));
+    assert!(!evidence.contains("Replacement") && !evidence.contains("Never shown"));
+    assert_eq!(
+        result["checked"],
+        json!({"key":"delivery","revision":1,"status":"no_issues"})
+    );
+    assert_eq!(result["opened"], json!([{"key":"report","revision":1}]));
+    assert!(result["warnings"].to_string().contains("report@2"));
+    assert!(result["warnings"].to_string().contains("delivery@2"));
+    assert!(result.get("changed").is_none());
+    let (incomplete, _, evidence) = simulate(&w, &args, &["private"], "OK", 0, None);
+    assert!(evidence.contains("unavailable"));
+    assert_eq!(incomplete["checked"]["status"], "incomplete");
+    assert_ne!(incomplete["answer"], "OK");
+    assert!(incomplete["warnings"].to_string().contains("report@1"));
+    let (issue, _, _) = simulate(
+        &w,
+        &args[..3],
+        &["report"],
+        "Check 30 November [[report@2]].",
+        0,
+        None,
+    );
+    assert_eq!(issue["checked"]["status"], "findings");
+    assert_eq!(issue["checked"]["revision"], 2);
+    assert_eq!(w.run(&["resume"], "", 0), before);
+    assert_eq!(w.run(&["sources", "delivery", "1"], "", 0), saved);
+    w.run(&["fact-check", "codex", "report"], "", 2);
+    w.run(&["fact-check", "codex", "delivery", "3"], "", 4);
 }
 
 #[test]

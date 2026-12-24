@@ -68,8 +68,17 @@ impl Picker {
         }
         if app.pending.is_some() {
             items.push(('x', "Stop agent"));
-        } else if app.page != Page::History && !app.scope().is_empty() {
-            items.extend([('a', "Ask a question"), ('w', "Write a cited article")]);
+        } else {
+            items.push(('A', "Agent settings · model and effort"));
+            if app.page != Page::History && !app.scope().is_empty() {
+                items.extend([('a', "Ask a question"), ('w', "Write a cited article")]);
+            }
+        }
+        if app.visible_article().is_some() {
+            items.push(('d', "Writing details · version and instructions"));
+            if cfg!(target_os = "macos") && app.pending.is_none() {
+                items.push(('F', "Check facts against original sources"));
+            }
         }
         if !app.answer.is_empty() {
             items.push(('g', "Latest agent response"));

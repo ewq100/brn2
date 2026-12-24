@@ -148,7 +148,8 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     ])
     .areas(area);
     header_line(frame, app, header);
-    let hide = app.page == Page::Linked
+    let hide = app.prompt.is_some_and(Prompt::panel)
+        || app.page == Page::Linked
         || !app.sidebar
         || (area.width < 65 && (app.reading || app.prompt == Some(Prompt::Ask)));
     let doc = if hide {
@@ -182,7 +183,9 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     let state = if running {
         let spin = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
             [(elapsed.as_millis() / 100 % 10) as usize];
-        format!("{spin} {}  {}s   x Stop", app.agent, elapsed.as_secs())
+        format!("{spin} {}  {}s   x Stop", app.agent.name, elapsed.as_secs())
+    } else if app.prompt == Some(Prompt::Check) {
+        "Read only".to_owned()
     } else if !app.draft.text.is_empty() {
         "c Resume draft".to_owned()
     } else if app.inbox_changed {

@@ -308,9 +308,11 @@ echo '{"id":1,"result":{}}'
 read -r initialized
 read -r account
 echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+read -r models
+echo '{"id":6,"result":{"data":[{"model":"gpt-6.3-astra","supportedReasoningEfforts":[{"reasoningEffort":"persistent"}]}]}}'
 read -r thread
 printf '%s\n' "$thread" > "$HOME/thread"
-echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
+echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","reasoningEffort":"persistent","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
 read -r turn
 echo ready > "$HOME/ready"
 while [ ! -f "$HOME/resume" ]; do /bin/sleep 0.01; done
@@ -511,9 +513,11 @@ echo '{"id":1,"result":{}}'
 read -r initialized
 read -r account
 echo '{"id":2,"result":{"account":{"type":"chatgpt"}}}'
+read -r models
+echo '{"id":6,"result":{"data":[{"model":"gpt-6.3-astra","supportedReasoningEfforts":[{"reasoningEffort":"persistent"}]}]}}'
 read -r thread
 printf '%s\n' "$thread" > "$HOME/thread"
-echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
+echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","reasoningEffort":"persistent","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
 read -r turn
 echo '{"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":["order-pdf-1","summary"]}}}'
 read -r reply

@@ -1,34 +1,49 @@
 //! Freeze all named evidence before starting a provider. The opened list is
 //! built here from successful reads, never from citations in a model answer.
-use crate::{Failure, Notes, codex, note_json, pdf, scope, storage, summary, usage};
+use crate::{Failure, Notes, agent::Agent, codex, note_json, pdf, scope, storage, summary, usage};
 use base64::Engine;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::fmt::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[path = "kiro.rs"]
 mod kiro;
 
-pub fn ask(dir: &Path, agent: &str, keys: &[String], question: &str) -> Result<Value, Failure> {
-    ask_cancellable(dir, agent, keys, question, &AtomicBool::new(false), None)
+fn fingerprint(text: &str) -> String {
+    let mut hash = String::with_capacity(64);
+    for byte in Sha256::digest(text) {
+        write!(hash, "{byte:02x}").unwrap();
+    }
+    hash
+}
+
+pub fn ask(dir: &Path, agent: &Agent, keys: &[String], question: &str) -> Result<Value, Failure> {
+    ask_cancellable(
+        dir,
+        agent,
+        keys,
+        question,
+        &AtomicBool::new(false),
+        None,
+        None,
+    )
 }
 
 pub fn ask_cancellable(
     dir: &Path,
-    agent: &str,
+    agent: &Agent,
     keys: &[String],
     question: &str,
     cancel: &AtomicBool,
     selected: Option<Vec<crate::notes::Note>>,
+    writing_skill: Option<&str>,
 ) -> Result<Value, Failure> {
     if cancel.load(Ordering::Acquire) {
         return Err((5, "agent", "Investigation cancelled.".into()));
     }
-    if !matches!(agent, "codex" | "kiro")
-        || keys.is_empty()
-        || question.trim().is_empty()
-        || keys.iter().any(|k| k.trim().is_empty())
-    {
+    if keys.is_empty() || question.trim().is_empty() || keys.iter().any(|k| k.trim().is_empty()) {
         return Err(usage());
     }
     let mut scope = scope::Scope::default();
@@ -38,7 +53,11 @@ pub fn ask_cancellable(
         Some(notes) => notes,
         None => db.snapshot(keys).map_err(storage)?,
     };
-    let binary = if agent == "kiro" { "kiro-cli" } else { "codex" };
+    let binary = if agent.name == "kiro" {
+        "kiro-cli"
+    } else {
+        "codex"
+    };
     if crate::setup::executable(binary).is_none() {
         return Err((
             5,
@@ -74,9 +93,25 @@ pub fn ask_cancellable(
     for (key, note) in keys.iter().zip(notes) {
         scope.add(note_json(key, note));
     }
+    // Capture only BRN's instructions, before adding keys, article text or
+    // the owner's request. Keep the actual wording across app upgrades.
+    let provenance = writing_skill.map(|skill| {
+        let client = match agent.name {
+            "codex" => json!({"base":codex::BASE,"developer":codex::DEVELOPER}),
+            _ => json!({"profile":kiro::PROFILE}),
+        };
+        let instructions = json!({"client":client, "evidence":prompt, "tools":tools});
+        json!({
+            "app_version":env!("CARGO_PKG_VERSION"),
+            "instructions_version":fingerprint(&instructions.to_string()),
+            "instructions":instructions,
+            "skill":{"name":"article","version":fingerprint(skill),"text":skill}
+        })
+    });
     prompt.push_str(&format!(
-        "Selected note keys: {}\nQuestion: {question}",
-        json!(keys)
+        "Selected note keys: {}\nQuestion: {}{question}",
+        json!(keys),
+        writing_skill.unwrap_or_default()
     ));
     let mut pages = Vec::new();
     let mut call = |tool: &str, args: &Value| {
@@ -85,17 +120,37 @@ pub fn ask_cancellable(
         }
         scope.call(tool, args)
     };
-    let mut result = match agent {
-        "codex" => codex::turn(dir, &prompt, cancel, tools, |tool, args| {
-            Some(call(tool, args))
-        })
+    let mut result = match agent.name {
+        "codex" => codex::turn(
+            dir,
+            &agent.model,
+            &agent.effort,
+            &prompt,
+            cancel,
+            tools,
+            |tool, args| Some(call(tool, args)),
+        )
         .map_err(|e| (5, "agent", format!("Codex: {e}")))?
         .ok_or((5, "agent", "Codex interrupted".into()))?,
-        "kiro" => kiro::turn(dir, &prompt, cancel, &tools, &mut call)
-            .map_err(|e| (5, "agent", format!("Kiro: {e}")))?,
+        "kiro" => kiro::turn(
+            dir,
+            &agent.model,
+            &agent.effort,
+            &prompt,
+            cancel,
+            &tools,
+            &mut call,
+        )
+        .map_err(|e| (5, "agent", format!("Kiro: {e}")))?,
         _ => unreachable!(),
     };
     let mut warnings = Vec::new();
+    if let Some(mut details) = provenance {
+        for field in ["agent", "model", "effort", "route"] {
+            details[field] = result[field].clone();
+        }
+        result["provenance"] = details;
+    }
     if has_pdf && !images {
         warnings.push(
             "PDF text only. Install Poppler with pdftoppm on PATH to inspect page images."

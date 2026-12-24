@@ -39,6 +39,112 @@ fn save(db: &mut Notes, key: &str, base: i64, text: &str, inputs: &[(&str, i64)]
 }
 
 #[test]
+fn change_settings_and_resume_the_same_prompt_without_sending() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "Friday", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('a')]);
+    app.paste("When?");
+    press(&mut app, &[Esc, Char(':')]);
+    app.paste("model");
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 42, 10).contains("gpt-6.3-astra persistent"));
+    press(&mut app, &[Tab]);
+    assert_eq!(app.input.text, "claude-opus-5.5 medium");
+    app.input.erase(Char('u'));
+    app.paste("claude-sonnet-5.5 bad");
+    assert_eq!(app.handle(KeyEvent::from(Enter), 80).unwrap_err().0, 2);
+    press(&mut app, &[Tab]);
+    assert_eq!(app.input.text, "claude-sonnet-5.5 bad");
+    app.input.erase(Char('w'));
+    app.paste("high");
+    press(&mut app, &[Enter, Char('a')]);
+    assert_eq!(app.input.text, "When?");
+    assert!(draw(&mut app, 80, 20).contains("claude-sonnet-5.5  ·  high effort"));
+    press(&mut app, &[Esc, Char('A'), Tab, Esc]);
+    assert_eq!(app.agent.name, "kiro");
+    assert!(app.pending.is_none());
+    drop(app);
+    let mut app = App::open(dir.path()).unwrap();
+    press(&mut app, &[Char('A'), Tab]);
+    assert_eq!(app.input.text, "claude-sonnet-5.5 high");
+    app.input.erase(Char('u'));
+    press(&mut app, &[Enter, Char('A')]);
+    assert_eq!(app.input.text, "claude-opus-5.5 medium");
+    assert!(app.pending.is_none());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Report", 0, "Original", &[]);
+    let details = serde_json::json!({
+        "app_version":"0.2.0-example", "agent":"codex","model":"test-writer","effort":"high",
+        "route":"chatgpt","written_revision":1,"instructions_version":"0123456789ab",
+        "instructions":{"client":{"base":"Evidence only"},"tools":[{"name":"read","description":"Read selected notes"}]},
+        "skill":{"name":"article","text":"First writing instruction", "version":"fedcba987654"}
+    });
+    app.db
+        .save_article(
+            "Brief",
+            0,
+            "# Summary\nSee [[Report@1]]".into(),
+            &[("Report", 1)],
+            vec![("Report".into(), 5)],
+            &details,
+        )
+        .unwrap();
+    save(&mut app.db, "Report", 1, "Replacement", &[]);
+    save(&mut app.db, "Brief", 1, "Owner update", &[]);
+    save(&mut app.db, "Private", 0, "Unrelated", &[]);
+    app.marked.insert("Private".into(), 1);
+    app.reload(Some("Brief")).unwrap();
+    press(&mut app, &[Char('F')]);
+    assert!(app.prompt.is_none());
+    press(&mut app, &[Char('h'), Char('d')]);
+    let details = draw(&mut app, 106, 28);
+    for text in [
+        "Writing details  /  Brief  ·  v1",
+        "test-writer",
+        "0.2.0-example",
+        "First writing instruction",
+        "Evidence only",
+        "Read selected notes",
+    ] {
+        assert!(details.contains(text), "{text} missing: {details}");
+    }
+    press(&mut app, &[End, Esc, Char(':')]);
+    app.paste("Check facts");
+    press(&mut app, &[Enter, Tab]);
+    let preview = draw(&mut app, 105, 26);
+    for text in [
+        "Check facts  /  Brief  ·  v1",
+        "kiro",
+        "claude-opus-5.5",
+        "Report@1",
+        "PDF pages [5]",
+        "now v2",
+    ] {
+        assert!(preview.contains(text), "{text} missing: {preview}");
+    }
+    assert!(!preview.contains("Private"));
+    app.paste("unrelated");
+    assert!(app.input.text.is_empty());
+    let small = draw(&mut app, 42, 10);
+    assert!(
+        small.contains("Check with kiro") && small.contains("Tab"),
+        "{small}"
+    );
+    press(&mut app, &[End, Esc]);
+    assert!(app.page == Page::History && app.scroll == 0);
+    assert_eq!(app.scope(), ["Private"]);
+    assert!(app.pending.is_none());
+}
+
+#[test]
 fn browse_review_search_and_choose_agent_without_sending() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
@@ -108,7 +214,7 @@ fn a_stopped_article_never_saves_a_late_answer() {
         );
         app.pending = Some(std::thread::spawn(|| {
             Ok(
-                serde_json::json!({"answer":"# Report\n\n22 November [[Delivery@1]].","opened":[{"key":"Delivery","revision":1}]}),
+                serde_json::json!({"answer":"# Report\n\n22 November [[Delivery@1]].","opened":[{"key":"Delivery","revision":1}],"provenance":{}}),
             )
         }));
         finish_turn(&mut app);
@@ -639,6 +745,7 @@ fn view_only_the_recorded_pages_of_an_answer_or_saved_source() {
             "# Summary\nSee page 99 [[Report@1]]".into(),
             &[("Report", 1)],
             vec![("Report".into(), 2), ("Report".into(), 5)],
+            &serde_json::json!({}),
         )
         .unwrap();
     save(&mut app.db, "Report", 1, "Replacement", &[]);
@@ -684,6 +791,7 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
         "# Gate\nSee [[Order-pdf-1@1]]".into(),
         &[(key, 1)],
         vec![(key.into(), 2)],
+        &serde_json::json!({}),
     )
     .unwrap();
     std::fs::remove_file(file).unwrap();
@@ -782,7 +890,7 @@ fn failed_question_reopens_for_the_original_notes_without_replacing_a_paused_dra
     assert_eq!(app.input.text, "Paused elsewhere");
     press(&mut app, &[Esc, Down, Char('a'), Tab]);
     assert_eq!(app.input.text, "Which day?\nCheck twice.");
-    assert_eq!(app.agent, "kiro");
+    assert_eq!(app.agent.name, "kiro");
     assert!(app.pending.is_none());
     press(&mut app, &[Char('!'), Esc, Char('a')]);
     assert_eq!(app.input.text, "Which day?\nCheck twice.!");
