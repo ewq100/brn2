@@ -5,7 +5,7 @@ pub(super) enum Kind {
     Commands,
     ChatActions,
     Scope,
-    Chats(Vec<i64>),
+    Chats(Vec<(i64, Option<usize>)>),
     Documents,
     WorkNote(Vec<super::notes::work::Source>),
     WorkVersion(Vec<i64>),
@@ -93,7 +93,7 @@ impl Picker {
             actions.extend([
                 ('e', "Edit a document"),
                 ('o', "Choose scope · starts fresh"),
-                ('r', "Resume a saved conversation"),
+                ('r', "Resume · search saved questions and answers"),
                 ('d', "New conversation"),
                 (
                     't',
@@ -108,8 +108,15 @@ impl Picker {
             ]);
         }
         #[cfg(target_os = "macos")]
-        if let Some(turn) = app.chat.history.turns.last() {
-            actions.push(('y', "Copy last answer"));
+        if let Some(turn) = app.chat.context_turns().last() {
+            actions.push((
+                'y',
+                if app.chat.recall.is_some() {
+                    "Copy selected answer"
+                } else {
+                    "Copy last answer"
+                },
+            ));
             if !turn.pages.is_empty() {
                 actions.push(('g', "View inspected PDF pages"));
             }
@@ -279,7 +286,7 @@ impl Picker {
         self.entries.into_iter().map(|(name, _)| name).collect()
     }
 
-    pub fn edit(&mut self, code: KeyCode) {
+    pub fn edit(&mut self, code: KeyCode, db: &super::Notes) -> Result<(), super::Failure> {
         let last = self.matches.len().saturating_sub(1);
         match code {
             Home if self.filter.text.is_empty() => self.selected = 0,
@@ -296,14 +303,38 @@ impl Picker {
             PageDown => self.selected = (self.selected + 6).min(last),
             _ => {
                 self.filter.edit(code, 60);
-                self.refilter();
+                self.refilter(db)?;
             }
         }
+        Ok(())
     }
 
-    pub fn refilter(&mut self) {
+    pub fn refilter(&mut self, db: &super::Notes) -> Result<(), super::Failure> {
         self.selected = 0;
         let needle = self.filter.text.trim().to_lowercase();
+        if let Kind::Chats(locations) = &mut self.kind {
+            (*locations, self.entries) = if needle.is_empty() {
+                db.conversations()
+                    .map_err(super::storage)?
+                    .into_iter()
+                    .map(|(id, title)| ((id, None), (title, None)))
+                    .unzip()
+            } else {
+                db.recall(&needle)
+                    .map_err(super::storage)?
+                    .into_iter()
+                    .map(|hit| {
+                        let preview = hit.preview.split_whitespace().collect::<Vec<_>>().join(" ");
+                        (
+                            (hit.id, Some(hit.turn - 1)),
+                            (format!("{preview}  ·  #{} / {}", hit.id, hit.turn), None),
+                        )
+                    })
+                    .unzip()
+            };
+            self.matches = (0..locations.len()).collect();
+            return Ok(());
+        }
         let mut scored = vec![];
         for (i, (name, _)) in self.entries.iter().enumerate() {
             let lower = name.to_lowercase();
@@ -331,5 +362,6 @@ impl Picker {
         }
         scored.sort_unstable();
         self.matches = scored.into_iter().map(|(_, i)| i).collect();
+        Ok(())
     }
 }

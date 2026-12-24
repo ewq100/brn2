@@ -53,7 +53,53 @@ pub struct Conversation {
     pub last_change: Option<super::Change>,
 }
 
+#[derive(Serialize)]
+pub struct Match {
+    pub id: i64,
+    pub turn: usize,
+    pub preview: String,
+}
+
+fn invalid(e: serde_json::Error) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(e))
+}
+
 impl Notes {
+    // Decode one conversation at a time. Search only what the owner typed
+    // and the agent answered, never model settings, warnings or linked notes.
+    pub fn recall(&self, query: &str) -> Result<Vec<Match>, Error> {
+        #[derive(Deserialize)]
+        struct Pair {
+            question: String,
+            answer: String,
+        }
+        let needle = query.trim().to_lowercase();
+        let mut stmt = self
+            .0
+            .prepare("SELECT id,turns FROM conversations ORDER BY updated DESC,id DESC")?;
+        let mut rows = stmt.query([])?;
+        let mut matches = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id = row.get(0)?;
+            let turns: Vec<Pair> =
+                serde_json::from_slice(row.get_ref(1)?.as_bytes().map_err(rusqlite::Error::from)?)
+                    .map_err(invalid)?;
+            for (i, pair) in turns.iter().enumerate().rev() {
+                if let Some(preview) = [&pair.question, &pair.answer]
+                    .into_iter()
+                    .find_map(|s| crate::text::excerpt(s, &needle, 12, 120))
+                {
+                    matches.push(Match {
+                        id,
+                        turn: i + 1,
+                        preview,
+                    });
+                }
+            }
+        }
+        Ok(matches)
+    }
+
     pub fn conversations(&self) -> Result<Vec<(i64, String)>, Error> {
         let mut stmt = self.0.prepare(
             "SELECT id, strftime('%m-%d %H:%M', updated, 'localtime') || '  ' ||
@@ -77,9 +123,6 @@ impl Notes {
             )
             .optional()?
             .ok_or(Error::MissingConversation)?;
-        let invalid = |e| {
-            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
-        };
         let mut turns: Vec<Exchange> = serde_json::from_str(&turns).map_err(invalid)?;
         let last_change = self.conversation_changes(id, &mut turns)?;
         if turns.iter().any(|t| t.task.is_some()) {

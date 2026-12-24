@@ -5,6 +5,44 @@ use serde_json::{Value, json};
 use std::process::Command;
 
 #[test]
+fn local_history_finds_middle_answers_without_putting_them_in_note_search() {
+    let w = Workspace::new();
+    w.run(&["init"], "", 0);
+    let chat = json!([
+        {"question":"Start","answer":"No decision"},
+        {"question":"Which card?", "answer":format!("{}Põhja façade at 23:10", "x".repeat(900)), "model":"UNRELATED"},
+        {"question":"Last", "answer":"No references"}
+    ]);
+    rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3"))
+        .unwrap()
+        .execute(
+            "INSERT INTO conversations(scope,turns) VALUES('null',?1)",
+            [chat.to_string()],
+        )
+        .unwrap();
+    let found = w.run(&["chats", "search", "PÕHJA"], "", 0);
+    assert_eq!(found["matches"][0]["id"], 1);
+    assert_eq!(found["matches"][0]["turn"], 2);
+    assert!(
+        found["matches"][0]["preview"]
+            .as_str()
+            .unwrap()
+            .contains("Põhja façade")
+    );
+    assert!(found.to_string().len() < 350);
+    assert_eq!(
+        w.run(&["chats", "search", "which card"], "", 0)["matches"][0]["turn"],
+        2
+    );
+    assert_eq!(
+        w.run(&["chats", "search", "unrelated"], "", 0)["matches"],
+        json!([])
+    );
+    assert_eq!(w.run(&["search", "põhja"], "", 0)["matches"], json!([]));
+    w.run(&["chats", "search", " "], "", 2);
+}
+
+#[test]
 fn late_edit_cannot_erase_the_new_delivery_date() {
     let w = Workspace::new();
     let note = "Delivery on 22 November.\n";

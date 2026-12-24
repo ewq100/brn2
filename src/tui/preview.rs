@@ -106,14 +106,15 @@ impl App<'_> {
 
     pub(super) fn next_page(&mut self) -> Option<Viewed> {
         if self.page == Page::Chat {
-            let pages = &self.chat.history.turns.last()?.pages;
+            let pages = &self.chat.context_turns().last()?.pages;
             let p = pages.get(self.chat.page).or_else(|| pages.first())?;
-            self.chat.page = (self.chat.page + 1) % pages.len();
-            return Some((
+            let viewed = (
                 p["key"].as_str()?.to_owned(),
                 p["revision"].as_i64()?,
                 u32::try_from(p["page"].as_u64()?).ok()?,
-            ));
+            );
+            self.chat.page = (self.chat.page + 1) % pages.len();
+            return Some(viewed);
         }
         let items;
         let pages = match self.page {

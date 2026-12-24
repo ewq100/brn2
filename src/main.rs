@@ -20,6 +20,7 @@ mod scope;
 mod search;
 mod setup;
 mod shell;
+mod text;
 mod tui;
 
 use notes::{Edit, Notes};
@@ -51,6 +52,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
   brn2 chat AGENT [OPTIONS] [only KEY... | resume ID]  (macOS, saved locally, library scope by default)
   brn2 chats [ID]  (list or read saved conversations)
+  brn2 chats search TEXT  (find saved questions and answers on this Mac)
   brn2 apply ID TURN  (accept one reviewed edit or open task, turns start at 1)
   brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
   brn2 article AGENT [OPTIONS] KEY SOURCE...  (macOS, instructions from stdin)
@@ -180,6 +182,9 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 .map(|(id, title)| json!({"id":id,"title":title}))
                 .collect::<Vec<_>>();
             return Ok(json!({"conversations":chats}));
+        }
+        ("chats", [search, query]) if search == "search" && !query.trim().is_empty() => {
+            return Ok(json!({"matches":open()?.recall(query).map_err(storage)?}));
         }
         ("chats", [id]) => {
             let chat = open()?.conversation(revision(id)?).map_err(storage)?;

@@ -84,7 +84,9 @@ Try “When is the last ferry?”, “What was it before?” and “Could we do
 20:45?” Click a citation or use **Ctrl+L** and **Enter**. **Esc** returns
 to the conversation. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
 
-**History on** saves completed exchanges locally. **Ctrl+R** resumes one.
+**History on** saves completed exchanges locally. Click **Resume** and
+type words from an old answer. Choose a match, inspect its sources or ask
+“Is that still true?” Click **Latest** to return to the end of the chat.
 **Ctrl+D** starts over. **Ctrl+T** starts a fresh temporary conversation,
 which BRN keeps only in memory. Provider retention still applies. Recent
 questions and answers go to the client you choose on the next send.

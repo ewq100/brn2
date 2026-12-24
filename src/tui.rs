@@ -10,7 +10,7 @@ mod picker;
 #[cfg(target_os = "macos")]
 mod preview;
 mod review;
-mod search;
+use crate::text as search;
 mod view;
 mod work;
 use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell, storage};
@@ -624,7 +624,10 @@ impl<'a> App<'a> {
         }
         if let Some(picker) = &mut self.picker {
             picker.filter.insert(&text.replace(['\n', '\t'], " "));
-            picker.refilter();
+            if let Err((_, _, message)) = picker.refilter(&self.db) {
+                self.picker = None;
+                self.notice = message;
+            }
         } else if self.in_work() {
             if let Some(form) = self.work.form.as_mut() {
                 form.paste(&text);
@@ -721,9 +724,12 @@ impl<'a> App<'a> {
                     self.chat_command(key)?;
                 }
             }
-            Kind::Chats(ids) => {
-                let id = ids[picker.matches[picker.selected]];
-                self.resume_chat(id)?;
+            Kind::Chats(locations) => {
+                let (id, turn) = locations[picker.matches[picker.selected]];
+                self.resume_chat(
+                    id,
+                    turn.map(|i| (i, picker.filter.text.trim().to_lowercase())),
+                )?;
             }
             Kind::Changes => {
                 self.catch_action(catchup::Action::Inspect(picker.matches[picker.selected]))?
@@ -938,7 +944,7 @@ impl<'a> App<'a> {
                 }
                 _ => {
                     if !ctrl {
-                        picker.edit(code);
+                        picker.edit(code, &self.db)?;
                     }
                     return Ok(None);
                 }

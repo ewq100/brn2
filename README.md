@@ -76,7 +76,7 @@ to return, then type another question.
 | Ctrl+G / Ctrl+Y | Preview the last reply’s inspected images / copy its Markdown on Mac. |
 | PgUp / PgDn / Ctrl+B | Scroll the conversation / return to the latest reply. |
 | Ctrl+X | Stop an active turn. Incomplete replies stay out of history. |
-| Ctrl+R / Ctrl+D | Resume a saved conversation / start fresh in the same scope. |
+| Ctrl+R / Ctrl+D | Search or resume saved conversations / start fresh in the same scope. |
 | Ctrl+T | Start a temporary chat, or switch back to a fresh saved chat. |
 | Esc / Q | Go to the library / return from the library with your draft intact. |
 | Ctrl+C | Quit. Repeat to discard an unsent question. |
@@ -86,6 +86,12 @@ and evidence references in this library, including suggestions. A temporary chat
 memory until replaced or you quit. Both modes use the selected provider,
 whose retention and billing rules still apply. Opening BRN, inspecting a
 source and reading history work offline.
+
+Click **Resume** and type a few words from a question or answer. Choose a
+match to return to that exchange in its original scope. **Copy**, **Sources**
+and inspected pages now refer to that answer. Your next question includes
+excerpts of the selected exchange, even in a long conversation. Click
+**Latest** to clear that focus and keep your draft. Searching stays local.
 
 To use several notes, press **Esc**, mark them with **Space**, then
 **Q**, **Ctrl+O** and choose **Marked only**. The allowed names stay fixed,
@@ -735,6 +741,7 @@ selection stops the turn. Choose another combination explicitly.
 printf 'When does the last ferry leave?' | brn2 chat codex
 brn2 chats
 brn2 chats 1
+brn2 chats search 'last ferry'
 printf 'What was it before?' | brn2 chat kiro resume 1
 printf 'Which time is advertised?' | brn2 chat codex only Programme Cinema
 ```
@@ -742,6 +749,8 @@ printf 'Which time is advertised?' | brn2 chat codex only Programme Cinema
 Use the returned `conversation` number instead of 1 in an existing library.
 `chat` and the terminal share saved history. `chats ID` returns the full
 conversation, including its scope. A null selection means library access.
+`chats search TEXT` returns the conversation ID, one-based turn and a
+preview for each matching exchange. It searches only questions and replies.
 Use `ask` with explicit keys for a question without local chat history.
 
 When a reply includes `task`, check its next step, person, date and
@@ -761,7 +770,8 @@ also shows these details under Sources and History.
 
 Each conversation turn starts a new client session. BRN includes the latest
 complete exchanges that fit within 12 turns and 24,000 bytes of JSON, newest
-first when choosing what fits. This includes earlier questions, replies,
+first when choosing what fits. A selected search hit reserves one of those
+turns for a short excerpt. This includes earlier questions, replies,
 suggestions and opened revision identifiers even when you change clients.
 BRN also identifies the last local change in the conversation. It asks the client
 to reopen evidence for factual claims. Conversation history stays out of

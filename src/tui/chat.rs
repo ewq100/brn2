@@ -11,6 +11,8 @@ pub(super) struct Chat {
     pub error: String,
     pub scroll: usize,
     pub follow: bool,
+    pub recall: Option<(usize, String)>,
+    pub transcript: Option<view::Transcript>,
     #[cfg(target_os = "macos")]
     pub page: usize,
 }
@@ -18,7 +20,8 @@ pub(super) struct Chat {
 impl Chat {
     #[cfg(target_os = "macos")]
     pub(super) fn turn_prompt(&self, question: &str) -> String {
-        let prompt = crate::conversation::prompt(&self.history, question);
+        let recall = self.recall.as_ref().filter(|_| self.catchup.is_none());
+        let prompt = crate::conversation::prompt(&self.history, question, recall);
         let Some(c) = &self.catchup else {
             return prompt;
         };
@@ -50,8 +53,20 @@ impl Chat {
             error: String::new(),
             scroll: 0,
             follow: true,
+            recall: None,
+            transcript: None,
             #[cfg(target_os = "macos")]
             page: 0,
+        }
+    }
+
+    // When returning to a search hit, Copy, Sources and PDF pages stay
+    // with that exchange until the owner returns to Latest or gets a reply.
+    pub fn context_turns(&self) -> &[notes::Exchange] {
+        let turns = &self.history.turns;
+        match self.recall {
+            Some((index, _)) => &turns[index..=index],
+            None => turns,
         }
     }
 
@@ -74,21 +89,32 @@ impl Chat {
 }
 
 impl App<'_> {
-    pub(super) fn resume_chat(&mut self, id: i64) -> Result<(), Failure> {
-        let history = self.db.conversation(id).map_err(storage)?;
-        if let Some(last) = history.turns.last() {
+    pub(super) fn resume_chat(
+        &mut self,
+        id: i64,
+        recall: Option<(usize, String)>,
+    ) -> Result<(), Failure> {
+        let mut chat = Chat::new(self.db.conversation(id).map_err(storage)?);
+        chat.follow = recall.is_none();
+        chat.recall = recall;
+        if let Some(last) = chat.context_turns().last() {
             for source in &last.opened {
                 let (now, stale) = self
                     .db
                     .evidence_status(&source.key, source.revision)
                     .map_err(storage)?;
                 if now != source.revision || stale {
-                    self.notice = "Sources changed since the last answer.".into();
+                    self.notice = if chat.recall.is_some() {
+                        "Sources changed since this answer."
+                    } else {
+                        "Sources changed since the last answer."
+                    }
+                    .into();
                     break;
                 }
             }
         }
-        self.chat = Chat::new(history);
+        self.chat = chat;
         Ok(())
     }
 
@@ -148,6 +174,7 @@ impl App<'_> {
         match reply {
             Ok(exchange) => {
                 self.chat.page = 0;
+                self.chat.recall = None;
                 if let Err(e) = self.db.remember(&mut self.chat.history, exchange) {
                     self.chat.history.temporary = true;
                     self.chat.error = format!(
@@ -212,13 +239,20 @@ impl App<'_> {
             'x' if self.pending.is_some() => self.progress.cancel.store(true, Ordering::Release),
             'l' => self.open_links()?,
             'y' if cfg!(target_os = "macos") => {
-                if let Some(turn) = chat.turns.last() {
+                if let Some(turn) = self.chat.context_turns().last() {
                     self.notice = clipboard::copy(&turn.answer);
                 }
             }
             #[cfg(target_os = "macos")]
             'g' => self.preview_pdf(preview::open)?,
-            'b' => self.chat.follow = true,
+            'b' => {
+                self.chat.follow = true;
+                self.chat.recall = None;
+                #[cfg(target_os = "macos")]
+                {
+                    self.chat.page = 0;
+                }
+            }
             'o' | 'r' | 't' | 'd' | 'e' | 'q' | 'z' if self.pending.is_some() => {
                 self.notice = "Stop or finish the active turn first.".into();
             }
@@ -266,13 +300,9 @@ impl App<'_> {
                 self.notice = "Send or clear the draft first.".into();
             }
             'r' => {
-                let (ids, titles) = self
-                    .db
-                    .conversations()
-                    .map_err(storage)?
-                    .into_iter()
-                    .unzip();
-                self.picker = Some(Picker::notes(Kind::Chats(ids), titles));
+                let mut picker = Picker::notes(Kind::Chats(vec![]), vec![]);
+                picker.refilter(&self.db)?;
+                self.picker = Some(picker);
             }
             't' | 'd' => {
                 self.chat = Chat::new(Conversation {

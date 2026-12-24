@@ -10,9 +10,7 @@ mod evidence;
 mod links;
 pub mod work;
 pub use changes::{Change, Proposal};
-pub use conversations::Conversation;
-#[cfg(any(target_os = "macos", test))]
-pub use conversations::Exchange;
+pub use conversations::{Conversation, Exchange};
 
 #[derive(Debug)]
 pub enum Error {

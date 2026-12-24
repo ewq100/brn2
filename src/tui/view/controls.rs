@@ -500,7 +500,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let field = Rect::new(inner.x + 2, inner.y, inner.width - 2, 1);
     let (rows, at, col) = picker.filter.rows(field.width.into());
     let text = &picker.filter.text[rows[at].clone()];
-    let value = if picker.filter.text.is_empty() {
+    let value = if picker.filter.text.is_empty() && matches!(picker.kind, Kind::Chats(_)) {
+        "Search questions and answers…".fg(MUTED)
+    } else if picker.filter.text.is_empty() {
         "Type to filter…".fg(MUTED)
     } else {
         text.fg(INK)

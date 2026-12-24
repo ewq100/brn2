@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Resume finds words inside saved questions and answers. Open the match
+  to check its sources or ask a follow-up. Long conversations now reuse
+  the on-screen layout while you type.
+
 - Sources compares corrections behind a summary. Browse evidence opens
   the recorded or newer version. Library questions can follow these
   corrections even after the owner has marked Catch up reviewed.

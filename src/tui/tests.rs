@@ -1301,6 +1301,86 @@ fn chat_exchange() -> notes::Exchange {
 }
 
 #[test]
+fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forward() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    save(&mut db, "Port", 0, "22:40", &[]);
+    let mut chat = notes::Conversation {
+        selection: Some(vec!["Port".into()]),
+        ..Default::default()
+    };
+    for i in 0..27 {
+        let mut turn = chat_exchange();
+        turn.question = format!("What about option {i}?");
+        if i != 3 {
+            turn.opened.clear();
+        } else {
+            turn.pages = vec![serde_json::json!({"key":"Port","revision":1,"page":3})];
+        }
+        turn.answer = if i == 3 {
+            format!(
+                "{}\nPõhja option in Saffron [[Port@1]]",
+                "details ".repeat(600)
+            )
+        } else {
+            format!("Other reply {i}.")
+        };
+        db.remember(&mut chat, turn).unwrap();
+    }
+    let mut private = notes::Conversation {
+        temporary: true,
+        ..Default::default()
+    };
+    let mut secret = chat_exchange();
+    secret.answer = "Secret Saffron".into();
+    db.remember(&mut private, secret).unwrap();
+    save(&mut db, "Port", 1, "22:30", &[]);
+    drop(db);
+    let mut app = App::open(dir.path()).unwrap();
+    app.open_chat();
+    click_text(&mut app, "Resume");
+    app.paste("pÕHJA");
+    let found = draw(&mut app, 90, 22);
+    assert!(
+        found.contains("Saffron") && !found.contains("Secret"),
+        "{found}"
+    );
+    press(&mut app, &[Enter]);
+    let screen = draw(&mut app, 90, 22);
+    assert!(
+        screen.contains("Põhja option") && screen.contains("Sources changed"),
+        "{screen}"
+    );
+    assert_eq!(app.chat.scope(), "Port");
+    assert!(!app.chat.follow);
+    assert!(draw(&mut app, 42, 10).contains("Põhja option"));
+    #[cfg(target_os = "macos")]
+    assert_eq!(app.next_page(), Some(("Port".into(), 1, 3)));
+    app.chat_command('l').unwrap();
+    assert_eq!(app.picker.as_ref().unwrap().matches.len(), 1);
+    press(&mut app, &[Esc]);
+    click_text(&mut app, "[[Port@1]]");
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    press(&mut app, &[Esc]);
+    app.paste("Why did we propose that?");
+    #[cfg(target_os = "macos")]
+    {
+        let prompt = app.chat.turn_prompt(&app.chat.draft.text);
+        assert!(prompt.contains("Saffron") && prompt.contains("Other reply 26."));
+        assert!(!prompt.contains("Other reply 2.") && !prompt.contains("Secret"));
+        assert_eq!(prompt.matches("What about option ").count(), 12);
+        assert!(prompt.contains("\"key\":\"Port\""));
+    }
+    click_text(&mut app, "Latest");
+    assert!(draw(&mut app, 90, 22).contains("Other reply 26."));
+    assert_eq!(app.chat.draft.text, "Why did we propose that?");
+    #[cfg(target_os = "macos")]
+    assert!(app.next_page().is_none());
+    #[cfg(target_os = "macos")]
+    assert!(!app.chat.turn_prompt("Why?").contains("Saffron"));
+}
+
+#[test]
 fn ask_first_keeps_typing_and_paste_out_of_library_shortcuts() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();
@@ -1573,7 +1653,7 @@ fn a_reviewed_suggestion_links_to_the_saved_revision_after_restart_and_undo_chec
     drop(app);
     let mut app = App::open(dir.path()).unwrap();
     app.open_chat();
-    app.resume_chat(1).unwrap();
+    app.resume_chat(1, None).unwrap();
     let view = draw(&mut app, 90, 22);
     assert!(!view.contains("Review edit") && !view.contains("^Q Review"));
     click_text(&mut app, "Applied");
@@ -1948,7 +2028,7 @@ fn a_suggested_task_is_a_draft_until_saved_and_can_be_reopened_from_chat() {
     assert!(!app.in_work());
     let mut app = App::open(dir.path()).unwrap();
     app.open_chat();
-    app.resume_chat(1).unwrap();
+    app.resume_chat(1, None).unwrap();
     click_text(&mut app, "View task");
     assert!(draw(&mut app, 90, 22).contains("Waiting on Mira"));
     assert_eq!(app.db.work_list().unwrap().len(), 1);

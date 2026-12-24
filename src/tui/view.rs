@@ -14,6 +14,7 @@ mod reader;
 mod review;
 mod work;
 pub(super) use catchup::change_detail;
+pub(super) use chat::Transcript;
 pub(super) use reader::sources;
 
 const PAPER: Color = Color::Indexed(233);

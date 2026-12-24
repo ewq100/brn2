@@ -80,6 +80,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             }
         };
         action("Esc Library", Target::Key(Esc), SKY);
+        if app.chat.recall.is_some() && !checking {
+            action("^B Latest", Target::Control('b'), SKY);
+        }
         if !checking {
             action("My work", Target::Key(F(2)), MINT);
             if app.chat.history.selection.is_none() {
@@ -119,7 +122,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             if cfg!(target_os = "macos") {
                 action("^Y Copy", Target::Control('y'), SKY);
             }
-            if !app.chat.follow {
+            if !app.chat.follow && app.chat.recall.is_none() {
                 action("^B Latest", Target::Control('b'), SKY);
             }
         }
@@ -181,6 +184,11 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
                 pages
             ),
             LILAC,
+        )
+    } else if let Some((index, _)) = &app.chat.recall {
+        (
+            format!("Replying to turn {}  ·  Latest clears this", index + 1),
+            GOLD,
         )
     } else if app
         .chat
@@ -359,40 +367,84 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
+pub(in crate::tui) struct Transcript {
+    text: reader::Measured<'static>,
+    markdown: bool,
+    focused: Option<usize>,
+    answers: Vec<std::ops::Range<usize>>,
+    reviews: Vec<(usize, usize)>,
+}
+
 fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     let chat = &mut app.chat;
-    let mut lines = Text::default();
-    let mut ranges = Vec::new();
-    let mut reviews = Vec::new();
-    let mut rows = 0;
-    for (index, turn) in chat.history.turns.iter().enumerate() {
-        let first = lines.lines.len();
-        lines.push_line("");
-        lines.extend(
+    let focused = chat.recall.as_ref().map(|r| r.0);
+    if chat.transcript.as_ref().is_none_or(|t| {
+        t.text.width != area.width || t.markdown != app.markdown || t.focused != focused
+    }) {
+        chat.transcript = Some(Transcript {
+            text: reader::Measured::new(area.width),
+            markdown: app.markdown,
+            focused,
+            answers: vec![],
+            reviews: vec![],
+        });
+    }
+    let history = chat.transcript.as_mut().unwrap();
+    let text = &mut history.text;
+    for (index, turn) in chat
+        .history
+        .turns
+        .iter()
+        .enumerate()
+        .skip(history.answers.len())
+    {
+        let mut header = Text::default();
+        header.push_line("");
+        header.extend(
             Text::raw(format!("› {}", body(&turn.question)))
                 .fg(SKY)
                 .bold(),
         );
-        lines.push_line("");
+        header.push_line("");
         for warning in &turn.warnings {
-            lines.extend(Text::raw(body(warning)).fg(GOLD));
+            header.extend(Text::raw(body(warning)).fg(GOLD));
         }
-        let before = lines.lines.len();
         let mut answer = reader::markdown(&body(&turn.answer), app.markdown);
         if app.markdown {
             align_tables(&mut answer, area.width);
         }
-        lines.extend(answer);
-        let height = |slice: &[Line]| {
-            slice
-                .iter()
-                .map(|l| reader::wrapped_height(l, area.width))
-                .sum::<usize>()
-        };
-        rows += height(&lines.lines[first..before]);
-        let start = rows;
-        rows += height(&lines.lines[before..]);
-        ranges.push(start..rows);
+        let mut find = chat
+            .recall
+            .as_ref()
+            .filter(|(i, _)| *i == index)
+            .map(|(_, q)| q);
+        if find.is_some() && !chat.follow {
+            chat.scroll = text.rows;
+        }
+        for (part, is_answer) in [(header, false), (answer, true)] {
+            let start = text.rows;
+            for mut line in part.lines {
+                if let Some(query) = find {
+                    let raw = line.to_string();
+                    if let Some(hit) = search::first(&raw, query) {
+                        let mut marked = Line::from(vec![
+                            raw[..hit.start].to_string().fg(INK),
+                            raw[hit.clone()].to_string().fg(PAPER).bg(GOLD).bold(),
+                        ]);
+                        if !chat.follow {
+                            chat.scroll = text.center(&marked, area.height);
+                        }
+                        marked.push_span(raw[hit.end..].to_string().fg(INK));
+                        line = marked;
+                        find = None;
+                    }
+                }
+                text.push(line);
+            }
+            if is_answer {
+                history.answers.push(start..text.rows);
+            }
+        }
         let count = turn.opened.len();
         let noun = if count == 1 { "source" } else { "sources" };
         let mut info = format!("{} · {count} {noun}", turn.agent);
@@ -400,40 +452,13 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         if Span::raw(&full).width() <= area.width.into() {
             info = full;
         }
-        let line = Line::from(label(&info).fg(MUTED));
-        rows += reader::wrapped_height(&line, area.width);
-        lines.push_line(line);
-        if let Some(task) = &turn.task {
-            let line = Line::from(if let Some(key) = &turn.tracked {
-                let info = app
-                    .work
-                    .items
-                    .iter()
-                    .find(|r| &r.key == key)
-                    .map(|r| format!("{}  ·  {}", super::work::owner(r).content, r.work.step))
-                    .unwrap_or_else(|| task.step.clone());
-                excerpt(&format!("▸ View task  ·  {info}"), area.width)
-                    .fg(MINT)
-                    .bold()
-            } else {
-                excerpt(&format!("▸ Review task  ·  {}", task.step), area.width)
-                    .fg(GOLD)
-                    .bold()
-            });
-            reviews.push((index, rows, line.width() as u16));
-            rows += reader::wrapped_height(&line, area.width);
-            lines.push_line(line);
-        } else if let Some(p) = &turn.proposal {
-            let key = key_label(&p.key, area.width, 21);
-            let line = Line::from(match turn.applied {
-                Some(rev) => format!("✓ Applied  ·  {key} v{rev}").fg(MINT).bold(),
-                None => format!("▸ Review edit  ·  {key}").fg(GOLD).bold(),
-            });
-            reviews.push((index, rows, line.width() as u16));
-            rows += reader::wrapped_height(&line, area.width);
-            lines.push_line(line);
+        text.push(Line::from(label(&info).fg(MUTED)));
+        if turn.task.is_some() || turn.proposal.is_some() {
+            history.reviews.push((index, text.rows));
+            text.push(Line::default());
         }
     }
+    let mut lines = Text::default();
     if let Some(request) = &chat.sending {
         lines.push_line("");
         lines.extend(
@@ -456,23 +481,62 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     if chat.follow {
         chat.scroll = usize::MAX;
     }
-    let (page, max) = reader::viewport(lines, area, &mut chat.scroll, None);
+    let (page, max) = text.with_tail(lines, area.height, &mut chat.scroll);
     if chat.scroll == max {
         chat.follow = true;
     }
     frame.render_widget(page, area);
     app.targets.push((area, Target::Reader));
-    for (index, at, width) in reviews {
-        if (chat.scroll..chat.scroll + usize::from(area.height)).contains(&at) {
-            app.targets.push((
-                Rect::new(area.x, area.y + (at - chat.scroll) as u16, width, 1),
-                Target::SuggestionReview(index),
-            ));
+    for &(index, at) in &history.reviews {
+        if !(chat.scroll..chat.scroll + usize::from(area.height)).contains(&at) {
+            continue;
         }
+        let turn = &chat.history.turns[index];
+        let line = if let Some(task) = &turn.task {
+            Line::from(if let Some(key) = &turn.tracked {
+                let info = app
+                    .work
+                    .items
+                    .iter()
+                    .find(|r| &r.key == key)
+                    .map(|r| format!("{}  ·  {}", super::work::owner(r).content, r.work.step))
+                    .unwrap_or_else(|| task.step.clone());
+                excerpt(&format!("▸ View task  ·  {info}"), area.width)
+                    .fg(MINT)
+                    .bold()
+            } else {
+                excerpt(&format!("▸ Review task  ·  {}", task.step), area.width)
+                    .fg(GOLD)
+                    .bold()
+            })
+        } else if let Some(p) = &turn.proposal {
+            let key = key_label(&p.key, area.width, 21);
+            Line::from(match turn.applied {
+                Some(rev) => format!("✓ Applied  ·  {key} v{rev}").fg(MINT).bold(),
+                None => format!("▸ Review edit  ·  {key}").fg(GOLD).bold(),
+            })
+        } else {
+            continue;
+        };
+        let rect = Rect::new(
+            area.x,
+            area.y + (at - chat.scroll) as u16,
+            (line.width() as u16).min(area.width),
+            1,
+        );
+        frame.render_widget(line, rect);
+        app.targets.push((rect, Target::SuggestionReview(index)));
     }
     // Match the exact, rendered citation against this turn's successful opens.
     // The source picker also covers a citation wrapped across screen lines.
-    for (turn, range) in ranges.into_iter().enumerate() {
+    let first = history.answers.partition_point(|r| r.end <= chat.scroll);
+    for (turn, range) in history
+        .answers
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take_while(|(_, r)| r.start < chat.scroll + usize::from(area.height))
+    {
         for y in range.start.max(chat.scroll)..range.end.min(chat.scroll + usize::from(area.height))
         {
             let y = area.y + (y - chat.scroll) as u16;

@@ -85,7 +85,7 @@ impl App<'_> {
         if self.page == Page::Chat {
             let mut seen = std::collections::BTreeSet::new();
             let mut links = vec![];
-            for turn in self.chat.history.turns.iter().rev() {
+            for turn in self.chat.context_turns().iter().rev() {
                 for source in &turn.opened {
                     if seen.insert((&source.key, source.revision)) {
                         links.push(self.opened_link(&source.key, source.revision)?);

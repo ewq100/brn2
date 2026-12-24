@@ -438,51 +438,97 @@ pub(super) fn viewport<'a>(
     scroll: &mut usize,
     follow: Option<(usize, Line)>,
 ) -> (Paragraph<'a>, usize) {
-    let height = usize::from(area.height);
-    let mut starts = Vec::with_capacity(lines.lines.len());
-    let mut rows = 0;
+    let mut page = Measured::new(area.width);
     for (i, line) in lines.lines.into_iter().enumerate() {
-        let count = wrapped_height(&line, area.width);
-        let oversized = count > usize::from(u16::MAX);
         if let Some((at, prefix)) = &follow
-            && i == *at
+            && *at == i
         {
-            let through_hit = if oversized {
-                chunks(prefix)
-                    .iter()
-                    .map(|part| wrapped_height(part, area.width))
-                    .sum()
-            } else {
-                wrapped_height(prefix, area.width)
-            };
-            *scroll = (rows + through_hit).saturating_sub(height.div_ceil(2));
+            *scroll = page.center(prefix, area.height);
         }
-        if oversized {
-            for part in chunks(&line) {
-                let size = wrapped_height(&part, area.width);
-                starts.push((rows, part));
-                rows += size;
-            }
-        } else {
-            starts.push((rows, line));
-            rows += count;
+        page.push(line);
+    }
+    page.viewport(area.height, scroll)
+}
+
+// A completed chat exchange is immutable. Keep its line positions so
+// typing, scrolling and incoming tokens need only redraw visible rows.
+pub(super) struct Measured<'a> {
+    pub width: u16,
+    pub rows: usize,
+    starts: Vec<(usize, Line<'a>)>,
+}
+
+impl<'a> Measured<'a> {
+    pub fn new(width: u16) -> Self {
+        Self {
+            width,
+            rows: 0,
+            starts: Vec::new(),
         }
     }
-    let max = rows.saturating_sub(height);
-    *scroll = (*scroll).min(max);
-    let first = starts
-        .partition_point(|(start, _)| *start <= *scroll)
-        .saturating_sub(1);
-    let offset = starts.get(first).map_or(0, |(start, _)| *scroll - start);
-    let visible = starts
-        .into_iter()
-        .skip(first)
-        .take(height)
-        .map(|(_, line)| line);
-    let page = Paragraph::new(Text::from_iter(visible))
-        .wrap(Wrap { trim: false })
-        .scroll((offset as u16, 0));
-    (page, max)
+
+    pub fn center(&self, prefix: &Line, height: u16) -> usize {
+        let mut through = wrapped_height(prefix, self.width);
+        if through > usize::from(u16::MAX) {
+            through = chunks(prefix)
+                .iter()
+                .map(|p| wrapped_height(p, self.width))
+                .sum();
+        }
+        (self.rows + through).saturating_sub(usize::from(height).div_ceil(2))
+    }
+
+    pub fn push(&mut self, line: Line<'a>) {
+        let size = wrapped_height(&line, self.width);
+        if size > usize::from(u16::MAX) {
+            for part in chunks(&line) {
+                let size = wrapped_height(&part, self.width);
+                self.starts.push((self.rows, part));
+                self.rows += size;
+            }
+        } else {
+            self.starts.push((self.rows, line));
+            self.rows += size;
+        }
+    }
+
+    pub fn with_tail(
+        &mut self,
+        tail: Text<'a>,
+        height: u16,
+        scroll: &mut usize,
+    ) -> (Paragraph<'a>, usize) {
+        let (end, rows) = (self.starts.len(), self.rows);
+        for line in tail.lines {
+            self.push(line);
+        }
+        let page = self.viewport(height, scroll);
+        self.starts.truncate(end);
+        self.rows = rows;
+        page
+    }
+
+    fn viewport(&self, height: u16, scroll: &mut usize) -> (Paragraph<'a>, usize) {
+        let height = usize::from(height);
+        let max = self.rows.saturating_sub(height);
+        *scroll = (*scroll).min(max);
+        let first = self
+            .starts
+            .partition_point(|(start, _)| *start <= *scroll)
+            .saturating_sub(1);
+        let offset = self
+            .starts
+            .get(first)
+            .map_or(0, |(start, _)| *scroll - start);
+        let visible = self.starts[first..]
+            .iter()
+            .take(height)
+            .map(|(_, line)| line.clone());
+        let page = Paragraph::new(Text::from_iter(visible))
+            .wrap(Wrap { trim: false })
+            .scroll((offset as u16, 0));
+        (page, max)
+    }
 }
 
 // Even one logical line can be taller than Ratatui's scroll range. Bound
