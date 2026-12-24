@@ -109,6 +109,13 @@ based on the guide. Click an underlined source to inspect what changed.
 **My work** opens a task’s current record. The original completion stays
 in its history.
 
+Edits and tasks appear above first-time captures, even when many files
+arrive at once. Click the **updates** or **new notes** count to jump
+between them. **Find** looks through names, titles and change previews
+in the list you opened. Choose a result to inspect it. Your question
+stays in place. The agent sees the same priorities when you ask about
+what changed.
+
 **Mark reviewed** covers every item in the list you opened, including
 rows below the screen. A save that arrives while you read stays new.
 **Refresh** includes later saves before you mark. **Undo review** restores
@@ -139,6 +146,7 @@ over 8 KiB, select and copy just the lines you need.
 | Browse days or adjacent changes | ← or → with an empty prompt. |
 | Scroll with a draft | Page Up or Page Down. |
 | Mark the New list, refresh, undo review | F4, F5, F6. |
+| Find a change or jump between updates and new notes | F7, F8 in the list. |
 | Read the older version, the displayed version or all saves | F7, F8, F9 in the comparison. |
 | Add or remove a quote | F10 in the comparison. |
 

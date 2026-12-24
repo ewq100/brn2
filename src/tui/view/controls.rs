@@ -455,6 +455,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::WorkNote(_) => "Choose document",
         Kind::WorkVersion(_) => "Version covered",
         Kind::Saves(..) => "Saves · local time",
+        Kind::Changes => "Find a change",
         Kind::FindWork(_) => "Find work",
         Kind::Passages { .. } => "Choose a passage",
         Kind::Suggestions(_) => "Review a suggestion",

@@ -10,6 +10,7 @@ pub(super) enum Kind {
     WorkNote(Vec<super::notes::work::Source>),
     WorkVersion(Vec<i64>),
     Saves(String, Vec<i64>),
+    Changes,
     FindWork(Vec<String>),
     Passages {
         key: String,
@@ -33,6 +34,14 @@ pub(super) struct Picker {
 impl Picker {
     pub fn chat_actions(app: &App) -> Self {
         let mut actions = vec![('m', "My work · tasks and follow-ups")];
+        if app
+            .chat
+            .catchup
+            .as_ref()
+            .is_some_and(|c| !c.report.items.is_empty())
+        {
+            actions.push(('7', "Find a change · names, titles and previews"));
+        }
         if let Some(c) = &app.chat.catchup
             && let Some(detail) = &c.detail
         {

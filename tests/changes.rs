@@ -21,6 +21,43 @@ fn mark(w: &Workspace, report: &Value, status: i32) -> Value {
 }
 
 #[test]
+fn routine_captures_cannot_bury_changed_evidence_or_a_quiet_edit() {
+    let w = Workspace::new();
+    w.run(&["save", "Port", "0"], "Last sailing 23:10", 0);
+    w.run(&["save", "Receipt", "0"], "Received", 0);
+    w.run(&["work", "add", "Printer", "Send programme"], "", 0);
+    w.run(
+        &["work", "done", "Printer", "1", "--evidence", "Receipt", "1"],
+        "",
+        0,
+    );
+    mark(&w, &changes(&w), 0);
+    w.run(&["save", "Port", "1"], "Last sailing 22:40", 0);
+    w.run(&["save", "Receipt", "1"], "Correction. Upload failed", 0);
+    connection(&w)
+        .execute_batch(
+            "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<50)
+        INSERT INTO revisions SELECT 'Routine-'||i,1,'Daily capture' FROM n",
+        )
+        .unwrap();
+    let report = changes(&w);
+    let rows = report["items"].as_array().unwrap();
+    assert_eq!(rows.len(), 53);
+    assert_eq!(
+        rows.iter()
+            .take(4)
+            .map(|r| r["key"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Printer", "Receipt", "Port", "Routine-50"]
+    );
+    assert_eq!(rows[2]["preview"], "Last sailing 22:40");
+    let today = w.run(&["changes", "today"], "", 0);
+    assert_eq!(today["items"][0]["key"], "Routine-50");
+    mark(&w, &report, 0);
+    assert_eq!(changes(&w)["items"], json!([]));
+}
+
+#[test]
 fn the_review_boundary_survives_restarts_tied_clocks_and_an_edit_while_reading() {
     let w = Workspace::new();
     w.run(&["save", "Programme", "0"], "Friday at 21:00.", 0);

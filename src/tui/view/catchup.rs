@@ -211,6 +211,13 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
                 MINT,
             );
         }
+        if !report.items.is_empty() {
+            action(
+                if compact { "Find" } else { "F7 Find" },
+                Target::Catch(Action::Find),
+                SKY,
+            );
+        }
         action(
             if compact { "Refresh" } else { "F5 Refresh" },
             Target::Key(F(5)),
@@ -297,18 +304,46 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
         return;
     }
     if compact || list.height >= 7 {
-        let heading = if compact {
-            format!(
-                "{} / {n}   {}",
-                c.index + 1,
-                excerpt(&caption, list.width.saturating_sub(12))
-            )
-        } else if c.period == Period::New && report.items[0].attention.is_some() {
-            "Needs attention first   ·   Select a row to see what changed".into()
+        if let Some(split) = c.additions() {
+            let added = n - split;
+            let mut action = work::button_row(frame, &mut app.targets, row(list, 0), list.x);
+            let updates = if split == 1 {
+                "1 update".to_owned()
+            } else {
+                format!("{split} updates")
+            };
+            let notes = if added == 1 {
+                "1 new note".to_owned()
+            } else {
+                format!("{added} new notes")
+            };
+            action(
+                &updates,
+                Target::Catch(Action::Jump(0)),
+                if c.index < split { GOLD } else { SKY },
+            );
+            action(
+                &notes,
+                Target::Catch(Action::Jump(split)),
+                if c.index >= split { GOLD } else { SKY },
+            );
+            if !compact {
+                action("F8 Switch group", Target::Key(F(8)), MUTED);
+            }
         } else {
-            "Newest saves first   ·   Select a row to see what changed".into()
-        };
-        frame.render_widget(Line::from(heading.fg(MUTED)), row(list, 0));
+            let heading = if compact {
+                format!(
+                    "{} / {n}   {}",
+                    c.index + 1,
+                    excerpt(&caption, list.width.saturating_sub(12))
+                )
+            } else if c.period == Period::New && report.items[0].attention.is_some() {
+                "Needs attention first   ·   Select a row to see what changed".into()
+            } else {
+                "Newest saves first   ·   Select a row to see what changed".into()
+            };
+            frame.render_widget(Line::from(heading.fg(MUTED)), row(list, 0));
+        }
         list.y += 1;
         list.height -= 1;
     }

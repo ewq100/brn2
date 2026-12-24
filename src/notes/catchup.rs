@@ -51,6 +51,15 @@ pub struct Item {
     pub attention: Option<Attention>,
 }
 
+impl Item {
+    pub fn new_note(&self) -> bool {
+        self.previous.is_none()
+            && self.saves == 1
+            && self.attention.is_none()
+            && self.work_status.is_none()
+    }
+}
+
 #[derive(Serialize)]
 pub struct Report {
     pub last_check: Option<Review>,
@@ -365,7 +374,14 @@ impl Notes {
                 });
             }
         }
-        items.sort_by_key(|i| order.get(&i.key).copied().unwrap_or(usize::MAX));
+        // Keep save order inside each group. A batch of first-time captures
+        // must not push corrections out of the first screen or agent overview.
+        items.sort_by_cached_key(|i| {
+            (
+                i.new_note(),
+                order.get(&i.key).copied().unwrap_or(usize::MAX),
+            )
+        });
         Ok(())
     }
 

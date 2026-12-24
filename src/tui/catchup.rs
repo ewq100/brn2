@@ -7,6 +7,8 @@ use notes::catchup::{Period, Report};
 pub(super) enum Action {
     Show(Period),
     Inspect(usize),
+    Jump(usize),
+    Find,
     Saves,
     Open(bool),
     Quote,
@@ -54,6 +56,15 @@ fn quote(item: &notes::catchup::Item, lines: &ratatui::text::Text) -> Option<Str
 }
 
 impl CatchUp {
+    pub fn additions(&self) -> Option<usize> {
+        let rows = &self.report.items;
+        if self.period != Period::New || rows.is_empty() {
+            return None;
+        }
+        let split = rows.partition_point(|r| !r.new_note());
+        (split > 0 && split < rows.len()).then_some(split)
+    }
+
     pub fn focus(&self) -> Option<&notes::catchup::Item> {
         self.detail
             .as_ref()
@@ -121,6 +132,23 @@ impl App<'_> {
         };
         let items = &c.report.items;
         match action {
+            Action::Jump(index) if index < items.len() => c.index = index,
+            Action::Find if !items.is_empty() => {
+                let labels = items
+                    .iter()
+                    .map(|r| {
+                        let mut label = r.key.clone();
+                        if r.title != r.key && !r.title.is_empty() {
+                            label.push_str(&format!("   {}", r.title));
+                        }
+                        if let Some(preview) = r.preview.as_ref().filter(|s| **s != r.title) {
+                            label.push_str(&format!("   {preview}"));
+                        }
+                        label
+                    })
+                    .collect();
+                self.picker = Some(Picker::notes(Kind::Changes, labels));
+            }
             Action::Mark if c.can_mark() => {
                 let Some(token) = &c.report.mark else {
                     return Ok(());
@@ -231,6 +259,8 @@ impl App<'_> {
             F(6) => Action::Undo,
             F(7) if detail => Action::Open(true),
             F(8) if detail => Action::Open(false),
+            F(7) => Action::Find,
+            F(8) => Action::Jump(c.additions().filter(|&i| c.index < i).unwrap_or(0)),
             F(9) if detail => Action::Saves,
             F(10) if detail => Action::Quote,
             Enter if blank && detail => Action::Open(false),

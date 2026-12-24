@@ -13,6 +13,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Catch up keeps updates above new notes. Click a group count to jump
+  there or use Find to look through names, titles and change previews.
 - Search puts exact names first. Agents can continue past 40 results.
   Library questions keep a list of revisions in memory and load text
   when needed. A correction during a question cannot change its sources.

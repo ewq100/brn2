@@ -2197,6 +2197,51 @@ fn a_temporary_chat_can_save_a_task_without_storing_the_request_or_its_origin() 
 }
 
 #[test]
+fn a_busy_catch_up_jumps_to_new_notes_and_finds_a_frozen_change_without_losing_a_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "Friday 23:10", &[]);
+    app.open_chat();
+    press(&mut app, &[F(3), F(4), Esc]);
+    save(&mut app.db, "Port", 1, "Friday 22:40", &[]);
+    for i in 0..50 {
+        save(
+            &mut app.db,
+            &format!("Capture {i}"),
+            0,
+            &format!("Sailing code X-{i:03}"),
+            &[],
+        );
+    }
+    app.paste("What did we decide?");
+    click_text(&mut app, "Catch up");
+    let screen = draw(&mut app, 90, 22);
+    assert!(
+        screen.contains("Port") && screen.contains("22:40"),
+        "{screen}"
+    );
+    click_text(&mut app, "50 new notes");
+    assert_eq!(app.chat.catchup.as_ref().unwrap().index, 1);
+    click_text(&mut app, "Find");
+    app.paste("X-017");
+    save(&mut app.db, "Capture 17", 1, "Replacement", &[]);
+    press(&mut app, &[Enter]);
+    let detail = draw(&mut app, 90, 22);
+    assert!(
+        detail.contains("Sailing code X-017") && !detail.contains("Replacement"),
+        "{detail}"
+    );
+    assert_eq!(app.chat.draft.text, "What did we decide?");
+    press(&mut app, &[Esc, F(7), Esc, F(8)]);
+    assert_eq!(app.chat.catchup.as_ref().unwrap().index, 0);
+    assert!(draw(&mut app, 42, 10).contains("Find"));
+    press(&mut app, &[F(4)]);
+    let next = &app.chat.catchup.as_ref().unwrap().report.items;
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].revision, 2);
+}
+
+#[test]
 fn catch_up_shows_the_exact_edit_preserves_a_draft_and_marks_only_the_displayed_batch() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = Notes::open(dir.path()).unwrap();

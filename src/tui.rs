@@ -725,6 +725,9 @@ impl<'a> App<'a> {
                 let id = ids[picker.matches[picker.selected]];
                 self.resume_chat(id)?;
             }
+            Kind::Changes => {
+                self.catch_action(catchup::Action::Inspect(picker.matches[picker.selected]))?
+            }
             Kind::Scope => self.set_scope(picker.matches[picker.selected], name),
             Kind::Documents => self.choose_passage(name, None)?,
             Kind::WorkNote(sources) => {

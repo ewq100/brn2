@@ -341,13 +341,20 @@ unknown. **Quote change** lets the owner put earlier wording into an
 editable question. See the [restart and overnight cases](tests/changes.rs)
 and [both live clients](tests/eval/RESULTS.md#catching-up).
 
-Next, try the [North Pier journey](#friday-at-north-pier-cinema) with
+The busy-inbox exercise reproduced a missed correction. Fifty captures
+put both the withdrawn receipt and the port update outside the ten
+items a client first saw. The [regression test](tests/changes.rs) now
+requires the task, receipt and port update in the first three rows.
+The [terminal exercise](src/tui/tests.rs) checks jumping between groups,
+finding a specific preview and reading the version shown before a late
+edit without losing the question.
+
+Try the [North Pier journey](#friday-at-north-pier-cinema) with
 someone who usually avoids Terminal. See whether they can find a change,
 ask a follow-up, compare the evidence, copy a sentence and get back to
 their draft using the mouse. Start the next development pass with the
-first place they get stuck. Then try the same sequence with a busy
-inbox. Can the owner see which change matters when many files arrive
-together? Use the result to decide whether Catch up needs a filter.
+first place they get stuck. Repeat with a busy inbox and check whether
+they can find the correction and tell which records it affects.
 
 Keep distribution verification separate. Rehearse the [first-run guide](GETTING_STARTED.md)
 on another Mac with its own library, Send to BRN, a scanned document, a

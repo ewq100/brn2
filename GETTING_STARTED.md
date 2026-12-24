@@ -17,9 +17,10 @@ browse notes, catch up, manage tasks or record a delivery.
 2. Click **Port notice**. The old ferry time was 23:10. The new one
    is 22:40. Click **Back** to return. You can leave a question in the
    box while you look around.
-3. Click **Mark reviewed** when you’ve seen enough. This marks the
-   whole list, including items below the screen. New arrivals stay new.
-   The printer task and other work stay open.
+3. If you have a long list, click **Find** and type a name or a few
+   words from a preview. Click **Mark reviewed** when you’ve seen
+   enough. This marks the whole list, including items below the screen.
+   New arrivals stay new. The printer task and other work stay open.
 4. Click **Undo review** to get that list back. **Today** and
    **Yesterday** let you browse what BRN saved on each day. The date
    inside an email can be much earlier. **Back to chat** returns to

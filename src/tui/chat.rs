@@ -204,6 +204,7 @@ impl App<'_> {
         let chat = &self.chat.history;
         match c {
             '3' => self.catch_key(F(3)).map(|_| ())?,
+            '7' => self.catch_action(catchup::Action::Find)?,
             '9' => self.catch_action(catchup::Action::Saves)?,
             '0' => self.catch_action(catchup::Action::Quote)?,
             'm' => self.open_work(None)?,
