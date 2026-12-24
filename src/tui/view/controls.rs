@@ -226,6 +226,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 "Capture  ·  Name on first line",
                 "^S Save   Esc Pause   ^D Discard   Enter New line",
             ),
+            Prompt::Within => ("Find here  ·  Blank clears", "Enter Find   Esc Cancel"),
             Prompt::Search => (
                 "Find  ·  Blank lists all notes",
                 "Enter Search   Esc Cancel",
@@ -303,7 +304,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         } else {
             &back
         };
-        let mut actions = vec![(Char('l'), "l", "Links"), (Esc, "Esc", back)];
+        let mut actions = vec![(Esc, "Esc", back), (Char('/'), "/", "Find here")];
         if app.work.depth.is_none() && app.reader_note().is_some_and(|n| n.work_status.is_some()) {
             actions.push((Char('e'), "e", "View task"));
         } else if app.work.depth.is_none() {
@@ -377,7 +378,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 (Esc, "Esc", "Back"),
             ],
         );
-    } else if app.query.is_some() && app.hits > 1 {
+    } else if app.find.hits > 1 && app.page == Page::Note {
         shortcuts(
             frame,
             app,
@@ -426,30 +427,35 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         }
         shortcuts(frame, app, area, &items);
     }
-    if app.page == Page::Linked && app.work.depth.is_some() {
-        shortcuts(
-            frame,
-            app,
-            footer,
-            &[
-                (Down, "↓", "Scroll"),
-                (Char('1'), "1", "My work"),
-                (Char('m'), "m", "Markdown"),
-            ],
-        );
-    } else if app.page == Page::Linked {
-        shortcuts(
-            frame,
-            app,
-            footer,
-            &[
-                (Down, "↓", "Scroll"),
-                (Char('1'), "1", "Start"),
-                (Char('m'), "m", "Markdown"),
-                (Char('@'), "@", "Open"),
-                (Char('q'), "q", "Quit"),
-            ],
-        );
+    if app.page == Page::Linked {
+        let mut actions = vec![(Char('l'), "l", "Links")];
+        if app
+            .trail
+            .last()
+            .is_some_and(|v| v.link.current > v.link.revision)
+        {
+            actions.push((Char('N'), "N", "Newest"));
+        }
+        if app.find.hits > 1 {
+            actions.extend([(Char(']'), "]", "Next"), (Char('['), "[", "Prev")]);
+        }
+        actions.extend([
+            (Down, "↓", "Scroll"),
+            (
+                Char('1'),
+                "1",
+                if app.work.depth.is_some() {
+                    "My work"
+                } else {
+                    "Start"
+                },
+            ),
+            (Char('m'), "m", "Markdown"),
+        ]);
+        if app.work.depth.is_none() {
+            actions.extend([(Char('@'), "@", "Open"), (Char('q'), "q", "Quit")]);
+        }
+        shortcuts(frame, app, footer, &actions);
     } else if app.reading {
         shortcuts(
             frame,

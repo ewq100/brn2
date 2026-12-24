@@ -493,7 +493,7 @@ fn end_and_search_reach_the_last_row_beyond_65535() {
     app.paste("ZRX-401");
     press(&mut app, &[Enter]);
     let search = draw(&mut app, 98, 26);
-    assert_eq!(app.hits, 1);
+    assert_eq!(app.find.hits, 1);
     assert!(search.contains("ZRX-401 from dock 73Q"), "{search}");
     assert!(
         end.contains("ZRX-401 from dock 73Q") && end.contains("100%"),
@@ -1728,6 +1728,106 @@ fn ask_first_keeps_typing_and_paste_out_of_library_shortcuts() {
     assert_eq!(app.chat.draft.text, expected);
     assert!(draw(&mut app, 42, 10).contains("line two"));
     assert!(app.db.recent().unwrap().is_empty());
+}
+
+#[test]
+fn cited_passages_jump_to_exact_quotes_and_find_stays_in_the_open_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let original = format!(
+        "Top of long report\n{}Last sailing from Põhja 22:40.\n{}End · Põhja",
+        "Detail\n".repeat(90),
+        "Row\n".repeat(90)
+    );
+    save(&mut app.db, "Port", 0, &original, &[]);
+    let mut turn = chat_exchange();
+    turn.answer = "The notice says “Last sailing from Põhja 22:40” [[Port@1]].".into();
+    app.open_chat();
+    app.chat.history.turns.push(turn);
+    app.paste("What changed?");
+    save(&mut app.db, "Port", 1, "Correction. Põhja 21:30.", &[]);
+    click_text(&mut app, "[[Port@1]]");
+    let text = draw(&mut app, 90, 22);
+    assert!(
+        text.contains("Last sailing from Põhja 22:40")
+            && text.contains("v1 of 2")
+            && !text.contains("21:30"),
+        "{text}"
+    );
+    click_text(&mut app, "Find here");
+    app.paste("pÕHJA");
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 42, 10).contains("Match 1/2"));
+    click_text(&mut app, "Next");
+    let tail = draw(&mut app, 90, 22);
+    assert!(
+        tail.contains("Match 2/2") && tail.contains("End · Põhja"),
+        "{tail}"
+    );
+    click_text(&mut app, "Newest");
+    let latest = draw(&mut app, 90, 22);
+    assert!(latest.contains("21:30") && latest.contains("v2 of 2"));
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 90, 22), tail);
+    press(&mut app, &[Char('[')]);
+    assert!(draw(&mut app, 90, 22).contains("Match 1/2"));
+    press(&mut app, &[Esc]);
+    assert!(app.page == Page::Chat && app.trail.is_empty());
+    assert_eq!(app.chat.draft.text, "What changed?");
+    assert_eq!(app.chat.history.turns[0].opened[0].revision, 1);
+    control(&mut app, 'l');
+    press(&mut app, &[Enter]);
+    let keyboard = draw(&mut app, 42, 10);
+    assert!(
+        keyboard.contains("Match 1/1") && keyboard.contains("22:40"),
+        "{keyboard}"
+    );
+}
+
+#[test]
+fn two_quotes_of_the_same_source_never_jump_to_the_wrong_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "Opening day.\nClosing day.", &[]);
+    let mut turn = chat_exchange();
+    turn.answer = "“Opening day” [[Port@1]] or “Closing day” [[Port@1]]?".into();
+    app.open_chat();
+    app.chat.history.turns.push(turn);
+    click_text(&mut app, "[[Port@1]]");
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    assert!(app.find.query.is_empty());
+}
+
+#[test]
+fn click_a_saved_citation_keeps_the_library_search_and_scroll_when_returning() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "Original", &[]);
+    save(
+        &mut app.db,
+        "Guide",
+        0,
+        "Café choice [[Port@1]]\nCafé",
+        &[("Port", 1)],
+    );
+    save(&mut app.db, "Port", 1, "Correction", &[]);
+    app.reload(Some("Guide")).unwrap();
+    press(&mut app, &[Char('/')]);
+    app.paste("café");
+    press(&mut app, &[Enter]);
+    draw(&mut app, 90, 22);
+    press(&mut app, &[Char(']')]);
+    let second = draw(&mut app, 90, 22);
+    assert!(second.contains("Match 2/2"));
+    click_text(&mut app, "[[Port@1]]");
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    press(&mut app, &[Char('/')]);
+    app.paste("original");
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 90, 22).contains("Match 1/1"));
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 90, 22), second);
+    assert!(app.marked.is_empty());
 }
 
 #[test]

@@ -595,30 +595,20 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
             frame.render_widget(Line::from(text.fg(SKY).bold()), rect);
             app.targets.push((rect, Target::Keep(turn)));
         }
-        for y in range.start.max(chat.scroll)..range.end.min(chat.scroll + usize::from(area.height))
-        {
-            let y = area.y + (y - chat.scroll) as u16;
-            let mut row = String::new();
-            let mut x = area.x;
-            while x < area.right() {
-                let symbol = frame.buffer_mut()[(x, y)].symbol();
-                row.push_str(symbol);
-                x += Span::raw(symbol).width().max(1) as u16;
-            }
-            if !row.contains("[[") {
-                continue;
-            }
-            for (i, source) in chat.history.turns[turn].opened.iter().enumerate() {
-                let token = format!("[[{}@{}]]", source.key, source.revision);
-                for (offset, _) in row.match_indices(&token) {
-                    let x = area.x + Span::raw(&row[..offset]).width() as u16;
-                    app.targets.push((
-                        Rect::new(x, y, Span::raw(&token).width() as u16, 1),
-                        Target::Citation(turn, i),
-                    ));
-                }
-            }
-        }
+        let top = range.start.max(chat.scroll);
+        let bottom = range.end.min(chat.scroll + usize::from(area.height));
+        let rows = Rect::new(
+            area.x,
+            area.y + (top - chat.scroll) as u16,
+            area.width,
+            (bottom - top) as u16,
+        );
+        let opened = chat.history.turns[turn]
+            .opened
+            .iter()
+            .map(|s| (s.key.as_str(), s.revision));
+        app.targets
+            .extend(reader::citations(frame, rows, Some(turn), opened));
     }
 }
 

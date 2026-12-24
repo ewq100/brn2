@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Follow a citation to a matching quotation, search inside the source and
+  compare its latest version. Back restores your reading position and draft.
+
 - Keep a cited answer as a new article without a second agent call.
   Edit the wording first. The article tracks the sources you kept,
   who wrote the answer and the BRN version that produced it.

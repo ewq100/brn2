@@ -24,6 +24,9 @@ F10             Quote changed lines in the draft
 
 NAVIGATE
 :   Ctrl P      Search commands
+Ctrl F          Find in this note or linked revision
+/ in a source   Find here · [ and ] move between hits
+N in a source   Open the newest revision · Esc returns
 @               Open a note by name
 b               Hide or show the sidebar
 t               Switch light / dark theme
@@ -190,8 +193,18 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             "Link"
         };
-        subtitle = format!("v{} of {}  ·  Read only", link.revision, link.current);
-        lines = markdown(&body(&visit.note.text), app.markdown);
+        subtitle = format!("v{} of {}", link.revision, link.current);
+        if app.find.query.is_empty() {
+            subtitle.push_str("  ·  Read only");
+        }
+        follow = show_text(
+            &mut lines,
+            &visit.note.text,
+            &mut app.find,
+            app.markdown,
+            &mut subtitle,
+            &link.key,
+        );
         if lines.lines.is_empty() {
             lines.push_line("Empty note".fg(MUTED));
         }
@@ -344,45 +357,14 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 lines.push_line(label(file).fg(MUTED));
                 lines.push_line("");
             }
-            let query = app.query.as_deref().unwrap_or_default().to_lowercase();
-            app.hits = 0;
-            if query.is_empty() {
-                lines
-                    .lines
-                    .extend(markdown(&body(&note.text), app.markdown).lines);
-            } else {
-                for line in body(&note.text).lines() {
-                    let mut row = Line::default();
-                    let mut pos = 0;
-                    for hit in search::ranges(line, &query) {
-                        row.push_span(line[pos..hit.start].to_owned());
-                        let active = app.hits == app.hit;
-                        row.push_span(
-                            line[hit.clone()]
-                                .to_owned()
-                                .bg(if active { GOLD } else { MINT })
-                                .fg(PAPER)
-                                .bold(),
-                        );
-                        if active && app.follow_hit {
-                            follow = Some((lines.lines.len(), row.clone()));
-                        }
-                        app.hits += 1;
-                        pos = hit.end;
-                    }
-                    row.push_span(line[pos..].to_owned());
-                    lines.push_line(if line.starts_with("# ") || line.starts_with("## ") {
-                        row.fg(MINT).bold()
-                    } else {
-                        row.fg(INK)
-                    });
-                }
-                if app.hits > 0 {
-                    subtitle = format!("Match {}/{}   ·   {subtitle}", app.hit + 1, app.hits);
-                } else if !query.is_empty() && key.to_lowercase().contains(&query) {
-                    subtitle = format!("Name match   ·   {subtitle}");
-                }
-            }
+            follow = show_text(
+                &mut lines,
+                &note.text,
+                &mut app.find,
+                app.markdown,
+                &mut subtitle,
+                &key,
+            );
             key
         }
     } else if app.query.is_some() {
@@ -441,6 +423,26 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         }
     }
     frame.render_widget(page, text);
+    if app.prompt.is_none() {
+        let hits = if app.page == Page::Answer && app.response.is_some() {
+            citations(
+                frame,
+                text,
+                None,
+                app.opened.iter().map(|(k, r)| (k.as_str(), *r)),
+            )
+        } else if let Some(note) = app.reader_note() {
+            citations(
+                frame,
+                text,
+                None,
+                note.inputs.iter().map(|i| (i.key.as_str(), i.used)),
+            )
+        } else {
+            vec![]
+        };
+        app.targets.extend(hits);
+    }
     if max > 0 {
         let mut state = ScrollbarState::new(max + 1).position(app.scroll);
         let track = Scrollbar::default()
@@ -452,6 +454,98 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             .thumb_style(SKY);
         frame.render_stateful_widget(track, inset(area, 0, 1), &mut state);
     }
+}
+
+fn show_text(
+    lines: &mut Text<'static>,
+    raw: &str,
+    find: &mut crate::tui::links::Find,
+    markdown_enabled: bool,
+    subtitle: &mut String,
+    key: &str,
+) -> Option<(usize, Line<'static>)> {
+    let mut follow = None;
+    let query = &find.query;
+    find.hits = 0;
+    if query.is_empty() {
+        lines
+            .lines
+            .extend(markdown(&body(raw), markdown_enabled).lines);
+    } else {
+        for line in body(raw).lines() {
+            let mut row = Line::default();
+            let mut pos = 0;
+            for hit in search::ranges(line, query) {
+                row.push_span(line[pos..hit.start].to_owned());
+                let active = find.hits == find.hit;
+                row.push_span(
+                    line[hit.clone()]
+                        .to_owned()
+                        .bg(if active { GOLD } else { MINT })
+                        .fg(PAPER)
+                        .bold(),
+                );
+                if active && find.follow {
+                    follow = Some((lines.lines.len(), row.clone()));
+                }
+                find.hits += 1;
+                pos = hit.end;
+            }
+            row.push_span(line[pos..].to_owned());
+            lines.push_line(if line.starts_with("# ") || line.starts_with("## ") {
+                row.fg(MINT).bold()
+            } else {
+                row.fg(INK)
+            });
+        }
+        if find.hits > 0 {
+            *subtitle = format!("Match {}/{}   ·   {subtitle}", find.hit + 1, find.hits);
+        } else if key.to_lowercase().contains(query.as_str()) {
+            *subtitle = format!("Name match   ·   {subtitle}");
+        } else {
+            *subtitle = format!("No match  ·  {subtitle}");
+        }
+    }
+    follow
+}
+
+// Hit-test complete tokens in the visible rows only. The caller supplies
+// real opened revisions or saved inputs. Prose cannot add a target.
+pub(super) fn citations<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    turn: Option<usize>,
+    sources: impl Iterator<Item = (&'a str, i64)>,
+) -> Targets {
+    let mut result = vec![];
+    let tokens: Vec<_> = sources
+        .map(|(key, revision)| format!("[[{key}@{revision}]]"))
+        .collect();
+    if tokens.is_empty() {
+        return result;
+    }
+    for y in area.y..area.bottom() {
+        let mut row = String::new();
+        let mut x = area.x;
+        while x < area.right() {
+            let symbol = frame.buffer_mut()[(x, y)].symbol();
+            row.push_str(symbol);
+            x += Span::raw(symbol).width().max(1) as u16;
+        }
+        if !row.contains("[[") {
+            continue;
+        }
+        for (i, token) in tokens.iter().enumerate() {
+            for (offset, _) in row.match_indices(token) {
+                let x = area.x + Span::raw(&row[..offset]).width() as u16;
+                result.push((
+                    Rect::new(x, y, Span::raw(token).width() as u16, 1),
+                    Target::Citation(turn, i),
+                ));
+            }
+        }
+    }
+    result
 }
 
 // Ratatui scrolls by u16 rows. Locate the first visible line in document

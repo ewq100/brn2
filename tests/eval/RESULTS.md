@@ -3,8 +3,26 @@
 **Keep Codex with `gpt-6.3-astra` as the default.** It answered all 20
 linked questions correctly in each full run. Kiro with `claude-opus-5.5`
 also completed both article handoffs in the second run. Review important
-answers against the saved evidence. The two runs reuse the same fictional
+answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
+
+## Third full run
+
+We ran `./check-knowledge --live both full` in a clean archive of
+[`de5a65c`](https://github.com/ewq100/brn2/commit/de5a65ccfe2437825bd18493fa58edf348ab1bb2).
+The live test took 936 seconds and returned a failure for two misses.
+
+| Client and effort | Update | Recall | Review | Scope | Links | Article handoffs | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Codex gpt-6.3-astra, persistent | 7/7 | 7/7 | 6/6 | 8/8 | 20/20 | 2/2 | 50/50 |
+| Kiro claude-opus-5.5, medium | 7/7 | 7/7 | 6/6 | 8/8 | 18/20 | 2/2 | 48/50 |
+
+Codex finished the review that previously timed out. Kiro repeated both
+misses from the second run. It opened the signed schedule on Cedar B,
+returned unknown and omitted the schedule citation. On Dune cabin B it
+answered unknown correctly but also cited an unrelated desk log. All 96
+read-only answers opened the required notes within budget. The selected
+note tests do not measure discovery in an unfiltered library.
 
 ## Correcting an old answer
 

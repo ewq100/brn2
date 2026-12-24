@@ -88,6 +88,13 @@ memory until replaced or you quit. Both modes use the selected provider,
 whose retention and billing rules still apply. Opening BRN, inspecting a
 source and reading history work offline.
 
+Ask for the exact wording to see a short quotation. Click its citation or
+choose it in **Sources**. BRN opens the recorded revision and highlights
+the quote if it can match the words on a line and the citation occurs
+once in that answer. Otherwise you can **Find here** (`/`) and use
+**Next** or **Prev**. **Newest** opens a later revision separately.
+**Esc** goes back one step, keeping your position and question.
+
 Click **Resume** and type a few words from a question or answer. Choose a
 match to return to that exchange in its original scope. **Copy**, **Sources**
 and inspected pages now refer to that answer. Your next question includes
@@ -301,6 +308,8 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | 1, 2, 3 | Show the current note, sources or read-only history. |
 | h | Toggle history. Use [ for older revisions and ] for newer ones. |
 | l | Browse links and backlinks, or the notes opened for an answer. Type to filter, Enter to follow and Esc to return one step. |
+| Ctrl+F | Find in the open note or linked revision. Use [ and ] to move between matches. A blank search clears the highlights. |
+| N | Compare a linked revision with the newest copy. Esc returns to the older one. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
 | / | Search keys and text. An empty search lists all notes. |
 | [ and ] | Jump between highlighted matches in the selected note. |

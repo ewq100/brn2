@@ -57,7 +57,7 @@ pub(super) enum Target {
     WorkSource { entry: Option<usize>, proof: bool },
     Key(KeyCode),
     Suggestion(&'static str),
-    Citation(usize, usize),
+    Citation(Option<usize>, usize),
     SuggestionReview(usize),
     Keep(usize),
     Control(char),

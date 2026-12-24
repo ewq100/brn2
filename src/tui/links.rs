@@ -1,20 +1,56 @@
 //! Following a citation never changes the library selection or evidence scope.
 use super::{App, Failure, Page, Picker, notes, storage};
 
+#[derive(Default)]
+pub(super) struct Find {
+    pub query: String,
+    pub hit: usize,
+    pub hits: usize,
+    pub follow: bool,
+}
+
+impl Find {
+    pub fn new(query: &str) -> Self {
+        Self {
+            query: query.to_lowercase(),
+            follow: true,
+            ..Self::default()
+        }
+    }
+}
+
+// Only jump when the words inside the quotation marks occur in the
+// source. Paraphrases and unrelated numbers are not passage anchors.
+fn quote<'a>(text: &'a str, key: &str, revision: i64) -> Option<&'a str> {
+    let token = format!("[[{key}@{revision}]]");
+    let (before, rest) = text.split_once(&token)?;
+    if rest.contains(&token) {
+        return None;
+    }
+    let line = before
+        .trim_end()
+        .rsplit(['\n', ']'])
+        .next()?
+        .trim_end_matches(['.', ',', ' ']);
+    [('“', '”'), ('"', '"'), ('«', '»')]
+        .into_iter()
+        .find_map(|(left, right)| {
+            let (_, words) = line.strip_suffix(right)?.rsplit_once(left)?;
+            (words.trim().chars().count() >= 4).then_some(words.trim())
+        })
+}
+
 pub(super) struct Visit {
     pub link: notes::Link,
     pub note: notes::Note,
     pub from: Page,
     scroll: usize,
     reading: bool,
-    follow_hit: bool,
+    find: Find,
 }
 
 pub(super) fn reader_key(c: char) -> bool {
-    matches!(
-        c,
-        '@' | '1' | 'l' | 'j' | 'k' | 'm' | 't' | 'M' | 'y' | 'x' | 'v' | 'p'
-    )
+    "@1ljkmtMyxvp/[]N".contains(c)
 }
 
 pub(super) fn available(link: &notes::Link) -> bool {
@@ -40,6 +76,75 @@ pub(super) fn versions(sources: impl IntoIterator<Item = notes::Link>) -> Vec<no
 }
 
 impl App<'_> {
+    pub(super) fn citation(&mut self, turn: Option<usize>, index: usize) -> Result<(), Failure> {
+        let (key, rev) = if let Some(i) = turn {
+            let input = &self.chat.history.turns[i].opened[index];
+            (&input.key, input.revision)
+        } else if self.page == Page::Answer {
+            let (key, rev) = &self.opened[index];
+            (key, *rev)
+        } else if let Some(note) = self.reader_note() {
+            let input = &note.inputs[index];
+            (&input.key, input.used)
+        } else {
+            return Ok(());
+        };
+        self.follow_source(self.opened_link(key, rev)?, turn)
+    }
+
+    pub(super) fn follow_source(
+        &mut self,
+        link: notes::Link,
+        turn: Option<usize>,
+    ) -> Result<(), Failure> {
+        let text = match self.page {
+            Page::Chat if !self.in_work() => {
+                let t = match turn {
+                    Some(i) => self.chat.history.turns.get(i),
+                    None => self.chat.context_turns().iter().rev().find(|t| {
+                        t.opened
+                            .iter()
+                            .any(|e| e.key == link.key && e.revision == link.revision)
+                    }),
+                };
+                t.map(|t| &t.answer)
+            }
+            Page::Answer => self.response.as_ref().map(|r| &r.body),
+            _ => self.reader_note().map(|n| &n.text),
+        };
+        let words = text
+            .and_then(|t| quote(t, &link.key, link.revision))
+            .map(Find::new);
+        self.follow(link)?;
+        if let Some(find) = words
+            && self
+                .trail
+                .last()
+                .unwrap()
+                .note
+                .text
+                .to_lowercase()
+                .contains(&find.query)
+        {
+            self.find = find;
+        }
+        Ok(())
+    }
+
+    pub(super) fn newest(&mut self) -> Result<(), Failure> {
+        let Some((key, revision)) = self.reader_revision() else {
+            return Ok(());
+        };
+        let mut link = self.opened_link(&key, revision)?;
+        if link.current > revision {
+            link.revision = link.current;
+            self.follow(link)?;
+        } else {
+            self.notice = "Already at the latest revision.".into();
+        }
+        Ok(())
+    }
+
     pub(super) fn opened_link(&self, key: &str, revision: i64) -> Result<notes::Link, Failure> {
         let (current, _) = self.db.evidence_status(key, revision).map_err(storage)?;
         Ok(notes::Link {
@@ -137,7 +242,7 @@ impl App<'_> {
             from: self.page,
             reading: self.reading,
             scroll: self.scroll,
-            follow_hit: self.follow_hit,
+            find: std::mem::take(&mut self.find),
         });
         self.page = Page::Linked;
         self.reading = true;
@@ -150,7 +255,7 @@ impl App<'_> {
             self.page = visit.from;
             self.reading = visit.reading;
             self.scroll = visit.scroll;
-            self.follow_hit = visit.follow_hit;
+            self.find = visit.find;
         }
     }
 }

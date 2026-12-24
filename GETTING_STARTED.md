@@ -81,8 +81,10 @@ can limit access to one note or the notes marked in the library.
 Changing scope starts fresh.
 
 Try “When is the last ferry?”, “What was it before?” and “Could we do
-20:45?” Click a citation or use **Ctrl+L** and **Enter**. **Esc** returns
-to the conversation. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
+20:45?” Click a citation or use **Ctrl+L** and **Enter**. Try **Find here**
+to look for a word inside the source. If there’s a **Newest** button you
+can compare a later version. **Esc** goes back one step at a time to the
+conversation. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
 
 **History on** saves completed exchanges locally. Click **Resume** and
 type words from an old answer. Choose a match, inspect its sources or ask

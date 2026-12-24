@@ -144,7 +144,14 @@ impl Picker {
             ('Q', "Ask BRN · return to conversation"),
             ('W', "My work · tasks and follow-ups"),
             ('@', "Open a note"),
-            ('/', "Search all text"),
+            (
+                '/',
+                if app.page == Page::Linked {
+                    "Find here · inside this revision"
+                } else {
+                    "Search all text"
+                },
+            ),
             ('c', "Capture a note"),
             ('i', "Import a file or scan a folder"),
             ('I', "Inbox location and processing results"),
@@ -165,6 +172,13 @@ impl Picker {
         }
         if app.page == Page::Answer && !app.opened.is_empty() {
             items.push(('l', "Browse notes opened by the agent"));
+        }
+        if app
+            .trail
+            .last()
+            .is_some_and(|v| v.link.current > v.link.revision)
+        {
+            items.push(('N', "Newest version of this source"));
         }
         if app.page == Page::Answer && app.reviewing_article() {
             items.extend([

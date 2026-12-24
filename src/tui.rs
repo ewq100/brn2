@@ -52,6 +52,7 @@ enum Prompt {
     PdfPage(usize),
     Import,
     Search,
+    Within,
     Create,
     Capture,
     Article,
@@ -134,9 +135,7 @@ struct App<'a> {
     submitted: Option<Question>,
     retry: Option<Question>,
     warning: Option<Warning>,
-    hit: usize,
-    hits: usize,
-    follow_hit: bool,
+    find: links::Find,
     full_sources: bool,
     sources: ratatui::text::Text<'static>,
     notice: String,
@@ -197,9 +196,7 @@ impl<'a> App<'a> {
             submitted: None,
             retry: None,
             warning: None,
-            hit: 0,
-            hits: 0,
-            follow_hit: true,
+            find: links::Find::default(),
             full_sources: false,
             sources: Default::default(),
             notice: String::new(),
@@ -284,9 +281,7 @@ impl<'a> App<'a> {
         self.page = Page::Note;
         self.scroll = 0;
         self.reading = false;
-        self.hit = 0;
-        self.hits = 0;
-        self.follow_hit = true;
+        self.find = links::Find::new(self.query.as_deref().unwrap_or_default());
         self.sources = Default::default();
         self.history = None;
         self.trail.clear();
@@ -538,7 +533,7 @@ impl<'a> App<'a> {
             Kind::Links(ref entries) => {
                 let link = &entries[picker.matches[picker.selected]];
                 if links::available(link) {
-                    self.follow(link.clone())?;
+                    self.follow_source(link.clone(), None)?;
                 } else {
                     self.picker = Some(picker);
                 }
@@ -630,7 +625,7 @@ impl<'a> App<'a> {
                     self.index.saturating_sub(1)
                 })?;
             } else {
-                self.follow_hit = false;
+                self.find.follow = false;
                 self.scroll = if down {
                     self.scroll.saturating_add(3)
                 } else {
@@ -682,10 +677,7 @@ impl<'a> App<'a> {
                         return Ok(Some(Enter.into()));
                     }
                 }
-                Some(Target::Citation(turn, index)) => {
-                    let source = &self.chat.history.turns[turn].opened[index];
-                    self.follow(self.opened_link(&source.key, source.revision)?)?;
-                }
+                Some(Target::Citation(turn, index)) => self.citation(turn, index)?,
                 Some(Target::SuggestionReview(index)) => self.review_proposal(Some(index))?,
                 Some(Target::Keep(index)) => self.keep_answer(index),
                 Some(Target::Suggestion(text)) => {
@@ -814,7 +806,9 @@ impl<'a> App<'a> {
                 Enter if matches!(prompt, Prompt::Agent(_)) => self.save_agent()?,
                 Enter => {
                     let text = self.input.text.trim().to_owned();
-                    if text.is_empty() && !matches!(prompt, Prompt::Search | Prompt::Import) {
+                    if text.is_empty()
+                        && !matches!(prompt, Prompt::Search | Prompt::Within | Prompt::Import)
+                    {
                         return Ok(None);
                     }
                     if prompt != Prompt::Ask {
@@ -837,6 +831,10 @@ impl<'a> App<'a> {
                             }
                         }
                         Prompt::Import => self.queue_import(&text)?,
+                        Prompt::Within => {
+                            self.find = links::Find::new(&text);
+                            self.reading = true;
+                        }
                         Prompt::Search => {
                             self.query = Some(text);
                             self.reload(None)?;
@@ -868,7 +866,7 @@ impl<'a> App<'a> {
         if matches!(code, PageUp | PageDown)
             || (self.reading && matches!(code, Home | End | Up | Down | Char('j' | 'k')))
         {
-            self.follow_hit = false;
+            self.find.follow = false;
         }
         match code {
             Char('@' | 'Q' | ':' | 'W' | 'T') if self.work.depth.is_some() => {
@@ -887,6 +885,15 @@ impl<'a> App<'a> {
                 self.picker = Some(Picker::notes(Kind::Open, self.db.keys().map_err(storage)?))
             }
             Char('l') => self.open_links()?,
+            Char('/') if self.page == Page::Linked => self.prompt(Prompt::Within),
+            Char('f')
+                if ctrl
+                    && matches!(self.page, Page::Linked | Page::Note)
+                    && self.reader_note().is_some() =>
+            {
+                self.prompt(Prompt::Within)
+            }
+            Char('N') if self.page == Page::Linked => self.newest()?,
             Esc | Backspace if self.page == Page::Linked => self.return_from_link(),
             Char('1') if self.page == Page::Linked => {
                 self.trail.truncate(self.work.depth.unwrap_or(0) + 1);
@@ -961,10 +968,16 @@ impl<'a> App<'a> {
             End => self.select(usize::MAX)?,
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,
             Enter | Tab => self.reading = !self.reading,
-            Char('[' | ']') if self.page == Page::Note && self.hits > 0 => {
-                let step = if code == Char(']') { 1 } else { self.hits - 1 };
-                self.hit = (self.hit + step) % self.hits;
-                self.follow_hit = true;
+            Char('[' | ']')
+                if matches!(self.page, Page::Note | Page::Linked) && self.find.hits > 0 =>
+            {
+                let step = if code == Char(']') {
+                    1
+                } else {
+                    self.find.hits - 1
+                };
+                self.find.hit = (self.find.hit + step) % self.find.hits;
+                self.find.follow = true;
             }
             Char('f') if self.page == Page::Sources && self.changed() => {
                 self.full_sources = !self.full_sources;
