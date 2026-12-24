@@ -145,9 +145,9 @@ pub struct Conversation {
 }
 
 #[derive(Deserialize)]
-pub struct Pair {
-    pub question: String,
-    pub answer: String,
+struct Pair {
+    question: String,
+    answer: String,
 }
 
 #[derive(Serialize)]
@@ -225,26 +225,24 @@ impl Notes {
         Ok(matches)
     }
 
-    pub fn recall_pair(
+    // Keep and Recall need a single saved answer. They do not need to
+    // reconstruct the edit and task history of the whole conversation.
+    pub fn exchange(
         &self,
         id: i64,
         turn: usize,
-        scope: &super::ChatScope,
-    ) -> Result<Option<Pair>, Error> {
-        // Fetch just the selected exchange. Recheck scope at the point of use.
-        Ok(self
-            .0
+        scope: Option<&super::ChatScope>,
+    ) -> Result<Option<Exchange>, Error> {
+        let scope = scope.map(|scope| serde_json::to_string(scope).unwrap());
+        self.0
             .query_row(
-                "SELECT json_extract(turns,?3) FROM conversations WHERE id=?1 AND scope=?2",
-                rusqlite::params![
-                    id,
-                    serde_json::to_string(scope).unwrap(),
-                    format!("$[{turn}]")
-                ],
+                "SELECT CASE WHEN ?2 IS NULL OR scope=?2 THEN json_extract(turns,?3) END
+                 FROM conversations WHERE id=?1",
+                rusqlite::params![id, scope, format!("$[{turn}]")],
                 |r| super::optional_json(r, 0),
             )
             .optional()?
-            .flatten())
+            .ok_or(Error::MissingConversation)
     }
 
     pub fn conversation(&self, id: i64) -> Result<Conversation, Error> {

@@ -229,13 +229,10 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         #[cfg(target_os = "macos")]
         ("keep", [id, turn, name]) => {
             let mut db = open()?;
-            let chat = db.conversation(revision(id)?)?;
-            let exchange = chat.turns.get(positive(turn)? - 1).ok_or((
-                4,
-                "missing",
-                "Answer does not exist.".into(),
-            ))?;
-            return knowledge::keep(&mut db, name, exchange, &exchange.answer);
+            let exchange = db
+                .exchange(revision(id)?, positive(turn)? - 1, None)?
+                .ok_or((4, "missing", "Answer does not exist.".into()))?;
+            return knowledge::keep(&mut db, name, &exchange, &exchange.answer);
         }
         ("apply", [id, turn]) => {
             let mut db = open()?;

@@ -402,6 +402,15 @@ fn keeping_an_answer_is_local_and_tracks_only_cited_opens() {
         None,
     );
     assert_eq!(turn["conversation"], 1);
+    for (chat, index, message) in [
+        ("12", "1", "Conversation does not exist."),
+        ("1", "2", "Answer does not exist."),
+    ] {
+        assert_eq!(
+            w.run(&["keep", chat, index, "Ferry"], "", 4)["message"],
+            message
+        );
+    }
     let kept = w.run(&["keep", "1", "1", "Ferry"], "", 0);
     assert_eq!(kept["revision"], 1);
     let note = w.run(&["read", "Ferry"], "", 0);

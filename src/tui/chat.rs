@@ -212,7 +212,7 @@ impl Chat {
 
 impl App {
     pub(super) fn quote_chat(&mut self, id: i64, turn: usize, needle: &str) -> Result<(), Failure> {
-        let Some(t) = self.db.recall_pair(id, turn, &self.chat.history.scope)? else {
+        let Some(t) = self.db.exchange(id, turn, Some(&self.chat.history.scope))? else {
             self.notice = "That answer is outside this scope.".into();
             return Ok(());
         };
