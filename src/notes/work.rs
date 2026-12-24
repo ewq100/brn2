@@ -2,7 +2,6 @@
 //! written with the text. An old receipt stays true of the version it names.
 use super::{Edit, Error, Kind, Notes, Source};
 use crate::{Failure, revision, usage};
-use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fmt::Write;
@@ -207,13 +206,15 @@ impl Notes {
     }
 
     pub fn next_work_key(&self) -> Result<String, Error> {
-        let keys = self.keys()?;
+        let mut exists = self
+            .0
+            .prepare_cached("SELECT 1 FROM revisions WHERE key=?1")?;
         let mut n: i64 = self.0.query_row(
             "SELECT count(*)+1 FROM work_records WHERE revision=1",
             [],
             |row| row.get(0),
         )?;
-        while keys.binary_search(&format!("Work-{n}")).is_ok() {
+        while exists.exists([format!("Work-{n}")])? {
             n += 1;
         }
         Ok(format!("Work-{n}"))
@@ -238,17 +239,21 @@ impl Notes {
     // One snapshot includes the current document and any changed inputs,
     // including corrections further back in the chain of evidence.
     fn records(&self, key: Option<&str>, history: bool) -> Result<Vec<Record>, Error> {
-        let mut stmt = self.0.prepare(
+        // Keep single-task reads on the (key, revision) index. An optional
+        // key expressed as "parameter IS NULL OR ..." scans the entire list.
+        let selection = match key {
+            None => "w.revision=(SELECT max(revision) FROM revisions WHERE key=w.key)",
+            Some(_) if history => "w.key=?1",
+            Some(_) => "w.key=?1 AND w.revision=(SELECT max(revision) FROM revisions WHERE key=?1)",
+        };
+        let mut stmt = self.0.prepare_cached(&format!(
             "SELECT w.key, w.revision, w.recorded_at, w.data,
                     (SELECT max(revision) FROM revisions WHERE key=json_extract(w.data,'$.document')),
                     (SELECT json_group_array(input_key) FROM inputs
                      WHERE key=w.key AND revision=w.revision AND stale)
-             FROM work_records w
-             WHERE (?1 IS NULL OR w.key=?1) AND
-             (?2 OR w.revision=(SELECT max(revision) FROM revisions WHERE key=w.key))
-             ORDER BY w.rowid DESC"
-        )?;
-        let mut rows = stmt.query(params![key, history])?;
+             FROM work_records w WHERE {selection} ORDER BY w.rowid DESC"
+        ))?;
+        let mut rows = stmt.query(rusqlite::params_from_iter(key))?;
         let mut records = vec![];
         while let Some(row) = rows.next()? {
             let work: Work = super::read_json(row, 3)?;

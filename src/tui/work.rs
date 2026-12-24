@@ -29,11 +29,18 @@ pub(super) enum Action {
 }
 
 #[derive(Default)]
+pub(super) struct Group {
+    pub rows: Vec<usize>,
+    pub longest: usize,
+}
+
+#[derive(Default)]
 pub(super) struct Desk {
     pub clock: Option<(i64, u64, String)>,
     pub unseen: bool,
     pub depth: Option<usize>,
     pub items: Vec<Record>,
+    groups: std::cell::OnceCell<[Group; 5]>,
     pub related: Option<String>,
     pub filter: usize,
     pub selected: usize,
@@ -131,51 +138,73 @@ impl Desk {
 
     pub fn reload(&mut self, db: &Notes, prefer: Option<&str>) -> Result<(), Failure> {
         let clock = db.work_clock()?;
-        self.items = db.work_list()?;
-        self.today = clock.2.clone();
-        self.unseen = db.has_changes(&self.items, &self.today)?;
-        self.tomorrow = db.local_date(1)?;
-        self.clock = Some(clock);
-        if let Some(record) = prefer.and_then(|key| self.items.iter().find(|r| r.key == key)) {
-            if !self.in_context(record) {
-                self.related = None;
+        if self.clock.as_ref() != Some(&clock) {
+            let items = db.work_list()?;
+            self.unseen = db.has_changes(&items, &clock.2)?;
+            self.tomorrow = db.local_date(1)?;
+            self.today = clock.2.clone();
+            self.items = items;
+            self.clock = Some(clock);
+            self.groups.take();
+        }
+        let preferred = prefer.and_then(|key| self.items.iter().position(|r| r.key == key));
+        if let Some(i) = preferred {
+            if !self.in_context(&self.items[i]) {
+                self.relate(None);
             }
-            if !self.matches(record, self.filter) {
-                self.filter = if record.outstanding() { 0 } else { 4 };
+            if !self.visible().contains(&i) {
+                self.filter = if self.items[i].outstanding() { 0 } else { 4 };
             }
+        } else if self.depth.is_none() {
+            return Ok(());
         }
         let visible = self.visible();
-        self.selected = prefer
-            .and_then(|key| visible.iter().position(|&i| self.items[i].key == key))
+        self.selected = preferred
+            .and_then(|i| visible.iter().position(|&row| row == i))
             .unwrap_or(self.selected.min(visible.len().saturating_sub(1)));
         Ok(())
+    }
+
+    fn relate(&mut self, document: Option<String>) {
+        if self.related != document {
+            self.related = document;
+            self.groups.take();
+        }
     }
 
     fn in_context(&self, r: &Record) -> bool {
         self.related.is_none() || self.related == r.work.document
     }
 
-    pub fn matches(&self, r: &Record, filter: usize) -> bool {
-        self.in_context(r)
-            && match filter {
-                1 => r.status == Status::Mine,
-                2 => r.status == Status::Waiting,
-                3 => r.status == Status::Review,
-                4 => !r.outstanding(),
-                _ => r.outstanding(),
+    // Built only when My work opens. Movement and resizing reuse the
+    // same order, counts and title widths until the records or scope change.
+    pub fn groups(&self) -> &[Group; 5] {
+        self.groups.get_or_init(|| {
+            let mut groups: [Group; 5] = Default::default();
+            for (i, record) in self
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| self.in_context(r))
+            {
+                let tab = match record.status {
+                    Status::Mine => 1,
+                    Status::Waiting => 2,
+                    Status::Review => 3,
+                    Status::Done | Status::Cancelled => 4,
+                };
+                let width = ratatui::text::Span::raw(&record.work.step).width();
+                let add = |group: &mut Group| {
+                    group.rows.push(i);
+                    group.longest = group.longest.max(width);
+                };
+                add(&mut groups[tab]);
+                if record.outstanding() {
+                    add(&mut groups[0]);
+                }
             }
-    }
-    pub fn visible(&self) -> Vec<usize> {
-        let mut visible: Vec<_> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| self.matches(r, self.filter))
-            .map(|(i, _)| i)
-            .collect();
-        if self.filter == 2 {
-            // Group follow-ups by person, retaining due order within a group.
-            visible.sort_by_cached_key(|&i| {
+            // Stable sorting retains due order within a person.
+            groups[2].rows.sort_by_cached_key(|&i| {
                 self.items[i]
                     .work
                     .waiting_for
@@ -183,8 +212,12 @@ impl Desk {
                     .unwrap_or("")
                     .to_lowercase()
             });
-        }
-        visible
+            groups
+        })
+    }
+
+    pub fn visible(&self) -> &[usize] {
+        &self.groups()[self.filter].rows
     }
     pub fn current(&self) -> Option<&Record> {
         self.visible().get(self.selected).map(|&i| &self.items[i])
@@ -250,9 +283,9 @@ impl App<'_> {
         if !self.in_work() || self.reader_note().is_some_and(|n| n.work_status.is_some()) {
             return Ok(());
         }
-        self.work.related = Some(key);
+        self.work.relate(Some(key));
         if self.work.visible().is_empty() {
-            if self.work.items.iter().any(|r| self.work.in_context(r)) {
+            if !self.work.groups()[4].rows.is_empty() {
                 self.work.switch(4);
             } else {
                 self.begin_work(Mode::Add)?;
@@ -263,7 +296,7 @@ impl App<'_> {
 
     fn leave_work(&mut self) -> Result<(), Failure> {
         self.work.depth = None;
-        self.work.related = None;
+        self.work.relate(None);
         self.work.history = None;
         self.work.form = None;
         if self.inbox_changed

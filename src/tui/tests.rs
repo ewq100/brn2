@@ -3970,6 +3970,71 @@ fn a_suggested_task_is_a_draft_until_saved_and_can_be_reopened_from_chat() {
 }
 
 #[test]
+fn waiting_groups_follow_due_order_and_refresh_the_selected_person_after_a_reassignment() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let mut writer = Notes::open(dir.path()).unwrap();
+    let mut run = |args: &[&str]| {
+        notes::work::run(
+            &mut writer,
+            &args.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        )
+        .unwrap()
+    };
+    run(&["add", "B", "Call back", "--waiting", "Bea"]);
+    run(&[
+        "add",
+        "A",
+        "Same person",
+        "--waiting",
+        "ada",
+        "--by",
+        "2027-01-03",
+    ]);
+    run(&[
+        "add",
+        "C",
+        "Confirm trip",
+        "--waiting",
+        "Ada",
+        "--by",
+        "2027-01-01",
+    ]);
+    press(&mut app, &[F(2), Tab, Tab]);
+    let ordered = |app: &App| {
+        app.work
+            .visible()
+            .iter()
+            .map(|&i| app.work.items[i].key.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ordered(&app), ["C", "A", "B"]);
+    press(&mut app, &[Down]);
+    run(&["edit", "A", "1", "New person", "--waiting", "Yu"]);
+    assert!(app.check_work());
+    assert_eq!(ordered(&app), ["C", "B", "A"]);
+    assert_eq!(app.work.current().unwrap().key, "A");
+    run(&["edit", "A", "2", "I will call"]);
+    assert!(app.check_work());
+    assert_eq!(app.work.current().unwrap().key, "A");
+    assert_eq!(app.work.filter, 0);
+    let updated = draw(&mut app, 90, 22);
+    assert!(
+        updated.contains("Mine 1") && updated.contains("Waiting 2"),
+        "{updated}"
+    );
+    press(&mut app, &[Char('n')]);
+    save(&mut writer, "Work-4", 0, "A similarly named note", &[]);
+    app.paste("Proofread");
+    control(&mut app, 's');
+    assert_eq!(
+        writer.read("Work-4", None).unwrap().text,
+        "A similarly named note"
+    );
+    assert_eq!(writer.work_record("Work-5").unwrap().work.step, "Proofread");
+}
+
+#[test]
 fn wide_work_view_wraps_titles_and_returns_to_the_draft_in_one_click() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

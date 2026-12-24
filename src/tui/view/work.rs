@@ -80,13 +80,9 @@ pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, at: u16) -> 
     if app.chat.history.scope.keys().is_some() || at + 2 >= area.height {
         return false;
     }
-    let visible = app
-        .work
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| r.outstanding())
-        .collect::<Vec<_>>();
+    // work_list places completed and cancelled tasks last.
+    let items = &app.work.items;
+    let visible = &items[..items.partition_point(Record::outstanding)];
     if visible.is_empty() {
         return false;
     }
@@ -109,17 +105,17 @@ pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, at: u16) -> 
     let owner_width = visible
         .iter()
         .take(3)
-        .map(|(_, r)| owner(r).width() as u16 + 3)
+        .map(|r| owner(r).width() as u16 + 3)
         .max()
         .unwrap_or_default()
         .clamp(10, 22);
     let date_width = visible
         .iter()
         .take(3)
-        .map(|(_, r)| Span::raw(when(&app.work, r).0).width() as u16 + 3)
+        .map(|r| Span::raw(when(&app.work, r).0).width() as u16 + 3)
         .max()
         .unwrap_or_default();
-    for (offset, (i, r)) in visible
+    for (offset, r) in visible
         .iter()
         .take(3.min(usize::from(area.height - at - 1)))
         .enumerate()
@@ -143,7 +139,7 @@ pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, at: u16) -> 
         );
         frame.render_widget(Line::from(date.fg(tint)), time);
         frame.render_widget(Line::from(excerpt(&r.work.step, step.width).fg(INK)), step);
-        app.targets.push((hit, Target::Work(Action::Start(*i))));
+        app.targets.push((hit, Target::Work(Action::Start(offset))));
     }
     true
 }
@@ -296,6 +292,11 @@ fn board(
     let header = row(area, 0);
     let footer = row(area, area.height - 1);
     let mut page_size = 1;
+    let split = area.width >= 84 && area.height >= 15;
+    // The side-by-side preview is part of the list, never a second Back step.
+    if split {
+        desk.detail = false;
+    }
     let visible = desk.visible();
     {
         if area.width >= 68 && visible.len() > 1 {
@@ -318,7 +319,7 @@ fn board(
         .iter()
         .enumerate()
     {
-        let count = desk.items.iter().filter(|r| desk.matches(r, i)).count();
+        let count = desk.groups()[i].rows.len();
         let text = if compact {
             title.to_string()
         } else {
@@ -336,11 +337,6 @@ fn board(
     }
     let top = tabs.y + if compact { 1 } else { 2 };
     let center = Rect::new(1, top, area.width - 2, area.height - top - 3);
-    let split = area.width >= 84 && area.height >= 15;
-    // The side-by-side preview is part of the list, never a second Back step.
-    if split {
-        desk.detail = false;
-    }
     let current = visible.get(desk.selected).map(|&i| &desk.items[i]);
     let show_details = (split || desk.detail) && current.is_some();
     let show_list = split || !show_details;
@@ -351,7 +347,7 @@ fn board(
         (center, center)
     };
     if show_list {
-        cards(frame, targets, desk, list, &visible);
+        cards(frame, targets, desk, list, visible);
     }
     if show_details {
         let r = current.unwrap();
@@ -468,9 +464,8 @@ fn cards(frame: &mut Frame, targets: &mut Targets, desk: &Desk, area: Rect, visi
         return;
     }
     let lines = if area.height >= 9
-        && visible.iter().any(|&i| {
-            Span::raw(&desk.items[i].work.step).width() > usize::from(area.width.saturating_sub(4))
-        }) {
+        && desk.groups()[desk.filter].longest > usize::from(area.width.saturating_sub(4))
+    {
         2
     } else {
         1
