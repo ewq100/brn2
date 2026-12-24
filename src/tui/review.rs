@@ -334,11 +334,9 @@ impl App<'_> {
                 }
                 Tab => work.explaining = !work.explaining,
                 Char('n') if ctrl => work.input_mut().insert("\n"),
-                Char('a') if ctrl => work.input_mut().edit(Home, width),
-                Char('e') if ctrl => work.input_mut().edit(End, width),
-                Char('u' | 'w' | 'k') if ctrl => work.input_mut().erase(key.code),
-                Char(_) if ctrl => (),
-                code => work.input_mut().edit(code, width),
+                _ => {
+                    work.input_mut().key(key, width);
+                }
             }
             return Ok(());
         }

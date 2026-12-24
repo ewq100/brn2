@@ -661,16 +661,8 @@ impl App<'_> {
                 Enter => self.save_work()?,
                 _ => {
                     if let Some(input) = form.input() {
-                        let before = input.text.clone();
                         let w = usize::from(width.saturating_sub(6)).max(1);
-                        match code {
-                            Char('a') if ctrl => input.edit(Home, w),
-                            Char('e') if ctrl => input.edit(End, w),
-                            Char('u' | 'w' | 'k') if ctrl => input.erase(code),
-                            Char(_) if ctrl => (),
-                            _ => input.edit(code, w),
-                        }
-                        form.changed |= input.text != before;
+                        form.changed |= input.key(key, w);
                     } else if matches!(code, Backspace | Delete)
                         && !(form.mode == Mode::Complete && i == 3)
                     {

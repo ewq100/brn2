@@ -68,8 +68,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let blocked = work.conflict.is_some();
     let undo = work.undo;
     let input_height = if editing {
-        let (rows, _, _) = work.input().rows((area.width - 4).into());
-        let h = rows.len().clamp(2, 10) as u16 + if compact { 1 } else { 2 };
+        let h = work.input().height(area.width, 2, 10) + if compact { 1 } else { 2 };
         h.min(area.height - 6)
     } else {
         0

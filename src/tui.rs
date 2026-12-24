@@ -762,9 +762,7 @@ impl<'a> App<'a> {
                     return Ok(None);
                 }
                 _ => {
-                    if !ctrl {
-                        picker.edit(code, &self.db)?;
-                    }
+                    picker.edit(key, &self.db)?;
                     return Ok(None);
                 }
             }
@@ -834,11 +832,7 @@ impl<'a> App<'a> {
                 Char('o') if ctrl && prompt == Prompt::Ask => {
                     self.picker = Some(Picker::notes(Kind::Evidence, self.db.keys()?));
                 }
-                Char('a') if ctrl => self.input.edit(Home, (width - 4).into()),
-                Char('e') if ctrl => self.input.edit(End, (width - 4).into()),
-                Char('u' | 'w' | 'k') if ctrl => self.input.erase(key.code),
                 Char('n') if ctrl && prompt == Prompt::Ask => self.input.insert("\n"),
-                Char(_) if ctrl => {}
                 PageDown if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_add(1),
                 PageUp if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_sub(1),
                 Tab if prompt == Prompt::Ask => self.switch_agent()?,
@@ -905,7 +899,9 @@ impl<'a> App<'a> {
                         }
                     }
                 }
-                code => self.input.edit(code, (width - 4).into()),
+                _ => {
+                    self.input.key(key, (width - 4).into());
+                }
             }
             return Ok(None);
         }

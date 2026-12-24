@@ -140,7 +140,7 @@ pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: Strin
         frame.render_widget(Line::from(format!(" {caption}").fg(color)), row(bar, 0));
         Rect::new(2, bar.y + 1, bar.width - 4, bar.height - 1)
     };
-    let (rows, index, column) = input.rows(editor.width.into());
+    let (rows, index, column) = input.visible(editor.width.into(), editor.height.into());
     let top = (index + 1).saturating_sub(editor.height.into());
     for i in 0..editor.height {
         let end = input.text.len();

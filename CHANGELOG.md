@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Long pasted drafts wrap only the lines near the cursor while typing.
+  Filters and the Keep editor share the same line editing shortcuts.
+
 - **Used by** follows a source through summaries to current articles and
   work. Find it in Catch up, press L on the source, or ask a Library question.
   **Links** also lists the recorded sources of a note, including those

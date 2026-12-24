@@ -189,13 +189,12 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
 fn library(frame: &mut Frame, app: &mut App, area: Rect) {
     let compact = area.height < 17;
     let size = if app.prompt.is_some() {
-        let (rows, _, _) = app.input.rows((area.width - 4).into());
         let min = if matches!(app.prompt, Some(Prompt::Ask | Prompt::Capture)) && !compact {
             3
         } else {
             1
         };
-        rows.len().clamp(min, 6) as u16 + if compact { 1 } else { 2 }
+        app.input.height(area.width, min, 6) + if compact { 1 } else { 2 }
     } else if compact {
         1
     } else {

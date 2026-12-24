@@ -151,15 +151,15 @@ impl App<'_> {
                 }
             }
             Enter => self.input.insert("\n"),
-            Char('u' | 'w' | 'k') if ctrl => self.input.erase(key.code),
             PageUp | PageDown => {
                 let direction = if key.code == PageUp { Up } else { Down };
                 for _ in 0..self.page_size {
                     self.input.edit(direction, usize::from(width - 4));
                 }
             }
-            code if !ctrl => self.input.edit(code, usize::from(width - 4)),
-            _ => {}
+            _ => {
+                self.input.key(key, usize::from(width - 4));
+            }
         }
         Ok(())
     }

@@ -6,8 +6,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         return keep(frame, app, area, index);
     }
     let compact = area.height < 17;
-    let (rows, _, _) = app.chat.draft.rows((area.width - 4).into());
-    let size = rows.len().clamp(1, 5) as u16 + if compact { 1 } else { 2 };
+    let size = app.chat.draft.height(area.width, 1, 5) + if compact { 1 } else { 2 };
     let [header, tools, center, status, bar, footer] = Layout::vertical([
         Length(1),
         Length(1),

@@ -1,5 +1,5 @@
 use super::{App, Input, Page, notes::Link};
-use ratatui::crossterm::event::KeyCode::{self, *};
+use ratatui::crossterm::event::{KeyCode::*, KeyEvent};
 
 pub(super) enum Kind {
     Commands,
@@ -334,9 +334,9 @@ impl Picker {
         self.entries.into_iter().map(|(name, _)| name).collect()
     }
 
-    pub fn edit(&mut self, code: KeyCode, db: &super::Notes) -> Result<(), super::Failure> {
+    pub fn edit(&mut self, key: KeyEvent, db: &super::Notes) -> Result<(), super::Failure> {
         let last = self.matches.len().saturating_sub(1);
-        match code {
+        match key.code {
             Home if self.filter.text.is_empty() => self.selected = 0,
             End if self.filter.text.is_empty() => self.selected = last,
             Up => self.selected = self.selected.checked_sub(1).unwrap_or(last),
@@ -350,8 +350,9 @@ impl Picker {
             PageUp => self.selected = self.selected.saturating_sub(6),
             PageDown => self.selected = (self.selected + 6).min(last),
             _ => {
-                self.filter.edit(code, 60);
-                self.refilter(db)?;
+                if self.filter.key(key, 60) {
+                    self.refilter(db)?;
+                }
             }
         }
         Ok(())

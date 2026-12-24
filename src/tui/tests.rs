@@ -713,6 +713,42 @@ fn cursor_moves_across_soft_wraps_and_exact_width_newlines() {
 }
 
 #[test]
+fn a_large_draft_measures_only_lines_that_can_reach_the_cursor() {
+    let mut input = Input::default();
+    input.insert(&format!("{}a界🙂\nlast", "1234\n".repeat(2000)));
+    let (rows, at, col) = input.visible(5, 2);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(&input.text[rows[0].clone()], "a界🙂");
+    assert_eq!((at, col), (1, 4));
+    input.edit(Up, 5);
+    input.edit(Up, 5);
+    let (rows, at, col) = input.visible(5, 2);
+    assert!(rows.len() <= 3);
+    assert_eq!(&input.text[rows[at].clone()], "1234");
+    assert_eq!(col, 3);
+    input.insert("!");
+    assert!(input.text.ends_with("123!4\na界🙂\nlast"));
+}
+
+#[test]
+fn keyboard_editing_works_in_filters_without_invoking_library_actions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    save(&mut app.db, "Schedule", 0, "Board at 21:00", &[]);
+    press(&mut app, &[Char('@')]);
+    app.paste("Bad filter");
+    control(&mut app, 'u');
+    app.paste("chedule");
+    control(&mut app, 'a');
+    press(&mut app, &[Char('S')]);
+    control(&mut app, 'e');
+    assert_eq!(app.picker.as_ref().unwrap().filter.text, "Schedule");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.key(), Some("Schedule"));
+    assert!(app.review.is_none());
+}
+
+#[test]
 fn command_picker_filters_and_note_jump_includes_older_notes() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());
@@ -1656,7 +1692,8 @@ fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_d
         assert!(small.contains(wanted), "{small}");
     }
     app.paste("Ferry time");
-    press(&mut app, &[Down, Home]);
+    press(&mut app, &[Down]);
+    control(&mut app, 'a');
     app.paste("Last ");
     assert!(app.db.read("Ferry time", None).is_err());
     click_text(&mut app, "Save");
