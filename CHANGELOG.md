@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Replace an article's sources from **Update article → Choose sources**.
+  Review the evidence list, preview the article and apply the change.
+  Undo restores the previous citations and dependencies together.
+
 - Open **Setup** from your question. Check which clients and PDF tools
   BRN found, switch clients and pick an effort without sending your draft.
   Back up the library, recover to a separate folder and open the copy

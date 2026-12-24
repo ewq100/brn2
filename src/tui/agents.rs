@@ -170,7 +170,7 @@ impl App<'_> {
                 self.scroll = 0;
             }
             #[cfg(target_os = "macos")]
-            Char('w') if mode == Prompt::Refresh => {
+            Char('w') if mode == Prompt::Refresh && self.original_sources() => {
                 if let Some((name, note)) = self.visible_article() {
                     let change = crate::knowledge::Update::keep_wording(&self.db, name, note)?;
                     let lines = view::confirmation(&self.db, note, &change)?;
@@ -178,18 +178,15 @@ impl App<'_> {
                     self.scroll = 0;
                 }
             }
+            Char('o') if mode == Prompt::Refresh => self.choose_sources()?,
             #[cfg(target_os = "macos")]
             Enter if mode == Prompt::Refresh => {
                 let Some((key, note)) = self.visible_article() else {
                     return Ok(());
                 };
                 let (key, rev) = (key.to_owned(), note.revision);
-                let selected = note
-                    .inputs
-                    .iter()
-                    .map(|i| (i.key.clone(), i.current))
-                    .collect();
-                let question = "Update this article from the current sources. Keep its purpose, language and the owner's wording where still accurate. Preserve the structure. Change only what the evidence warrants and refresh citations.".to_string();
+                let selected = self.source_choice.clone();
+                let question = "Update this article from the selected sources. Keep its purpose, language and the owner's wording where still accurate. Preserve the structure. Remove claims that lost their support. Cite every selected source and omit old citations outside this selection.".to_string();
                 let job = self.investigate(selected, Some(key.clone()), Some(rev), question)?;
                 self.answer = format!("Update article  ·  {key}@{rev}  ·  {}\n\n", self.agent.name);
                 self.begin_response(job);
@@ -220,19 +217,41 @@ impl App<'_> {
 
     pub(super) fn can_refresh(&self) -> bool {
         cfg!(target_os = "macos")
+            && self.pending.is_none()
             && self.page != Page::History
             && self
                 .visible_article()
                 .is_some_and(|(_, note)| !note.inputs.is_empty())
     }
 
-    pub(super) fn refresh_article(&mut self) -> Result<(), Failure> {
+    pub(super) fn original_sources(&self) -> bool {
+        self.note.as_ref().is_some_and(|note| {
+            self.source_choice.len() == note.inputs.len()
+                && note
+                    .inputs
+                    .iter()
+                    .all(|i| self.source_choice.get(&i.key) == Some(&i.current))
+        })
+    }
+
+    fn choose_sources(&mut self) -> Result<(), Failure> {
+        let Some(name) = self.key() else {
+            return Ok(());
+        };
+        let keys = self.source_choice.keys().cloned().collect();
+        let mut entries = self.db.keys()?;
+        entries.retain(|k| k != name);
+        self.picker = Some(Picker::checklist(picker::Selection::Sources, keys, entries));
+        Ok(())
+    }
+
+    pub(super) fn refresh_article(&mut self, choose: bool) -> Result<(), Failure> {
         let Some((name, article)) = self.visible_article() else {
             return Ok(());
         };
         // A summary may depend on another summary. Show the first one
         // needing work, without giving a client access to the whole chain.
-        for source in article.inputs.iter().filter(|i| i.stale) {
+        for source in article.inputs.iter().filter(|i| !choose && i.stale) {
             let (now, stale) = self.db.evidence_status(&source.key, source.current)?;
             if stale && now == source.current {
                 let message = format!("Review {} before {name}", source.key);
@@ -244,8 +263,16 @@ impl App<'_> {
                 return Ok(());
             }
         }
+        self.source_choice = article
+            .inputs
+            .iter()
+            .map(|i| (i.key.clone(), i.current))
+            .collect();
         self.agent = Agent::load(&self.db, self.agent.name)?;
         self.prompt(Prompt::Refresh);
+        if choose {
+            self.choose_sources()?;
+        }
         Ok(())
     }
 
@@ -260,10 +287,7 @@ impl App<'_> {
         let keys = selected.keys().cloned().collect::<Vec<_>>();
         let (article, notes) = if let Some(key) = target {
             let (article, notes) =
-                crate::knowledge::Article::prepare(&mut self.db, &key, &keys, &question)?;
-            if expected.is_some_and(|base| article.base() != base) {
-                return Err(Failure::from(notes::Error::Stale(key)));
-            }
+                crate::knowledge::Article::prepare(&mut self.db, &key, &keys, &question, expected)?;
             (Some(article), notes)
         } else {
             (None, self.db.snapshot(&keys)?)

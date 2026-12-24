@@ -3,6 +3,12 @@ use super::{
     notes::{self, Link},
 };
 use ratatui::crossterm::event::{KeyCode, KeyCode::*, KeyEvent};
+use std::collections::BTreeSet;
+
+pub(super) enum Selection {
+    Project(Option<String>),
+    Sources,
+}
 
 pub(super) enum Kind {
     Commands,
@@ -10,10 +16,7 @@ pub(super) enum Kind {
     Effort,
     Scope(Vec<super::projects::Choice>),
     Members,
-    Project {
-        name: Option<String>,
-        keys: std::collections::BTreeSet<String>,
-    },
+    Checklist(Selection, BTreeSet<String>),
     ProjectName(Vec<String>),
     ForgetProject(String),
     Chats {
@@ -287,6 +290,7 @@ impl Picker {
         if app.visible_article().is_some() {
             if app.can_refresh() {
                 items.push(('U', "Update article from current sources"));
+                items.push(('o', "Choose sources for this article"));
             }
             items.push(('d', "Writing details · version and instructions"));
             if cfg!(target_os = "macos") && app.pending.is_none() {
@@ -361,6 +365,11 @@ impl Picker {
 
     pub fn notes(kind: Kind, keys: Vec<String>) -> Self {
         Self::new(kind, keys.into_iter().map(|name| (name, None)).collect())
+    }
+
+    pub fn checklist(goal: Selection, keys: BTreeSet<String>, mut entries: Vec<String>) -> Self {
+        entries.sort_by_key(|k| !keys.contains(k));
+        Self::notes(Kind::Checklist(goal, keys), entries)
     }
 
     fn new(kind: Kind, entries: Vec<(String, Option<char>)>) -> Self {
@@ -469,12 +478,35 @@ impl Picker {
 }
 
 impl App<'_> {
+    fn finish_checklist(&mut self) -> Result<(), Failure> {
+        let Kind::Checklist(goal, keys) = &self.picker.as_ref().unwrap().kind else {
+            return Ok(());
+        };
+        if keys.is_empty() {
+            return Ok(());
+        }
+        match goal {
+            Selection::Sources => {
+                self.source_choice = keys
+                    .iter()
+                    .map(|k| Ok((k.clone(), self.db.latest(k)?)))
+                    .collect::<Result<_, notes::Error>>()?;
+                self.picker = None;
+                self.scroll = 0;
+            }
+            Selection::Project(name) => {
+                self.finish_project(name.clone(), keys.iter().cloned().collect())?
+            }
+        }
+        Ok(())
+    }
+
     // All pickers consume their input. Only the library command palette
     // returns a shortcut to dispatch after it closes.
     pub(super) fn picker_key(&mut self, key: KeyEvent) -> Result<Option<KeyCode>, Failure> {
         let picker = self.picker.as_mut().unwrap();
         match key.code {
-            F(5) if matches!(picker.kind, Kind::Project { .. }) => self.finish_project()?,
+            F(5) => self.finish_checklist()?,
             Enter => return self.choose(),
             Esc => self.picker = None,
             _ => picker.edit(key, &self.db)?,
@@ -533,7 +565,7 @@ impl App<'_> {
                 link.revision = link.current;
                 self.follow(link)?;
             }
-            Kind::Project { ref mut keys, .. } => {
+            Kind::Checklist(_, ref mut keys) => {
                 if !keys.remove(&name) {
                     keys.insert(name);
                 }

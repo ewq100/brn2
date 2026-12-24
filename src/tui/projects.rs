@@ -73,31 +73,28 @@ impl App<'_> {
                     Choice::Edit(p) => (Some(p.name), p.keys.into_iter().collect()),
                     _ => (None, self.marked.keys().cloned().collect()),
                 };
-                let mut entries = self.db.keys()?;
+                let entries = self.db.keys()?;
                 if entries.is_empty() {
                     self.notice = "Capture or import a note before creating a project.".into();
                     return Ok(());
                 }
-                entries.sort_by_key(|k| !keys.contains(k));
-                self.picker = Some(Picker::notes(Kind::Project { name, keys }, entries));
+                self.picker = Some(Picker::checklist(
+                    super::picker::Selection::Project(name),
+                    keys,
+                    entries,
+                ));
             }
         }
         Ok(())
     }
 
-    pub(super) fn finish_project(&mut self) -> Result<(), Failure> {
-        let Some(picker) = &self.picker else {
-            return Ok(());
-        };
-        let Kind::Project { name, keys } = &picker.kind else {
-            return Ok(());
-        };
-        if keys.is_empty() {
-            return Ok(());
-        }
-        let keys = keys.iter().cloned().collect();
+    pub(super) fn finish_project(
+        &mut self,
+        name: Option<String>,
+        keys: Vec<String>,
+    ) -> Result<(), Failure> {
         if let Some(name) = name {
-            let project = self.db.save_project(name, keys)?;
+            let project = self.db.save_project(&name, keys)?;
             self.picker = None;
             self.set_scope(ChatScope::Project(project));
         } else {

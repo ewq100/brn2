@@ -135,6 +135,7 @@ struct App<'a> {
     history: Option<notes::Note>,
     comparison: Option<catchup::Comparison>,
     check: agents::Check,
+    source_choice: BTreeMap<String, i64>,
     trail: Vec<links::Visit>,
     sidebar: bool,
     markdown: bool,
@@ -205,6 +206,7 @@ impl<'a> App<'a> {
             history: None,
             comparison: None,
             check: Default::default(),
+            source_choice: BTreeMap::new(),
             trail: vec![],
             sidebar: true,
             markdown: true,
@@ -416,10 +418,12 @@ impl<'a> App<'a> {
         if self.transfer.as_ref().is_some_and(|t| !t.editable()) {
             return;
         }
-        if matches!(
-            self.prompt,
-            Some(Prompt::Check | Prompt::Refresh | Prompt::Details)
-        ) {
+        if self.picker.is_none()
+            && matches!(
+                self.prompt,
+                Some(Prompt::Check | Prompt::Refresh | Prompt::Details)
+            )
+        {
             return;
         }
         self.warning = None;
@@ -917,7 +921,7 @@ impl<'a> App<'a> {
                 self.reading = true;
                 self.scroll = 0;
             }
-            Char('a' | 'w' | 'F' | 'U') if self.reviewing_article() => {
+            Char('a' | 'w' | 'F' | 'U' | 'o') if self.reviewing_article() => {
                 self.page = Page::Answer;
                 self.reading = true;
                 self.scroll = 0;
@@ -931,7 +935,7 @@ impl<'a> App<'a> {
             }
             Char('A') => self.open_setup()?,
             Char('d') if self.visible_article().is_some() => self.prompt(Prompt::Details),
-            Char('U') if self.can_refresh() => self.refresh_article()?,
+            Char('U' | 'o') if self.can_refresh() => self.refresh_article(code == Char('o'))?,
             Char('U') => self.notice = "Open the current article to update it.".into(),
             Char('F') if cfg!(target_os = "macos") && self.visible_article().is_some() => {
                 self.preview_check()?

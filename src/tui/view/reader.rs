@@ -61,7 +61,7 @@ n               Create in $EDITOR
 e               Edit in $EDITOR
 s               Compare sources · f toggles full text
 r               Review changed sources and edit
-U               Update an article from its current sources
+U / o           Update article / choose its sources
 S / D           Apply or discard an article update
 u               Undo last revision in this session
 
@@ -808,30 +808,57 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
         lines.push_line(label(&app.notice).fg(GOLD).bold());
         lines.push_line("");
     }
-    lines.push_line(
-        format!(
-            "{}  ·  {}  ·  {} effort",
-            agent.name, agent.model, agent.effort
-        )
-        .fg(LILAC)
-        .bold(),
-    );
+    let writer = format!(
+        "{}  ·  {}  ·  {} effort",
+        agent.name, agent.model, agent.effort
+    )
+    .fg(LILAC)
+    .bold();
     if mode == Prompt::Refresh {
-        lines.push_line("Sends this article and only the sources below.".fg(INK));
-        lines.push_line("Review the proposed changes before saving.".fg(INK));
-        lines.push_line("");
-        lines.push_line("Current evidence".fg(SKY).bold());
+        let keys = &app.source_choice;
+        let count = keys.len();
+        lines.push_line(
+            format!(
+                "{} gets this article + {count} source{}",
+                agent.name,
+                if count == 1 { "" } else { "s" }
+            )
+            .fg(SKY)
+            .bold(),
+        );
+        if !app.original_sources() {
+            let old = note
+                .inputs
+                .iter()
+                .map(|i| &i.key)
+                .collect::<std::collections::BTreeSet<_>>();
+            for (key, rev) in keys.iter().filter(|(k, _)| !old.contains(k)) {
+                lines.push_line(format!("+ {}@{rev}", label(key)).fg(MINT));
+            }
+            for old in note.inputs.iter().filter(|i| !keys.contains_key(&i.key)) {
+                lines.push_line(format!("− {}@{}  ·  removed", label(&old.key), old.used).fg(GOLD));
+            }
+        }
         for input in &note.inputs {
-            let mut line = format!("{}@{}", label(&input.key), input.current);
-            if input.used != input.current {
+            let Some(&current) = keys.get(&input.key) else {
+                continue;
+            };
+            let mut line = format!("{}@{current}", label(&input.key));
+            if input.used != current {
                 line.push_str(&format!("  ·  was v{}", input.used));
             } else if input.stale {
                 line.push_str("  ·  review this source first");
             }
             lines.push_line(line.fg(if input.stale { GOLD } else { INK }));
         }
+        lines.push_line("Review the proposal before saving.".fg(INK));
+        if note.inputs.iter().any(|i| !keys.contains_key(&i.key)) {
+            lines.push_line("Removed notes stay in the library.".fg(MUTED));
+        }
+        lines.push_line(writer);
         return format!("Update article  /  {title}");
     }
+    lines.push_line(writer);
     let (heading, sources) = if app.check.trace {
         ("Including originals", &app.check.chain)
     } else {

@@ -359,6 +359,57 @@ fn keep_wording_previews_each_change_and_saves_an_owner_review_offline() {
 
 #[test]
 #[cfg(target_os = "macos")]
+fn update_can_change_its_evidence_without_changing_marks_or_sending_surprise_revisions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    for (name, body) in [("Memo", "23:10"), ("Signed", "22:40"), ("Private", "Other")] {
+        save(&mut app.db, name, 0, body, &[]);
+    }
+    app.db
+        .save_article(
+            "Plan",
+            0,
+            "# Trip\nFerry 23:10 [[Memo@1]]".into(),
+            &[("Memo", 1)],
+            vec![],
+            &serde_json::json!({}),
+        )
+        .unwrap();
+    app.reload(Some("Plan")).unwrap();
+    app.marked.insert("Private".into(), 1);
+    press(&mut app, &[Char('U')]);
+    let small = draw(&mut app, 42, 10);
+    assert!(small.contains("Choose sources"), "{small}");
+    click_text(&mut app, "Choose sources");
+    let screen = draw(&mut app, 90, 22);
+    assert!(
+        !screen.contains("○ Plan") && screen.contains("✓ Memo"),
+        "{screen}"
+    );
+    click_text(&mut app, "✓ Memo");
+    assert!(!draw(&mut app, 42, 10).contains("F5"));
+    app.paste("Signed");
+    press(&mut app, &[Enter, F(5)]);
+    let screen = draw(&mut app, 42, 10);
+    for hint in ["+ Signed@1", "− Memo@1", "Preview"] {
+        assert!(screen.contains(hint), "{screen}");
+    }
+    assert!(!screen.contains("Private") && !screen.contains("Keep wording"));
+    press(&mut app, &[Char('o'), Enter, Esc]);
+    assert!(draw(&mut app, 90, 22).contains("+ Signed@1"));
+    save(&mut app.db, "Signed", 1, "22:25", &[]);
+    let err = app.handle(KeyEvent::from(Enter), 80).unwrap_err();
+    assert_eq!(err.0, 3);
+    assert!(err.2.contains("Signed") && app.pending.is_none());
+    press(&mut app, &[Esc, Char('U')]);
+    let screen = draw(&mut app, 90, 22);
+    assert!(screen.contains("Memo@1") && !screen.contains("Signed"));
+    assert_eq!(app.scope(), ["Private"]);
+    assert_eq!(app.db.latest("Plan").unwrap(), 1);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
 fn refresh_lists_only_current_direct_sources_and_rechecks_before_sending() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());
@@ -429,9 +480,15 @@ fn an_article_preview_can_be_discarded_and_cannot_overwrite_a_late_edit() {
         let revision = i.max(1) as i64;
         app.reload(Some("Plan")).unwrap();
         app.article = Some(
-            crate::knowledge::Article::prepare(&mut app.db, "Plan", &["Port".into()], "Refresh")
-                .unwrap()
-                .0,
+            crate::knowledge::Article::prepare(
+                &mut app.db,
+                "Plan",
+                &["Port".into()],
+                "Refresh",
+                None,
+            )
+            .unwrap()
+            .0,
         );
         app.begin_response(std::thread::spawn(move || {
             Ok(serde_json::json!({
@@ -500,6 +557,7 @@ fn an_article_update_previews_the_correction_before_applying_and_keeps_history()
             "Brief",
             &["Report".into()],
             "Check the gate.",
+            None,
         )
         .unwrap()
         .0,
@@ -769,9 +827,15 @@ fn a_stopped_article_never_saves_a_late_answer() {
     for stop in [true, false] {
         app.progress.cancel.store(stop, Ordering::Relaxed);
         app.article = Some(
-            crate::knowledge::Article::prepare(&mut app.db, "A", &["Delivery".into()], "Summarize")
-                .unwrap()
-                .0,
+            crate::knowledge::Article::prepare(
+                &mut app.db,
+                "A",
+                &["Delivery".into()],
+                "Summarize",
+                None,
+            )
+            .unwrap()
+            .0,
         );
         app.pending = Some(std::thread::spawn(|| {
             Ok(
@@ -1234,6 +1298,7 @@ fn quoted_history_is_grounded_only_when_attached_and_untouched() {
         "Schedule change",
         &["Port".into()],
         "Update",
+        None,
     )
     .unwrap();
     let reply = app
@@ -1919,9 +1984,15 @@ fn failed_article_reopens_only_the_owners_instruction_for_the_same_target() {
     press(&mut app, &[Char(' '), Char('w'), Char('A'), Enter]);
     app.paste("Summarize dates");
     app.article = Some(
-        crate::knowledge::Article::prepare(&mut app.db, "A", &["Order".into()], "Summarize dates")
-            .unwrap()
-            .0,
+        crate::knowledge::Article::prepare(
+            &mut app.db,
+            "A",
+            &["Order".into()],
+            "Summarize dates",
+            None,
+        )
+        .unwrap()
+        .0,
     );
     app.start_turn(std::thread::spawn(|| Err((5, "agent", "Timed out".into()))));
     finish_turn(&mut app);
@@ -3286,7 +3357,7 @@ fn passage_edits_keep_cited_history_until_the_historical_citation_is_removed() {
             .is_none()
     );
     let (_, mut scope) =
-        crate::knowledge::Article::prepare(&mut reader, "Plan", &["Ferry".into()], "Recheck")
+        crate::knowledge::Article::prepare(&mut reader, "Plan", &["Ferry".into()], "Recheck", None)
             .unwrap();
     let result = reader.library_tool(&mut scope, "read", &serde_json::json!({"keys":["Ferry"]}));
     assert_eq!(result["notes"][0]["comparison"], history);

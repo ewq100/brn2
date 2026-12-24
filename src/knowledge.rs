@@ -168,7 +168,7 @@ pub fn article(
     instruction: &str,
 ) -> Result<Value, Failure> {
     let mut db = Notes::open(dir)?;
-    let (article, evidence) = Article::prepare(&mut db, key, sources, instruction)?;
+    let (article, evidence) = Article::prepare(&mut db, key, sources, instruction, None)?;
     let result = investigation::ask_cancellable(
         dir,
         agent,
@@ -368,6 +368,7 @@ impl Article {
         key: &str,
         sources: &[String],
         instruction: &str,
+        preview_base: Option<i64>,
     ) -> Result<(Self, crate::scope::Scope), Failure> {
         if key.trim().is_empty()
             || instruction.trim().is_empty()
@@ -391,7 +392,9 @@ impl Article {
                         "This note has owner edits or imported text. Choose a new key.".into(),
                     ));
                 }
-                if note.inputs.iter().any(|i| !sources.contains(&i.key)) {
+                // Only an explicit preview of this revision can replace evidence.
+                // Direct writes still require every previous source.
+                if preview_base.is_none() && note.inputs.iter().any(|i| !sources.contains(&i.key)) {
                     return Err((
                         2,
                         "input",
@@ -404,9 +407,13 @@ impl Article {
             Err(e) => return Err(e.into()),
         };
 
+        if preview_base.is_some_and(|rev| rev != base) {
+            return Err(notes::Error::Stale(key.to_owned()).into());
+        }
         // Avoid spending a turn on a source that already needs review.
         let mut evidence = db.snapshot(sources)?;
-        evidence.comparison = comparison;
+        evidence.comparison =
+            comparison.filter(|q| q.key().is_some_and(|k| evidence.revision(k).is_some()));
         for source in sources {
             if base > 0 {
                 db.check_independent(
@@ -522,6 +529,11 @@ impl Article {
             }
             Err(e) => return Err(e.into()),
         };
+        if inputs.iter().any(|i| !sources.contains(&i.key)) {
+            return Err(invalid(
+                "The article still cites removed sources. Request a rewrite.",
+            ));
+        }
         let stale: Vec<_> = inputs
             .iter()
             .filter(|i| i.stale)
@@ -546,6 +558,65 @@ impl Article {
 }
 
 #[test]
+fn changing_sources_requires_preview_and_replaces_only_the_new_revisions_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    for (name, time) in [("Memo", "23:10"), ("Schedule", "22:25")] {
+        db.edit(
+            name,
+            0,
+            crate::Edit::Save {
+                body: time.into(),
+                file: None,
+            },
+            &[],
+        )
+        .unwrap();
+    }
+    db.save_article(
+        "Plan",
+        0,
+        "# Trip\nFerry 23:10 [[Memo@1]]".into(),
+        &[("Memo", 1)],
+        vec![],
+        &json!({}),
+    )
+    .unwrap();
+    let start = |db: &mut Notes, preview| {
+        Article::prepare(db, "Plan", &["Schedule".to_owned()], "Update", preview)
+    };
+    assert!(matches!(start(&mut db, None), Err((2, _, _))));
+    assert!(matches!(start(&mut db, Some(2)), Err((3, _, _))));
+    let mut proposal = |answer: &str| {
+        let (article, scope) = start(&mut db, Some(1)).unwrap();
+        assert_eq!(scope.revision("Memo"), None);
+        assert_eq!(scope.revision("Schedule"), Some(1));
+        let mut reply =
+            json!({"answer":answer, "opened":[{"key":"Schedule","revision":1}], "provenance":{}});
+        article.review(&mut db, &mut reply)
+    };
+    for bad in [
+        "UNCHANGED",
+        "# Trip\nFerry 23:10 [[Memo@1]]",
+        "# Trip\nFerry 22:25 [[Schedule@1]] [[Memo@1]]",
+    ] {
+        assert!(matches!(proposal(bad), Err((5, _, _))));
+    }
+    let update = proposal("# Trip\nFerry 22:25 [[Schedule@1]]")
+        .unwrap()
+        .unwrap();
+    assert_eq!(db.latest("Plan").unwrap(), 1);
+    assert_eq!(update.apply(&mut db).unwrap(), 2);
+    let mut db = Notes::open(dir.path()).unwrap();
+    for (revision, key) in [(1, "Memo"), (2, "Schedule")] {
+        let saved = db.read("Plan", Some(revision)).unwrap();
+        assert_eq!(saved.inputs.len(), 1);
+        assert_eq!(saved.inputs[0].key, key);
+        assert!(saved.text.contains(&format!("[[{key}@1]]")));
+    }
+}
+
+#[test]
 fn article_keeps_only_the_pages_seen_by_the_tool_after_restore() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = Notes::open(dir.path()).unwrap();
@@ -563,7 +634,7 @@ fn article_keeps_only_the_pages_seen_by_the_tool_after_restore() {
     )
     .unwrap();
     let (draft, _) =
-        Article::prepare(&mut db, "brief", &["report".into()], "Find the gate").unwrap();
+        Article::prepare(&mut db, "brief", &["report".into()], "Find the gate", None).unwrap();
     draft
         .save(
             &mut db,

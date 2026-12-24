@@ -1,3 +1,4 @@
+use super::super::picker::Selection;
 use super::*;
 use crate::tui::links;
 use ratatui::widgets::{BorderType, Clear};
@@ -74,11 +75,7 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
         && app.prompt.is_none()
         && matches!(app.page, Page::Note | Page::Sources))
     .then_some((Char('K'), "K", "Updates"));
-    let update = (article && app.can_refresh() && app.pending.is_none()).then_some((
-        Char('U'),
-        "U",
-        "Update article",
-    ));
+    let update = (article && app.can_refresh()).then_some((Char('U'), "U", "Update article"));
     for (key, name, action) in page
         .into_iter()
         .chain(update)
@@ -239,18 +236,17 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                     return;
                 }
                 #[cfg(target_os = "macos")]
-                if mode == Prompt::Refresh
-                    && app
-                        .note
-                        .as_ref()
-                        .is_some_and(crate::knowledge::Update::can_keep_wording)
-                {
-                    shortcuts(
-                        frame,
-                        app,
-                        footer,
-                        &[(Char('w'), "w", "Keep wording · local review")],
-                    );
+                if mode == Prompt::Refresh {
+                    let mut actions = vec![(Char('o'), "o", "Choose sources")];
+                    if app.original_sources()
+                        && app
+                            .note
+                            .as_ref()
+                            .is_some_and(crate::knowledge::Update::can_keep_wording)
+                    {
+                        actions.push((Char('w'), "w", "Keep wording"));
+                    }
+                    shortcuts(frame, app, footer, &actions);
                     return;
                 }
                 let hint = if mode == Prompt::Refresh {
@@ -617,7 +613,8 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Suggestions(_) => "Review a suggestion",
         Kind::Scope(_) => "Scope · changing starts fresh",
         Kind::Members => "Only these notes · Open to read",
-        Kind::Project { .. } => "Choose notes",
+        Kind::Checklist(Selection::Sources, _) => "Choose sources",
+        Kind::Checklist(Selection::Project(_), _) => "Choose notes",
         Kind::ProjectName(_) => "Name this project",
         Kind::ForgetProject(_) => "Forget project?",
         Kind::Open => "Open note",
@@ -634,7 +631,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let count = picker.matches.len();
     let empty_links = matches!(&picker.kind, Kind::Links(links) if links.is_empty());
     let badge = match &picker.kind {
-        Kind::Project { keys, .. } => format!("{} selected", keys.len()),
+        Kind::Checklist(_, keys) => format!("{} selected", keys.len()),
         Kind::ProjectName(_) | Kind::ForgetProject(_) => String::new(),
         _ => count.to_string(),
     };
@@ -656,12 +653,16 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             ..
         }
     );
-    if let Kind::Project { name, keys } = &picker.kind {
+    if let Kind::Checklist(goal, keys) = &picker.kind {
         if count > 0 {
             actions.push(("Enter", "Toggle", Target::Key(Enter)));
         }
         if !keys.is_empty() {
-            let next = if name.is_some() { "Save" } else { "Next" };
+            let next = match goal {
+                Selection::Sources => "Review",
+                Selection::Project(Some(_)) => "Save",
+                Selection::Project(None) => "Next",
+            };
             actions.push(("F5", next, Target::Key(F(5))));
         }
     } else if count > 0 {
@@ -778,7 +779,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             frame.render_widget(Line::from(status.fg(ink)).right_aligned(), right);
             continue;
         }
-        let icon = if let Kind::Project { keys, .. } = &picker.kind {
+        let icon = if let Kind::Checklist(_, keys) = &picker.kind {
             if keys.contains(name) { "✓ " } else { "○ " }
         } else if matches!(picker.kind, Kind::Evidence)
             && app.selection().any(|(key, _)| key == name)

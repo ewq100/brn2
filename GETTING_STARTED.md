@@ -183,6 +183,9 @@ the order below.
    and writing instructions. This works offline, including on an earlier
    revision in **h** history. Articles written before 0.2.0-rc.5 lack this record.
 8. When a source changes, open the article and click **Update article**.
+   To replace a source, click **Choose sources**. Uncheck the old note,
+   check the new one and click **Review**. The writer will see the
+   previous article and can open only the checked notes.
    Check the source list and click **Preview**. Review the old and new
    lines, then choose **Apply** or **Discard**. If BRN opens another
    summary first, update that one and come back to this article.

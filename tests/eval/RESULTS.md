@@ -18,6 +18,21 @@ and cited only the first two. The register identifies the pilot by its
 new name but leaves the link to Cedar implicit. We kept both misses and
 the original scoring rule. A cautious answer can be useful here.
 
+## Does a replaced source leave an unsupported claim behind?
+
+The old article reported a 23:10 departure, gate C and no Sunday service.
+We replaced its source with a signed timetable giving 22:25 and gate B.
+The timetable was silent about Sundays. Both clients corrected the gate
+and time, cited only the signed timetable and explicitly left Sunday
+service unconfirmed. A first check failed because it rejected the word
+“Sunday” even in a statement of uncertainty.
+
+In another run Codex omitted Sunday service and Kiro marked it unknown.
+Each proposal left the old article in place until Apply. We reopened
+the article to check the new dependency. Undo recovered the original
+evidence and text, and the unsent question survived. These four turns
+are separate from the benchmark.
+
 ## Can an agent find a single message from two common clues?
 
 Among 830 fictional messages, only one combined Ada Rask with Caldera.

@@ -460,6 +460,15 @@ When a source changes, open the article in the library and click
 Unrelated marks stay out. If a source itself needs review, BRN takes you
 there first. Use **Tab** to change the writer and **Preview** to send.
 
+If a new record supersedes an old one, click **Choose sources** or
+press **o** on the article. The existing sources are checked. Click a
+name to include or remove it. Enter toggles the highlighted name.
+**Review** (F5) lists additions and removals before any agent call.
+The writer receives the previous article, including its citations, and
+access to just the checked sources. A removed source stays in your
+library and in earlier versions. Use **o** directly to replace a stale
+summary with the original document.
+
 Compare the removed and added lines and read the complete proposal below
 them. **Opened** shows what the writer read. **Apply** saves a revision
 after checking the article and its sources again. **Discard** leaves the
@@ -468,8 +477,8 @@ Click **Review** to return before quitting. **u** undoes a saved update.
 
 **Write article** saves a new article directly. When you use an existing
 article name, it offers the same review before replacement. Use this route
-to add sources or give specific instructions. The command-line `article`
-operation still writes directly.
+to give specific instructions. Both **Write article** and the direct
+command-line `article` operation require every previous source.
 
 BRN stops before asking a writer to use a source that already depends
 on the article. Otherwise saving the update would immediately invalidate
