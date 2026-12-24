@@ -1,13 +1,58 @@
 # Knowledge evaluation · 24 December 2026
 
-**Use Codex with `gpt-6.3-astra` as the default for this workflow.** It
-answered all 48 read-only tasks with the required sources. Kiro with
-`claude-opus-5.5` passed 42. Four of those six misses concerned the output
-format. The other two involved applying evidence and selecting the right
-citation. Kiro remains a useful alternative. One run cannot establish how
-often either client will fail.
+**Keep Codex with `gpt-6.3-astra` as the default.** It answered all 20
+linked questions correctly in each full run. Kiro with `claude-opus-5.5`
+also completed both article handoffs in the second run. Review important
+answers against the saved evidence. The two runs reuse the same fictional
+records, so these scores cannot predict error rates on a personal library.
 
-## Full run
+## Second full run
+
+We ran `./check-knowledge --live both full` in a clean archive of
+[`8dbeccc`](https://github.com/ewq100/brn2/commit/8dbecccb5fe75d25c212d0a6d51b0f99c90bfa11).
+It took 1,044 seconds. The command exited nonzero because the
+[protocol](README.md) requires every scheduled task to pass.
+
+| Task | Codex | Kiro |
+| --- | ---: | ---: |
+| Update a plan | 7/7 | 7/7 |
+| Recall after 180 simulated days | 7/7 | 7/7 |
+| Review a proposal | 5/6 | 6/6 |
+| Scope, conflicts and effective dates | 8/8 | 8/8 |
+| Follow connected notes | 20/20 | 18/20 |
+| Create an article | Pass | Pass |
+| Refresh the other client's article after recovery | Pass | Pass |
+| **Scheduled tasks** | **49/50** | **48/50** |
+
+- Codex timed out at 90 seconds on `review-6`. The remaining 47 questions
+  passed. It completed both variants of all ten connected-note pairs.
+- Kiro passed both variants of eight pairs. On Cedar B it opened the
+  signed schedule but returned unknown and omitted the source that gave
+  East's approved nine-minute cycle. On Dune cabin B it correctly returned
+  unknown but added a desk log that could not identify the cabin.
+- All 95 returned answers were valid JSON and opened the required notes
+  within the reading budget. No excluded marker appeared. Both clients
+  created and refreshed a supported brief that survived reopening.
+
+### Checks on the packaged release candidate
+
+We ran the test harness against the extracted universal binary from
+[`7932361`](https://github.com/ewq100/brn2/commit/79323617f961f884cf1d9e1b4d93e965ce5d29e2).
+The following checks are separate from the scores above.
+
+- Both clients saved the correct visual order after the inbox file was
+  removed. The reopened articles recorded pages 1 and 2. Each client used
+  three tool calls.
+- Both directions of the citation refresh passed. The coffee time changed
+  and the room stayed the same. The second client updated the supporting
+  revision after recovery, cleared attention and preserved the first
+  article with its original citation and dependency.
+- We retried each miss once with the single-question diagnostic. Codex
+  passed `review-6` in 11 seconds. Kiro repeated the Cedar B and Dune cabin B
+  misses. Check the assignment and the cited rule before relying on
+  conclusions assembled from several notes.
+
+## First full run
 
 One `./check-knowledge --live both full` run took 908 seconds. The
 [protocol](README.md) counts every scheduled task. The [cases](core.json),
@@ -68,7 +113,7 @@ exactly one JSON key named X. No other fields.” produced four strict passes.
 These were selected failures with one follow-up apiece. They do not replace
 any original score or isolate the effect of wording from run-to-run variation.
 
-## What to fix first
+## Findings from the first run
 
 1. **Carry freshness warnings through a chain.** In an offline CLI probe with
    a simulated provider, a report changed from 22 to 30 November. The brief
