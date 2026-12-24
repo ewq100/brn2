@@ -866,8 +866,8 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
     };
     let left = MouseEventKind::Down(MouseButton::Left);
     click(&mut app, "l Links", left);
-    click(&mut app, "→ Link  Order", left);
-    assert!(draw(&mut app, 80, 24).contains("Link  /  Order"));
+    click(&mut app, "→ Source  Order", left);
+    assert!(draw(&mut app, 80, 24).contains("Source  /  Order"));
     click(&mut app, "l Links", left);
     click(&mut app, "← Backlink  Reply", left);
     assert_eq!(app.trail.len(), 2);
@@ -1487,6 +1487,35 @@ fn click_text(app: &mut App, label: &str) {
     if let Some(key) = app.mouse_event(click).unwrap() {
         assert!(app.handle(key, 90).unwrap().is_none());
     }
+}
+
+#[test]
+fn links_include_recorded_sources_without_repeating_citations() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    save(&mut app.db, "Schedule", 0, "Board at 21:00", &[]);
+    save(&mut app.db, "Email", 0, "At the main gate", &[]);
+    save(
+        &mut app.db,
+        "Guide",
+        0,
+        "See [[Email@1]]",
+        &[("Email", 1), ("Schedule", 1)],
+    );
+    save(&mut app.db, "Schedule", 1, "Board at 20:30", &[]);
+    app.reload(Some("Guide")).unwrap();
+    press(&mut app, &[Char('l')]);
+    let choices = draw(&mut app, 60, 15);
+    assert_eq!(app.picker.as_ref().unwrap().matches.len(), 2, "{choices}");
+    assert!(choices.contains("Source  Schedule") && choices.contains("v1 of 2"));
+    app.paste("Schedule");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.reader_revision(), Some(("Schedule".into(), 1)));
+    press(&mut app, &[Char('N')]);
+    assert_eq!(app.reader_revision(), Some(("Schedule".into(), 2)));
+    press(&mut app, &[Esc, Esc]);
+    assert_eq!(app.key(), Some("Guide"));
+    assert!(app.marked.is_empty());
 }
 
 #[test]

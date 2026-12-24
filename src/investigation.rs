@@ -142,7 +142,7 @@ pub fn ask_cancellable(
         prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed.\n");
     }
     if scope.len() > 1 {
-        prompt.push_str("Use a designated source for what it decides. Cite each step that connects it to the question. If the connection is plausible but uncertain, give the conditional answer and name the assumption. If the assignment is missing or disputed, cite the gap and omit unrelated possibilities.\n");
+        prompt.push_str("Follow relevant sources to the original records and inspect listed pages when needed. A saved link or input shows what someone used. Check that the records actually identify the same person, object or event. Cite each step. If a connection is plausible but uncertain, give the conditional answer and name the assumption. If the assignment is missing or disputed, cite the gap and omit unrelated possibilities. Use a designated source for what it decides.\n");
     }
     let (has_pdf, long_pdf) = scope.pdf_access();
     if long_pdf {

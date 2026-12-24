@@ -399,7 +399,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let mut links = Vec::new();
             let mut backlinks = Vec::new();
             for link in open()?.links(key, at)? {
-                if link.incoming {
+                if link.relation == crate::notes::Relation::Backlink {
                     backlinks.push(json!({"key":link.key,"revision":link.revision}));
                 } else {
                     links.push(

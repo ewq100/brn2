@@ -135,7 +135,7 @@ impl App<'_> {
             key: key.to_owned(),
             revision,
             current,
-            incoming: false,
+            relation: notes::Relation::Link,
         })
     }
 
@@ -254,11 +254,11 @@ impl App<'_> {
             self.picker = Some(Picker::links(links));
             return Ok(());
         }
-        let Some((key, revision)) = self.reader_revision() else {
+        let Some((key, _)) = self.reader_revision() else {
             self.notice = "Open a note to browse its links.".into();
             return Ok(());
         };
-        let links = self.db.links(&key, Some(revision))?;
+        let links = self.db.reader_links(&key, self.reader_note().unwrap())?;
         self.picker = Some(Picker::links(links));
         Ok(())
     }

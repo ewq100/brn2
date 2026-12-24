@@ -75,6 +75,34 @@ impl Notes {
         Ok(items)
     }
 
+    pub(super) fn recorded_inputs(
+        db: &Connection,
+        key: &str,
+        revision: i64,
+    ) -> Result<Vec<Input>, Error> {
+        let mut inputs: Vec<Input> = db
+            .prepare_cached(
+                "SELECT input_key, used, current, stale FROM inputs
+                 WHERE key = ?1 AND revision = ?2 ORDER BY input_key",
+            )?
+            .query_map(params![key, revision], input)?
+            .collect::<Result<_, _>>()?;
+        if !inputs.is_empty() {
+            let mut stmt = db.prepare_cached(
+                "SELECT input_key,page FROM inspected_pages
+                 WHERE key=?1 AND revision=?2 ORDER BY input_key,page",
+            )?;
+            let mut rows = stmt.query(params![key, revision])?;
+            while let Some(row) = rows.next()? {
+                let source: String = row.get(0)?;
+                if let Ok(index) = inputs.binary_search_by(|i| i.key.cmp(&source)) {
+                    inputs[index].pages.push(row.get(1)?);
+                }
+            }
+        }
+        Ok(inputs)
+    }
+
     pub(super) fn newer_sources(
         db: &Connection,
         key: &str,
@@ -216,6 +244,13 @@ impl Notes {
             for note in notes {
                 let key = note["key"].as_str().unwrap();
                 let revision = note["revision"].as_i64().unwrap();
+                let sources = Self::recorded_inputs(&self.0, key, revision).map(|rows| {
+                    rows.into_iter().filter_map(|mut source| {
+                        source.current = scope.revision(&source.key)?;
+                        source.stale = scope.stale(&source.key);
+                        (source.used <= source.current).then(|| crate::input_json(&source))
+                    })
+                });
                 let uses = scope.full_library.then(|| {
                     self.dependents(key, revision, |k, v, _| scope.revision(k) == Some(v))
                         .map(|rows| rows.into_iter().map(|d| json!(d)))
@@ -232,6 +267,7 @@ impl Notes {
                 if let Some(uses) = uses {
                     hints(note, "used_by", uses);
                 }
+                hints(note, "sources", sources);
             }
         }
         result
@@ -283,6 +319,41 @@ impl Notes {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_hints_follow_selected_evidence_even_without_markdown() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Announcement',1,'see the notice'),('Scan',1,'gate B'),
+                ('Private',1,'not for this question');
+             INSERT INTO revision_inputs VALUES ('Announcement',1,'Scan',1),('Announcement',1,'Private',1);
+             INSERT INTO inspected_pages VALUES ('Announcement',1,'Scan',4);"
+        ).unwrap();
+        let mut selected = db
+            .snapshot(&["Announcement".into(), "Scan".into()])
+            .unwrap();
+        db.0.execute_batch("INSERT INTO revisions VALUES ('Scan',2,'late change')")
+            .unwrap();
+        let answer = db.library_tool(&mut selected, "read", &json!({"keys":["Announcement"]}));
+        assert_eq!(
+            answer["notes"][0]["sources"],
+            json!([
+                {"key":"Scan","used":1,"current":1,"pages":[4]}
+            ])
+        );
+        let encoded = answer.to_string();
+        for hidden in [
+            "Private",
+            "gate B",
+            "late change",
+            "stale",
+            "sources_incomplete",
+        ] {
+            assert!(!encoded.contains(hidden), "{encoded}");
+        }
+        assert_eq!(selected.opened.len(), 1);
+    }
 
     #[test]
     fn a_source_points_to_current_dependents_only_in_the_frozen_library() {

@@ -186,9 +186,13 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         }
     } else if let Some(visit) = app.trail.last() {
         let link = &visit.link;
-        let direction = if matches!(visit.from, Page::Answer | Page::Chat) {
+        let direction = if link.relation == crate::notes::Relation::Dependent {
+            "Used by"
+        } else if link.relation == crate::notes::Relation::Source {
+            "Source"
+        } else if matches!(visit.from, Page::Answer | Page::Chat) {
             "Opened"
-        } else if link.incoming {
+        } else if link.relation == crate::notes::Relation::Backlink {
             "Backlink"
         } else {
             "Link"

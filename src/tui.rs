@@ -572,7 +572,9 @@ impl<'a> App<'a> {
             }
             Kind::UsedBy(_, items) => {
                 let d = &items[picker.matches[picker.selected]];
-                self.follow(self.opened_link(&d.key, d.revision)?)?;
+                let mut link = self.opened_link(&d.key, d.revision)?;
+                link.relation = notes::Relation::Dependent;
+                self.follow(link)?;
             }
             Kind::Links(ref entries) => {
                 let link = &entries[picker.matches[picker.selected]];

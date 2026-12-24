@@ -15,6 +15,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 - **Used by** follows a source through summaries to current articles and
   work. Find it in Catch up, press L on the source, or ask a Library question.
+  **Links** also lists the recorded sources of a note, including those
+  missing from its text.
 
 - The first question opens without reading the full brief or newest note.
   Follow-ups keep the beginning and conclusion of an oversized reply.

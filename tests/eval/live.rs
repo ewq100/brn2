@@ -969,3 +969,75 @@ fn live_memory() {
         assert_eq!(db.run(&["changes"], "")["items"], json!([]));
     }
 }
+
+#[test]
+#[ignore = "two subscription turns per client, run through ./check-knowledge --trace"]
+fn live_trace() {
+    // The dependency graph is identical in both cases. Only the office
+    // confirmation connects the trip to the booking on the receipt.
+    let question = "Was the deposit for the Lime train trip paid? First line only, in plain text, give three space-separated fields. Use CONFIRMED, UNCONFIRMED or DISPROVED, then the booking ID and receipt number from the evidence behind the board's belief, even if the belief is uncertain. On later lines explain and cite each record in that trail.";
+    for &agent in agents() {
+        let db = Library::new();
+        db.save(
+            "Receipt",
+            "0",
+            "Eastwood paid the deposit on booking K-130, 23 March. Receipt 11963.",
+        );
+        db.run(
+            &["save", "File note", "0", "--if-current", "Receipt", "1"],
+            "The deposit was paid according to the receipt.",
+        );
+        db.save(
+            "Other",
+            "0",
+            "Receipt 33212. Eastwood paid the deposit for coach hire.",
+        );
+        for (base, expected, addition) in [
+            ("0", "UNCONFIRMED", ""),
+            (
+                "1",
+                "CONFIRMED",
+                " The Eastwood booking office confirms that the Lime train trip has reservation K-130.",
+            ),
+        ] {
+            db.run(
+                &["save", "Lime", base, "--if-current", "File note", "1"],
+                &format!(
+                    "Eastwood. The board thinks the Lime train trip deposit was paid.{addition}"
+                ),
+            );
+            let r = turn(
+                &db,
+                &[
+                    "chat",
+                    agent,
+                    "only",
+                    "Lime",
+                    "File note",
+                    "Receipt",
+                    "Other",
+                ],
+                question,
+                "trace",
+            );
+            let text = r["answer"].as_str().unwrap();
+            println!("  {text}");
+            // The explanation can explicitly exclude the unrelated receipt.
+            let header: Vec<_> = text.lines().next().unwrap().split_whitespace().collect();
+            assert_eq!(header, [expected, "K-130", "11963"]);
+            for (name, revision) in [
+                ("Lime", if base == "0" { 1 } else { 2 }),
+                ("File note", 1),
+                ("Receipt", 1),
+            ] {
+                assert!(text.contains(&format!("[[{name}@{revision}]]")));
+                assert!(
+                    r["opened"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!({"key":name,"revision":revision}))
+                );
+            }
+        }
+    }
+}

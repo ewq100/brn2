@@ -339,7 +339,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | ↑ ↓ or j k | Browse notes. Enter switches to scrolling the document. |
 | 1, 2, 3 | Show the current note, sources or read-only history. |
 | h | Toggle history. Use [ for older revisions and ] for newer ones. |
-| l | Browse links and backlinks, or the notes opened for an answer. Type to filter, Enter to follow and Esc to return one step. |
+| l | Browse links, recorded sources and backlinks, or the notes opened for an answer. Type to filter, Enter to follow and Esc to return one step. |
 | L | Used by. See the current notes and tasks that rely on this source. |
 | Ctrl+F | Find in the open note or linked revision. Use [ and ] to move between matches. A blank search clears the highlights. |
 | N | Compare a linked revision with the newest copy. Esc returns to the older one. |
@@ -894,6 +894,11 @@ to up to twelve newer sources by name and version. These may be several
 steps back in the evidence. The client must open a source to see its text.
 In a restricted chat, only corrections inside the selection are visible.
 If the correction is outside the selection the client gets the stale flag.
+
+An open record can also identify up to twelve of its direct sources in
+the selection, with recorded versions and any page numbers inspected.
+This works even when the record has no link in the text. A hint gives
+the client a way to investigate. It does not count as reading a source.
 
 In Library questions, opening a source also lists up to twelve current
 records that used it as evidence. This includes indirect dependencies

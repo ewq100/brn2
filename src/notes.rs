@@ -91,12 +91,20 @@ pub struct Input {
     pub pages: Vec<u32>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Relation {
+    Link,
+    Backlink,
+    Source,
+    Dependent,
+}
+
 #[derive(Clone, Debug)]
 pub struct Link {
     pub key: String,
     pub revision: i64,
     pub current: i64,
-    pub incoming: bool,
+    pub relation: Relation,
 }
 
 pub type Attention = BTreeMap<(String, i64), Vec<Input>>;
@@ -357,26 +365,7 @@ impl Notes {
             )
             .optional()?
             .ok_or(Error::Missing)?;
-        let mut inputs: Vec<Input> = tx
-            .prepare(
-                "SELECT input_key, used, current, stale FROM inputs
-                 WHERE key = ?1 AND revision = ?2 ORDER BY input_key",
-            )?
-            .query_map(params![key, revision], input)?
-            .collect::<Result<_, _>>()?;
-        if !inputs.is_empty() {
-            let mut stmt = tx.prepare(
-                "SELECT input_key,page FROM inspected_pages
-                 WHERE key=?1 AND revision=?2 ORDER BY input_key,page",
-            )?;
-            let mut rows = stmt.query(params![key, revision])?;
-            while let Some(row) = rows.next()? {
-                let source: String = row.get(0)?;
-                if let Some(input) = inputs.iter_mut().find(|i| i.key == source) {
-                    input.pages.push(row.get(1)?);
-                }
-            }
-        }
+        let inputs = Self::recorded_inputs(tx, key, revision)?;
         let stale = inputs.iter().any(|i| i.stale);
         let work_status = work::Work::read_status(work_data, stale)?;
         let newer_sources = if stale {

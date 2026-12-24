@@ -6,6 +6,25 @@ also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
 
+## Can an agent trace a claim to its original evidence?
+
+In a 101-note project both clients followed two recorded inputs with no
+Markdown links to booking H-876. They opened the same three records.
+Kiro flagged that the booking named a crate but did not connect it to
+the sculpture in the summary. Codex missed that gap on the first run
+and flagged it on a second run with the instruction to check whether
+records identify the same object. One retry cannot establish reliability.
+
+The separate `./check-knowledge --trace both` exercise changes only the
+evidence connecting a train trip and a receipt. The first scoring rule
+rejected Kiro for correctly ruling out a different receipt in the
+explanation. The check now scores the chosen identifiers in the first
+line and checks citations and opened versions separately. We also made
+the booking office name the exact trip in the second case.
+Both clients returned UNCONFIRMED and then CONFIRMED, identified K-130
+and receipt 11963 in each answer, and opened and cited all three records.
+The four turns took 39 seconds. The 50-task benchmark is unchanged.
+
 ## What relies on an earlier timetable?
 
 After marking Catch up reviewed, we added 77 unrelated captures and asked

@@ -655,8 +655,10 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
                 }
             } else if matches!(app.page, Page::Answer | Page::Chat) {
                 ("Opened", SKY)
-            } else if link.incoming {
+            } else if link.relation == crate::notes::Relation::Backlink {
                 ("← Backlink", LILAC)
+            } else if link.relation == crate::notes::Relation::Source {
+                ("→ Source", MINT)
             } else {
                 ("→ Link", SKY)
             };

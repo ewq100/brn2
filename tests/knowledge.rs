@@ -950,7 +950,11 @@ fn trace_a_stale_answer_to_the_corrected_evidence_without_opening_it_or_widening
     .unwrap();
     let changed = json!([{"key":"Port","used":1,"current":2}]);
     assert_eq!(read["notes"][0]["newer_sources"], changed);
-    assert!(!evidence.contains("22:40") && !evidence.contains("Guide"));
+    assert_eq!(
+        read["notes"][0]["sources"],
+        json!([{"key":"Guide","used":1,"current":1,"stale_source":true}])
+    );
+    assert!(!evidence.contains("Last sailing at") && !evidence.contains("Ferry departs late"));
     let local = w.run(&["sources", "Plan"], "", 0);
     assert_eq!(local["newer_sources"], changed);
     assert_eq!(local["inputs"][0]["key"], "Guide");
