@@ -8,8 +8,9 @@ The separate Mac app remains parked.
 ## Start on macOS
 
 See the [first-run guide](GETTING_STARTED.md) for a complete example and
-backup instructions. From source, install Rustup, the Xcode command line
-tools and Poppler (`brew install poppler`). Run these commands in the checkout.
+backup instructions. From source, install Rustup and the Xcode command line
+tools. For PDFs, [install Poppler](GETTING_STARTED.md#install). Run these
+commands in the checkout.
 
 ```sh
 ./install
@@ -67,7 +68,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | ↑ ↓ or j k | Browse notes. Enter switches to scrolling the document. |
 | 1, 2, 3 | Show the current note, sources or read-only history. |
 | h | Toggle history. Use [ for older revisions and ] for newer ones. |
-| l | Browse links and backlinks. Type to filter, Enter to follow and Esc to return one step. |
+| l | Browse links and backlinks, or the notes opened for an answer. Type to filter, Enter to follow and Esc to return one step. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
 | / | Search keys and text. An empty search lists all notes. |
 | [ and ] | Jump between highlighted matches in the selected note. |
@@ -435,6 +436,12 @@ BRN sends the question and selected keys. Both clients can search and read
 the selected snapshots. When an agent reads a note, it also sees the names
 of other selected notes that link to that version. It must open each one
 to read it. A backlink from an unselected note stays private.
+
+After a turn, BRN checks the opened revisions locally. If a newer revision
+exists or the underlying evidence is stale, the answer includes a warning.
+Press **l** on the response to open the exact versions the agent read.
+The list comes from BRN's record of successful reads. A reference in the
+answer alone cannot put another note on the list.
 
 Selecting a PDF note also allows the provider to
 request its page images after reading the note. Selecting the parent email

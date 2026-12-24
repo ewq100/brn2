@@ -58,7 +58,7 @@ pub fn doctor(dir: &Path) -> Value {
     let mut pdf = json!({"ready":ready,"pdftotext":text,"pdftoppm":page});
     if !ready {
         pdf["hint"] = json!(
-            "Install Poppler (brew install poppler on macOS) and put pdftotext and pdftoppm on PATH. Retry stored originals with process KEY."
+            "Install Poppler (Homebrew or MacPorts on macOS) and put pdftotext and pdftoppm on PATH. Retry stored originals with brn2 process KEY."
         );
     }
     json!({"version":env!("CARGO_PKG_VERSION"),"directory":dir,"initialized":dir.join("brn2.sqlite3").is_file(),

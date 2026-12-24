@@ -11,8 +11,12 @@ downloaded binary, build from the [source repository](https://github.com/ewq100/
 with Rustup and the Xcode command line tools. The same installer works in
 the source checkout.
 
-Install Poppler for searchable PDF text and page images. With Homebrew,
-run `brew install poppler`. Notes and email capture also work without it.
+Install Poppler for searchable PDF text and page images. On Apple silicon,
+[Homebrew](https://formulae.brew.sh/formula/poppler) offers `brew install poppler`.
+On Intel, [MacPorts](https://ports.macports.org/port/poppler/) provides
+[Intel packages](https://packages.macports.org/poppler/) via `sudo port install poppler`.
+Run `brn2 doctor` after setup to check for `pdftotext` and `pdftoppm`.
+Notes and email capture also work without them.
 
 ```sh
 ./install
@@ -41,8 +45,9 @@ The installer replaces the command and leaves the library alone.
    use **Tab** to select a client and ask “Which date was requested, which
    was confirmed, and what are the vehicle and gate?” Press **Enter** to
    send. Expect 15 November, 22 November, Ferry and gate 7. Check the
-   revisions and pages in the answer. Press **v** to open each inspected
-   page in turn, or **x** to stop a running turn.
+   revisions and pages in the answer. Press **l** to browse the notes the
+   agent opened, then **Esc** to return. Press **v** to open each inspected
+   image in turn. Use **x** to stop a running turn.
 5. Press **w** to write a cited article from the same evidence. Give it a
    name, then an instruction. Press **s** on the saved note to see its
    sources. Here **v** shows the pages from the revisions used for the article.
