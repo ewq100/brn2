@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Review updates** lists notes with changed evidence in the order you
+  can work on them. See which source needs review first, compare changes
+  and reopen the list after each save. The CLI shows the same priority.
+
 - Reload keeps the open note even if newer arrivals fill Recent or an
   edit removes a search match. Long results draw just the visible rows.
 

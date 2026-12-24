@@ -1,7 +1,7 @@
 //! SQLite owns note history. The latest revision is the current note.
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
 pub mod catchup;
 mod changes;
@@ -111,7 +111,12 @@ pub struct Link {
     pub relation: Relation,
 }
 
-pub type Attention = BTreeMap<(String, i64), Vec<Input>>;
+pub struct Attention {
+    pub key: String,
+    pub revision: i64,
+    pub inputs: Vec<Input>,
+    pub review_first: Option<String>,
+}
 
 pub struct Notes(Connection);
 

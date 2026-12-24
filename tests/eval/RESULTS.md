@@ -428,3 +428,13 @@ article whose two summaries correctly said Birch. A link from the receipt
 to an unrelated booking stayed outside the selection. The result covers
 one explicit error. Agreement between several current summaries can still
 come from a single mistaken interpretation.
+
+### Updating two articles
+
+In separate live terminal sessions with each client we moved a ferry from
+23:10 at gate C to 22:40 at gate H. From a draft question we opened
+**Review updates**, previewed the guide and applied the change. We then
+reopened the list, selected the flyer and repeated the review. The guide
+now depended on Port v2 and the flyer on Guide v2. Both recorded 22:40.
+Neither article changed before Apply. We checked the list and Apply at
+42×10, read the full proposals in a wider window and returned to the draft.

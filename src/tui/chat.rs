@@ -390,6 +390,7 @@ impl App<'_> {
         }
         let chat = &self.chat.history;
         match c {
+            'K' => self.updates()?,
             '3' => self.catch_key(F(3)).map(|_| ())?,
             '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
             '6' if self.pending.is_none()

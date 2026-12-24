@@ -36,8 +36,9 @@ fn home(db: &mut Notes) -> Result<(), Failure> {
     if attention.is_empty() {
         println!("Nothing needs attention.");
     }
-    for ((key, _), inputs) in attention {
-        let changes: Vec<_> = inputs
+    for row in attention {
+        let changes: Vec<_> = row
+            .inputs
             .iter()
             .map(|i| {
                 if i.used == i.current {
@@ -47,7 +48,7 @@ fn home(db: &mut Notes) -> Result<(), Failure> {
                 }
             })
             .collect();
-        println!("  {}    {}", printable(&key), changes.join(", "));
+        println!("  {}    {}", printable(&row.key), changes.join(", "));
     }
     println!("\nRECENT");
     for (key, _) in db.recent()? {

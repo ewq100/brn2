@@ -24,6 +24,7 @@ pub(super) enum Kind {
     WorkVersion(Vec<i64>),
     Saves(String, Vec<i64>),
     Changes,
+    Updates(Vec<String>),
     FindWork(Vec<String>),
     Passages {
         key: String,
@@ -74,6 +75,7 @@ impl Picker {
             }
         }
         if app.pending.is_none() && app.chat.history.scope.keys().is_none() {
+            actions.push(('K', "Review updates · notes with changed evidence"));
             actions.push((
                 '3',
                 if app.chat.catchup.is_some() {
@@ -167,6 +169,7 @@ impl Picker {
         let mut items = vec![
             ('Q', "Ask BRN · return to conversation"),
             ('W', "My work · tasks and follow-ups"),
+            ('K', "Review updates · notes with changed evidence"),
             ('@', "Open a note"),
             (
                 '/',
@@ -474,6 +477,7 @@ impl App<'_> {
                 }
             }
             Kind::Changes => self.catch_action(catchup::Action::Inspect(i))?,
+            Kind::Updates(keys) => self.open_update(&keys[i])?,
             Kind::Scope(mut choices) => {
                 if i < choices.len() {
                     self.choose_scope(choices.swap_remove(i))?;

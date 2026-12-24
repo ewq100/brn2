@@ -169,22 +169,39 @@ impl Notes {
         Ok(stmt.query_row(params![key, opened], |row| Ok((row.get(0)?, row.get(1)?)))?)
     }
 
-    pub fn attention(&self) -> Result<Attention, Error> {
+    pub fn attention(&self) -> Result<Vec<Attention>, Error> {
         let mut stmt = self.0.prepare(
             "SELECT input_key, input_revision,
                     (SELECT max(revision) FROM revisions WHERE key=i.input_key),
                     1, key, revision FROM revision_inputs i
              WHERE revision = (SELECT max(revision) FROM revisions WHERE key=i.key)
-               AND (input_key,input_revision) IN outdated ORDER BY input_key",
+               AND (input_key,input_revision) IN outdated ORDER BY key,input_key",
         )?;
-        let mut result = Attention::new();
+        let mut result: Vec<Attention> = Vec::new();
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
-            result
-                .entry((row.get(4)?, row.get(5)?))
-                .or_default()
-                .push(input(row)?);
+            let key: String = row.get(4)?;
+            if result.last().is_none_or(|item| item.key != key) {
+                result.push(Attention {
+                    key,
+                    revision: row.get(5)?,
+                    inputs: vec![],
+                    review_first: None,
+                });
+            }
+            result.last_mut().unwrap().inputs.push(input(row)?);
         }
+        // A superseded input may already have a usable replacement. Only
+        // block on the ones whose current version itself needs review.
+        let pending: std::collections::HashSet<_> = result.iter().map(|r| r.key.clone()).collect();
+        for item in &mut result {
+            item.review_first = item
+                .inputs
+                .iter()
+                .find(|i| pending.contains(&i.key))
+                .map(|i| i.key.clone());
+        }
+        result.sort_by_key(|r| r.review_first.is_some());
         Ok(result)
     }
 }
@@ -378,7 +395,9 @@ mod tests {
                 );
                 assert_eq!(scope.stale(key), changed, "{key}");
                 assert_eq!(
-                    attention.contains_key(&(key.to_owned(), revision)),
+                    attention
+                        .iter()
+                        .any(|r| r.key == key && r.revision == revision),
                     changed,
                     "{key}"
                 );
@@ -401,7 +420,8 @@ mod tests {
         .unwrap();
         check(&["Print"]);
         let list = db.attention().unwrap();
-        let sources = &list[&("Print".into(), 1)];
+        assert_eq!(list[0].key, "Print");
+        let sources = &list[0].inputs;
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].key, "Guide");
     }

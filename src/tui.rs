@@ -272,7 +272,7 @@ impl<'a> App<'a> {
             self.query = None;
             self.notice = "Search cleared to keep the updated note open".into();
         }
-        let mut keys: Vec<_> = self.db.attention()?.into_keys().map(|(k, _)| k).collect();
+        let mut keys: Vec<_> = self.db.attention()?.into_iter().map(|r| r.key).collect();
         self.attention = keys.len();
         for (key, _) in self.db.recent()? {
             if !keys.contains(&key) {
@@ -675,7 +675,7 @@ impl<'a> App<'a> {
             return Ok(None);
         }
         match code {
-            Char('@' | 'Q' | ':' | 'W' | 'T') if self.work.depth.is_some() => {
+            Char('@' | 'Q' | ':' | 'W' | 'T' | 'K') if self.work.depth.is_some() => {
                 self.notice = "Return to My work with Esc.".into();
             }
             Char('p') if ctrl && self.work.depth.is_some() => self.open_links()?,
@@ -690,6 +690,7 @@ impl<'a> App<'a> {
             Char('@') => self.picker = Some(Picker::notes(Kind::Open, self.db.keys()?)),
             Char('l') => self.open_links()?,
             Char('L') => self.used_by()?,
+            Char('K') => self.updates()?,
             Char('C') => self.compare()?,
             Char('/') if self.page == Page::Linked => self.prompt(Prompt::Within),
             Char('f')

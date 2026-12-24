@@ -55,6 +55,48 @@ fn attention_lists_only_current_notes_with_changed_inputs() {
 }
 
 #[test]
+fn review_summaries_before_the_notes_that_rely_on_them() {
+    let w = Workspace::new();
+    w.run(&["save", "Port", "0"], "Gate A", 0);
+    for (topic, source) in [("Guide", "Port"), ("Flyer", "Guide"), ("Brief", "Flyer")] {
+        w.run(
+            &["save", topic, "0", "--if-current", source, "1"],
+            "Gate A",
+            0,
+        );
+    }
+    w.run(&["save", "Port", "1"], "Gate B", 0);
+    let list = || w.run(&["attention"], "", 0)["attention"].clone();
+    let first = list();
+    assert_eq!(first[0]["key"], "Guide");
+    assert!(first[0].get("review_first").is_none());
+    assert_eq!(first[1]["key"], "Brief");
+    assert_eq!(first[1]["review_first"], "Flyer");
+    assert_eq!(first[2]["review_first"], "Guide");
+    w.run(
+        &["save", "Guide", "1", "--if-current", "Port", "2"],
+        "Gate B",
+        0,
+    );
+    assert_eq!(list()[0]["key"], "Flyer");
+    w.run(&["save", "Port", "2"], "Gate C", 0);
+    assert_eq!(list()[0]["key"], "Guide");
+    w.run(
+        &["save", "Guide", "2", "--if-current", "Port", "3"],
+        "Gate C",
+        0,
+    );
+    w.run(
+        &["save", "Flyer", "1", "--if-current", "Guide", "3"],
+        "Gate C",
+        0,
+    );
+    let last = list();
+    assert_eq!(last[0]["key"], "Brief");
+    assert!(last[0].get("review_first").is_none());
+}
+
+#[test]
 fn refresh_an_import_and_resume_from_a_backup() {
     let w = Workspace::new();
     let file = w.dir.path().join("report.md");

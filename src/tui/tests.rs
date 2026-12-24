@@ -1163,6 +1163,46 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
 }
 
 #[test]
+fn review_updates_starts_with_the_first_usable_source_and_returns_to_the_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "22:40", &[]);
+    save(&mut app.db, "Guide", 0, "22:40", &[("Port", 1)]);
+    save(&mut app.db, "Brochure", 0, "22:40", &[("Guide", 1)]);
+    save(&mut app.db, "Port", 1, "22:10", &[]);
+    app.paste("What did we decide?");
+    app.chat_command('p').unwrap();
+    app.paste("Review updates");
+    press(&mut app, &[Enter]);
+    let small = draw(&mut app, 42, 10);
+    assert!(
+        small.contains("Guide") && small.contains("after Guide"),
+        "{small}"
+    );
+    press(&mut app, &[Enter]);
+    assert!(app.page == Page::Sources && app.pending.is_none());
+    assert_eq!(app.key(), Some("Guide"));
+    assert!(draw(&mut app, 100, 25).contains("22:10"));
+    press(&mut app, &[Esc]);
+    save(&mut app.db, "Guide", 1, "22:10", &[("Port", 2)]);
+    click_text(&mut app, "Updates");
+    let next = draw(&mut app, 88, 23);
+    assert!(
+        next.contains("Brochure") && !next.contains("after Guide"),
+        "{next}"
+    );
+    save(&mut app.db, "Brochure", 1, "22:10", &[("Guide", 2)]);
+    press(&mut app, &[Enter]);
+    assert_eq!(app.key(), Some("Brochure"));
+    assert!(app.notice.contains("already current"));
+    press(&mut app, &[Char('K')]);
+    assert!(app.notice.contains("up to date"));
+    press(&mut app, &[Char('Q')]);
+    assert_eq!(app.chat.draft.text, "What did we decide?");
+    assert!(app.pending.is_none());
+}
+
+#[test]
 fn reload_keeps_the_open_note_after_new_arrivals_or_a_changed_search_match() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

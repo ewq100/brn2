@@ -141,9 +141,12 @@ fn attention(db: &Notes) -> Result<Value, Failure> {
     result["attention"] = db
         .attention()?
         .into_iter()
-        .map(|((key, revision), inputs)| {
-            let mut item = json!({"key":key,"revision":revision});
-            item["stale_inputs"] = inputs.iter().map(input_json).collect();
+        .map(|row| {
+            let mut item = json!({"key":row.key,"revision":row.revision});
+            item["stale_inputs"] = row.inputs.iter().map(input_json).collect();
+            if let Some(first) = row.review_first {
+                item["review_first"] = Value::String(first);
+            }
             item
         })
         .collect();

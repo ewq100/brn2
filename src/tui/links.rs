@@ -34,7 +34,7 @@ pub(super) struct Visit {
 }
 
 pub(super) fn reader_key(c: char) -> bool {
-    "@1lLjkmtMyxvp/[]NC".contains(c)
+    "@1lLjkmtMyxvp/[]NCK".contains(c)
 }
 
 pub(super) fn available(link: &notes::Link) -> bool {
@@ -154,6 +154,47 @@ impl App<'_> {
             .map(|v| v.link.key.as_str())
             .or_else(|| self.key())?;
         Some((key.to_owned(), revision))
+    }
+
+    pub(super) fn updates(&mut self) -> Result<(), Failure> {
+        let rows = self.db.attention()?;
+        if rows.is_empty() {
+            self.notice = "All recorded sources are up to date.".into();
+            return Ok(());
+        }
+        let (keys, labels) = rows
+            .into_iter()
+            .map(|row| {
+                let reason = if let Some(first) = row.review_first {
+                    format!("after {first}")
+                } else {
+                    let i = &row.inputs[0];
+                    let more = row.inputs.len() - 1;
+                    let mut reason = format!("{} v{} → v{}", i.key, i.used, i.current);
+                    if more > 0 {
+                        reason.push_str(&format!(" +{more}"));
+                    }
+                    reason
+                };
+                let label = format!("{}  ·  {reason}", row.key);
+                (row.key, label)
+            })
+            .unzip();
+        self.picker = Some(Picker::notes(Kind::Updates(keys), labels));
+        Ok(())
+    }
+
+    pub(super) fn open_update(&mut self, key: &str) -> Result<(), Failure> {
+        self.query = None;
+        self.reload(Some(key))?;
+        if !self.changed() {
+            self.notice = format!("{key} is already current.");
+        } else if self.note.as_ref().is_some_and(|n| n.work_status.is_some()) {
+            self.open_work(Some(key.to_owned()))?;
+        } else {
+            self.open_sources();
+        }
+        Ok(())
     }
 
     pub(super) fn used_by(&mut self) -> Result<(), Failure> {

@@ -69,6 +69,11 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
         "Check facts",
     ));
     let details = article.then_some((Char('d'), "d", "Writing details"));
+    let updates = (footer
+        && app.attention > 0
+        && app.prompt.is_none()
+        && matches!(app.page, Page::Note | Page::Sources))
+    .then_some((Char('K'), "K", "Updates"));
     let update = (article && app.can_refresh() && app.pending.is_none()).then_some((
         Char('U'),
         "U",
@@ -77,6 +82,7 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
     for (key, name, action) in page
         .into_iter()
         .chain(update)
+        .chain(updates)
         .chain(check)
         .chain(details)
         .chain(items.iter().copied())
@@ -563,6 +569,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::WorkVersion(_) => "Version covered",
         Kind::Saves(..) => "Saves · local time",
         Kind::Changes => "Find a change",
+        Kind::Updates(_) => "Review updates · ready first",
         Kind::FindWork(_) => "Find work",
         Kind::Passages { .. } => "Choose a passage",
         Kind::Suggestions(_) => "Review a suggestion",

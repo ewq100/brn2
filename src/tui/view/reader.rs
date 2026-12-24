@@ -37,6 +37,7 @@ m               Toggle Markdown preview
 1  2  3         Note, sources, revision history
 l               Links and backlinks · Esc returns
 L               Used by · articles and tasks relying on this source
+K               Review updates · start with changed sources
 h               Browse history · [ older · ] newer
 C               Compare versions · Q quotes the change in chat
 ↑ ↓   j k       Browse notes

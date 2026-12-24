@@ -390,6 +390,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | Space | Mark or unmark evidence. Without marks, the active note is selected. |
 | a, w | Ask a read-only question or write a cited article on macOS. |
 | U | Update the current article using the latest versions of its own sources. |
+| K | Review updates across the library, starting with notes whose sources are ready. |
 | S, D | Apply or discard a proposed article update. |
 | A | Edit the model ID and effort for a client. Tab switches clients before editing. |
 | F | Preview a fact check for the displayed article revision. Tab chooses the reviewer. Enter sends. |
@@ -426,6 +427,17 @@ and ask for a short account of the dates. See [agent access](#agent-access)
 for what the provider receives. Use **a** for questions without saving.
 
 ### Update an article
+
+From a Library chat, choose **Actions → Review updates**. In the library,
+click **Updates** or press **K**. The first rows show what changed, such
+as “Guide · Port v1 → v2”. “Flyer · after Guide” means the guide needs
+review first. Select a row to compare the changes locally. A task opens
+in **My work**. Return to **Updates** after each save to see what's left.
+**Q** brings back your conversation and draft.
+
+The same order appears in `brn2 attention`. If a record depends on
+another that needs review first, `review_first` names it. Marking Catch
+up reviewed leaves these reminders in place.
 
 When a source changes, open the article in the library and click
 **Update article**. BRN lists exactly which revisions the writer can read.
