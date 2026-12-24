@@ -1,0 +1,417 @@
+use super::*;
+use crate::{
+    Failure, Notes,
+    notes::catchup::{Item, Period},
+    storage,
+    tui::catchup::{Action, CatchUp},
+};
+
+fn headline(row: &Item, today: &str) -> (String, Color) {
+    if let Some(a) = &row.attention {
+        if !a.changed_sources.is_empty() {
+            return (
+                if row.work_status.is_some() {
+                    "Check evidence"
+                } else {
+                    "Check sources"
+                }
+                .into(),
+                GOLD,
+            );
+        }
+        let by = a.by.as_deref().unwrap_or_default();
+        let action = if a.waiting_for.is_some() {
+            "Follow up"
+        } else {
+            "Due"
+        };
+        return (
+            if by == today {
+                format!("{action} today")
+            } else {
+                format!("{action} · {by}")
+            },
+            if by < today { ROSE } else { GOLD },
+        );
+    }
+    if let Some(status) = row.work_status {
+        use crate::notes::work::Status;
+        return match status {
+            Status::Done => ("Marked done".into(), MINT),
+            Status::Cancelled => ("Cancelled".into(), MUTED),
+            Status::Mine => ("Your task".into(), SKY),
+            Status::Waiting => ("Waiting".into(), LILAC),
+            Status::Review => ("Check evidence".into(), GOLD),
+        };
+    }
+    if row.previous.is_some() {
+        ("Edited".into(), SKY)
+    } else {
+        ("Added".into(), MINT)
+    }
+}
+
+fn context(row: &Item) -> String {
+    if let Some(a) = &row.attention
+        && let Some(name) = &a.waiting_for
+    {
+        return format!("Waiting on {name}  ·  {}", row.key);
+    }
+    if let Some(line) = &row.preview {
+        return line.clone();
+    }
+    if row.work_status.is_some() {
+        return row.key.clone();
+    }
+    if row.title == row.key {
+        String::new()
+    } else {
+        row.title.clone()
+    }
+}
+
+// Only the selected row loads full bodies. Old and new always refer to the
+// two saved endpoints, even if a newer revision has arrived since.
+pub(in crate::tui) fn change_detail(db: &mut Notes, row: &Item) -> Result<Text<'static>, Failure> {
+    let mut lines = Text::default();
+    if let Some(a) = &row.attention {
+        let why = if !a.changed_sources.is_empty() {
+            format!(
+                "Check {} against newer evidence · {}",
+                if row.work_status.is_some() {
+                    "the completion"
+                } else {
+                    "this note"
+                },
+                label(&a.changed_sources.join(", "))
+            )
+        } else if let Some(name) = &a.waiting_for {
+            format!(
+                "Follow up with {} · {}",
+                label(name),
+                a.by.as_deref().unwrap_or_default()
+            )
+        } else {
+            format!(
+                "Due {} · Your next step",
+                a.by.as_deref().unwrap_or_default()
+            )
+        };
+        lines.push_line(why.fg(GOLD).bold());
+    }
+    let read = |db: &mut Notes, v| {
+        db.read(&row.key, Some(v))
+            .map(|n| body(&n.text))
+            .map_err(storage)
+    };
+    let new = read(db, row.revision)?;
+    if let Some(v) = row.previous {
+        let old = read(db, v)?;
+        if old == new {
+            lines.push_line("No visible text changes between these versions.".fg(GOLD));
+        } else {
+            reader::diff_lines(&mut lines, &old, &new, false);
+        }
+    } else {
+        lines.extend(Text::raw(new));
+    }
+    if let Some(at) = &row.local_time {
+        lines.push_line(format!("Saved {at} · local time").fg(MUTED));
+    }
+    Ok(lines)
+}
+
+pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
+    let c = app.chat.catchup.as_mut().unwrap();
+    let report = &c.report;
+    let compact = area.width < 60;
+    if let Some(detail) = &c.detail {
+        let item = &report.items[c.index];
+        {
+            let mut action = work::button_row(frame, &mut app.targets, tools, 1);
+            action("‹ Back", Target::Key(Esc), SKY);
+            action(
+                &format!(" Open v{} ", item.revision),
+                Target::Catch(Action::Open(false)),
+                MINT,
+            );
+            if let Some(v) = item.previous {
+                action(
+                    &format!("Before v{v}"),
+                    Target::Catch(Action::Open(true)),
+                    SKY,
+                );
+            }
+            if let Some(text) = &detail.quote {
+                let label = match (app.chat.draft.text.ends_with(text), compact) {
+                    (true, true) => "Unquote",
+                    (true, false) => "Remove quote",
+                    (false, true) => "Quote",
+                    (false, false) => "Quote change",
+                };
+                action(label, Target::Catch(Action::Quote), LILAC);
+            }
+            if item.saves > 1 {
+                action("All saves", Target::Catch(Action::Saves), LILAC);
+            }
+            if item.work_status.is_some() {
+                action("My work", Target::Catch(Action::Work), GOLD);
+            }
+            if c.index > 0 {
+                action(
+                    "‹ Previous",
+                    Target::Catch(Action::Inspect(c.index - 1)),
+                    SKY,
+                );
+            }
+            if c.index + 1 < report.items.len() {
+                action("Next ›", Target::Catch(Action::Inspect(c.index + 1)), SKY);
+            }
+        }
+        let [title, page] = Layout::vertical([Length(1), Min(1)]).areas(area);
+        let counts = if item.saves > 1 {
+            format!("   {} saves", item.saves)
+        } else {
+            format!("   {} / {}", c.index + 1, report.items.len())
+        };
+        frame.render_widget(
+            Line::from(vec![
+                key_label(&item.key, title.width, counts.len())
+                    .fg(INK)
+                    .bold(),
+                counts.fg(MUTED),
+            ]),
+            title,
+        );
+        app.page_size = page.height;
+        let (text, _) = reader::viewport(detail.lines.clone(), page, &mut c.scroll, None);
+        frame.render_widget(text, page);
+        app.targets.push((page, Target::Reader));
+        return;
+    }
+    {
+        let mut action = work::button_row(frame, &mut app.targets, tools, 1);
+        action(
+            if compact {
+                "‹ Chat"
+            } else {
+                "‹ Back to chat"
+            },
+            Target::Key(Esc),
+            SKY,
+        );
+        if c.can_mark() {
+            action(
+                if compact {
+                    " Mark reviewed "
+                } else {
+                    " F4 Mark reviewed "
+                },
+                Target::Catch(Action::Mark),
+                MINT,
+            );
+        }
+        action(
+            if compact { "Refresh" } else { "F5 Refresh" },
+            Target::Key(F(5)),
+            SKY,
+        );
+        if c.period == Period::New && report.last_check.is_some() && (!c.can_mark() || !compact) {
+            action(
+                if compact {
+                    "Undo review"
+                } else {
+                    "F6 Undo review"
+                },
+                Target::Catch(Action::Undo),
+                GOLD,
+            );
+        }
+    }
+    let tabs = row(area, 0);
+    frame.render_widget(Block::default().bg(RAIL), tabs);
+    {
+        let mut tab = work::button_row(frame, &mut app.targets, tabs, tabs.x);
+        for (period, text) in [
+            (Period::New, " New "),
+            (Period::Today, " Today "),
+            (Period::Yesterday, " Yesterday "),
+        ] {
+            tab(
+                text,
+                Target::Catch(Action::Show(period)),
+                if c.period == period { MINT } else { MUTED },
+            );
+        }
+    }
+    let n = report.items.len();
+    let count = if n == 1 {
+        "1 item".to_owned()
+    } else {
+        format!("{n} items")
+    };
+    let caption = if c.period != Period::New {
+        format!("{} · {count} saved", report.day)
+    } else if let Some(last) = &report.last_check {
+        let at = if last.local_time.starts_with(&report.day) {
+            format!("{} today", &last.local_time[11..])
+        } else {
+            last.local_time.clone()
+        };
+        if compact {
+            format!("Since {at}")
+        } else {
+            format!("{n} new since {at}")
+        }
+    } else if report.earlier_undated {
+        "First check · older saves have no time".to_owned()
+    } else {
+        format!("First check   ·   {count}")
+    };
+    if !compact {
+        let mut offset = tabs;
+        offset.x += 32;
+        offset.width -= 32;
+        frame.render_widget(Line::from(caption.as_str().fg(INK)), offset);
+    }
+    let mut list = area;
+    list.y += 1;
+    list.height -= 1;
+    if n == 0 {
+        let title = match c.period {
+            Period::New if report.last_check.is_some() => "You're caught up",
+            Period::New => "No new changes",
+            Period::Today => "No tracked saves today",
+            Period::Yesterday => "No tracked saves yesterday",
+        };
+        let note = if report.earlier_undated && report.last_check.is_none() {
+            "Older saves have no recorded time."
+        } else if c.period == Period::New {
+            "No new saves or newly due tasks."
+        } else {
+            "These dates refer to saves in BRN."
+        };
+        let at = list.height.saturating_sub(2) / 3;
+        frame.render_widget(Line::from(title.fg(MINT).bold()), row(list, at));
+        frame.render_widget(Line::from(note.fg(MUTED)), row(list, at + 1));
+        return;
+    }
+    if compact || list.height >= 7 {
+        let heading = if compact {
+            format!(
+                "{} / {n}   {}",
+                c.index + 1,
+                excerpt(&caption, list.width.saturating_sub(12))
+            )
+        } else if c.period == Period::New && report.items[0].attention.is_some() {
+            "Needs attention first   ·   Select a row to see what changed".into()
+        } else {
+            "Newest saves first   ·   Select a row to see what changed".into()
+        };
+        frame.render_widget(Line::from(heading.fg(MUTED)), row(list, 0));
+        list.y += 1;
+        list.height -= 1;
+    }
+    app.targets.push((list, Target::Reader));
+    draw_list(frame, &mut app.targets, c, list, &mut app.page_size);
+}
+
+fn draw_list(
+    frame: &mut Frame,
+    targets: &mut Vec<(Rect, Target)>,
+    c: &CatchUp,
+    area: Rect,
+    page_size: &mut u16,
+) {
+    let height = if area.height >= 6 { 2 } else { 1 };
+    *page_size = (area.height / height).max(1);
+    let count = usize::from(*page_size);
+    let start = c
+        .index
+        .saturating_sub(count / 2)
+        .min(c.report.items.len().saturating_sub(count));
+    for (i, item) in c.report.items.iter().enumerate().skip(start).take(count) {
+        let hit = Rect::new(
+            area.x,
+            area.y + (i - start) as u16 * height,
+            area.width,
+            height,
+        );
+        let selected = c.index == i;
+        if selected {
+            frame.render_widget(Block::default().bg(FOCUS), hit);
+        }
+        let (kind, color) = headline(item, &c.report.day);
+        let wide = area.width >= 60;
+        let when = item.local_time.as_deref().unwrap_or_default();
+        let when = if when.starts_with(&c.report.day) {
+            &when[11..]
+        } else {
+            when
+        };
+        let kind_width = if wide { 23 } else { 18 };
+        let [left, main, time] = Layout::horizontal([
+            Length(kind_width),
+            Min(1),
+            Length(if wide { 17 } else { 0 }),
+        ])
+        .areas(row(hit, 0));
+        let cursor = if selected { "› " } else { "  " };
+        let caption = if item.work_status.is_some() {
+            &item.title
+        } else {
+            &item.key
+        };
+        frame.render_widget(
+            Line::from(
+                format!("{cursor}{}", excerpt(&kind, kind_width - 3))
+                    .fg(color)
+                    .bold(),
+            ),
+            left,
+        );
+        frame.render_widget(
+            Line::from(excerpt(caption, main.width).fg(INK).bold()),
+            main,
+        );
+        if wide {
+            frame.render_widget(Line::from(when.fg(MUTED)).right_aligned(), time);
+        }
+        targets.push((hit, Target::Catch(Action::Inspect(i))));
+        if height > 1 {
+            let mut hint = row(hit, 1);
+            let margin = if wide { kind_width } else { 2 };
+            hint.x += margin;
+            hint.width -= margin;
+            if let Some(a) = &item.attention
+                && !a.changed_sources.is_empty()
+            {
+                let mut line = Line::from("Changed  ".fg(MUTED));
+                for key in &a.changed_sources {
+                    let left = hint.width.saturating_sub(line.width() as u16);
+                    if left < 2 {
+                        break;
+                    }
+                    let name = key_label(key, left, 0);
+                    let width = Span::raw(&name).width() as u16;
+                    if let Some(index) = c.report.items.iter().position(|r| &r.key == key) {
+                        targets.push((
+                            Rect::new(hint.x + line.width() as u16, hint.y, width, 1),
+                            Target::Catch(Action::Inspect(index)),
+                        ));
+                        line.push_span(name.fg(SKY).underlined());
+                    } else {
+                        line.push_span(name.fg(MUTED));
+                    }
+                    line.push_span("  ");
+                }
+                frame.render_widget(line, hint);
+            } else {
+                frame.render_widget(
+                    Line::from(excerpt(&context(item), hint.width).fg(MUTED)),
+                    hint,
+                );
+            }
+        }
+    }
+}

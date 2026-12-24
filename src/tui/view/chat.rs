@@ -68,57 +68,74 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
 
     let checking = app.pending.is_some();
     let stopping = app.stopping();
-    let mut x = 1;
-    let mut action = |caption: &str, target, color| {
-        let w = Span::raw(caption).width() as u16;
-        if x + w < tools.right() {
-            let item = Rect::new(x, tools.y, w, 1);
-            frame.render_widget(Line::from(caption.fg(color)), item);
-            app.targets.push((item, target));
-            x += w + 3;
+    if app.chat.catchup.is_none() {
+        let mut x = 1;
+        let mut action = |caption: &str, target, color| {
+            let w = Span::raw(caption).width() as u16;
+            if x + w < tools.right() {
+                let item = Rect::new(x, tools.y, w, 1);
+                frame.render_widget(Line::from(caption.fg(color)), item);
+                app.targets.push((item, target));
+                x += w + 3;
+            }
+        };
+        action("Esc Library", Target::Key(Esc), SKY);
+        if !checking {
+            action("My work", Target::Key(F(2)), MINT);
+            if app.chat.history.selection.is_none() {
+                action(
+                    if app.work.unseen {
+                        "Catch up •"
+                    } else {
+                        "Catch up"
+                    },
+                    Target::Key(F(3)),
+                    if app.work.unseen { GOLD } else { SKY },
+                );
+            }
+            if app.chat.history.turns.iter().any(|t| t.pending()) {
+                action("^Q Review", Target::Control('q'), GOLD);
+            }
+            if app
+                .chat
+                .history
+                .last_change
+                .as_ref()
+                .is_some_and(|c| !c.undo)
+            {
+                action("^Z Undo", Target::Control('z'), SKY);
+            }
+            action("^E Edit", Target::Control('e'), SKY);
         }
-    };
-    action("Esc Library", Target::Key(Esc), SKY);
-    if !checking {
-        action("My work", Target::Key(F(2)), MINT);
-        if app.chat.history.turns.iter().any(|t| t.pending()) {
-            action("^Q Review", Target::Control('q'), GOLD);
+        if checking {
+            action(
+                if stopping { "Stopping…" } else { "^X Stop" },
+                Target::Control('x'),
+                ROSE,
+            );
         }
-        if app
-            .chat
-            .history
-            .last_change
-            .as_ref()
-            .is_some_and(|c| !c.undo)
-        {
-            action("^Z Undo", Target::Control('z'), SKY);
+        if !app.chat.history.turns.is_empty() {
+            action("^L Sources", Target::Control('l'), LILAC);
+            if cfg!(target_os = "macos") {
+                action("^Y Copy", Target::Control('y'), SKY);
+            }
+            if !app.chat.follow {
+                action("^B Latest", Target::Control('b'), SKY);
+            }
         }
-        action("^E Edit", Target::Control('e'), SKY);
+        if !checking {
+            action("^R Resume", Target::Control('r'), MUTED);
+            action("^D New", Target::Control('d'), MUTED);
+        }
     }
-    if checking {
-        action(
-            if stopping { "Stopping…" } else { "^X Stop" },
-            Target::Control('x'),
-            ROSE,
-        );
-    }
-    if !app.chat.history.turns.is_empty() {
-        action("^L Sources", Target::Control('l'), LILAC);
-        if cfg!(target_os = "macos") {
-            action("^Y Copy", Target::Control('y'), SKY);
-        }
-        if !app.chat.follow {
-            action("^B Latest", Target::Control('b'), SKY);
-        }
-    }
-    if !checking {
-        action("^R Resume", Target::Control('r'), MUTED);
-        action("^D New", Target::Control('d'), MUTED);
-    }
-
     let reader = inset(center, if narrow { 2 } else { 3 }, 0);
     app.page_size = reader.height;
-    if app.chat.history.turns.is_empty() && app.chat.sending.is_none() && app.chat.error.is_empty()
+    let catching = app.chat.catchup.is_some();
+    if catching {
+        catchup::draw(frame, app, tools, reader);
+    } else if app.chat.history.turns.is_empty()
+        && app.chat.sending.is_none()
+        && app.chat.error.is_empty()
     {
         welcome(frame, app, reader);
     } else {
@@ -127,6 +144,31 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let agent = &app.agent;
     let (message, color) = if !app.notice.is_empty() {
         (label(&app.notice), GOLD)
+    } else if let Some(changes) = &app.chat.catchup {
+        if changes.clock != app.work.clock {
+            ("Library updated · Refresh to include it".into(), GOLD)
+        } else if changes.detail.is_some() && narrow {
+            ("Scroll to read  ·  Esc back".into(), MUTED)
+        } else if changes.detail.is_some() {
+            (
+                "Scroll to read  ·  Esc back  ·  ← → Other changes".into(),
+                MUTED,
+            )
+        } else if changes.period != crate::notes::catchup::Period::New {
+            ("Saved on this local day · browsing only".into(), MUTED)
+        } else if changes.can_mark() {
+            (
+                match changes.report.items.len() {
+                    0 => "Mark reviewed starts here.".into(),
+                    1 => "Only this item · Tasks stay open".into(),
+                    n if narrow => format!("Marks all {n} · Tasks stay open"),
+                    n => format!("Mark reviewed covers all {n} items. Tasks stay open."),
+                },
+                MUTED,
+            )
+        } else {
+            ("Type a question or return to chat.".into(), MUTED)
+        }
     } else if checking {
         let opened = app.progress.opened.load(Ordering::Relaxed);
         let pages = app.progress.pages.load(Ordering::Relaxed);
@@ -176,7 +218,13 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         "Follow up"
     };
-    let caption = if narrow {
+    let caption = if let Some(item) = app.chat.catchup.as_ref().and_then(|c| c.focus()) {
+        format!(
+            "Ask about {}  ·  {}",
+            key_label(&item.key, bar.width, 27),
+            agent.name
+        )
+    } else if narrow {
         format!("{field}  ·  {}", agent.name)
     } else {
         format!(
@@ -186,8 +234,22 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     controls::editor(frame, app, bar, caption, LILAC);
     let mut hints = Line::default();
-    let send = if checking { "Waiting" } else { "Send" };
-    let actions = [
+    let send = if checking {
+        "Waiting"
+    } else if app.chat.draft.text.is_empty()
+        && app
+            .chat
+            .catchup
+            .as_ref()
+            .is_some_and(|c| c.report.items.is_empty())
+    {
+        "Chat"
+    } else if catching && app.chat.draft.text.is_empty() {
+        "Open"
+    } else {
+        "Send"
+    };
+    let mut actions = vec![
         ("Enter", send, Target::Key(Enter)),
         ("Tab", "Agent", Target::Key(Tab)),
         ("^O", "Scope", Target::Control('o')),
@@ -203,8 +265,17 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         ),
         ("^C", "Quit", Target::Control('c')),
     ];
+    if let Some(c) = &app.chat.catchup
+        && !c.report.items.is_empty()
+    {
+        let detail = c.detail.is_some();
+        if detail || c.report.items.len() > usize::from(app.page_size) {
+            actions.insert(1, ("↓", "More", Target::Key(PageDown)));
+            actions.insert(2, ("↑", "Up", Target::Key(PageUp)));
+        }
+    }
     for (key, name, target) in actions {
-        let width = (key.len() + name.len() + 1) as u16;
+        let width = (Span::raw(key).width() + name.len() + 1) as u16;
         let x = hints.width() as u16 + 1;
         if x + width >= footer.width {
             continue;
@@ -217,7 +288,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
-    let empty = app.keys.is_empty() && app.query.is_none();
+    let empty = app.keys.is_empty() && app.query.is_none() && !app.work.unseen;
     let first = area.height.saturating_sub(9) / 3;
     let title = if empty {
         "Welcome to BRN 2"
@@ -240,19 +311,25 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
             ("Track a task", Target::Work(crate::tui::work::Action::Add)),
         ]
     } else {
-        [
-            "What’s happening?",
-            "What needs my attention?",
-            if app.chat.history.selection.is_none()
-                && app.work.items.iter().any(|r| r.outstanding())
-            {
-                "What am I waiting for?"
+        let last = if app.chat.history.selection.is_none()
+            && app.work.items.iter().any(|r| r.outstanding())
+        {
+            "What am I waiting for?"
+        } else {
+            "Which decisions are still open?"
+        };
+        vec![
+            ("What’s happening?", Target::Suggestion("What’s happening?")),
+            if app.chat.history.selection.is_none() {
+                ("What changed since I last checked?", Target::Key(F(3)))
             } else {
-                "Which decisions are still open?"
+                (
+                    "What needs my attention?",
+                    Target::Suggestion("What needs my attention?"),
+                )
             },
+            (last, Target::Suggestion(last)),
         ]
-        .map(|question| (question, Target::Suggestion(question)))
-        .to_vec()
     };
     let mut at = first + if area.height > 5 { 3 } else { 2 };
     for (text, target) in suggestions {

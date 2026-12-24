@@ -76,6 +76,9 @@ impl Scope {
         let key = note["key"].as_str().unwrap().to_owned();
         let mut visible = json!({"key":key, "revision":note["revision"]});
         visible["text"] = note["text"].take();
+        if let Some(saved) = note.get("saved_local") {
+            visible["saved_local"] = saved.clone();
+        }
         if let Some(status) = note.get("work_status") {
             visible["work_status"] = status.clone();
         }

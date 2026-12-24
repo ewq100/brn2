@@ -1,5 +1,6 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
 mod agents;
+mod catchup;
 mod chat;
 mod clipboard;
 mod imports;
@@ -732,6 +733,9 @@ impl<'a> App<'a> {
             Kind::WorkVersion(versions) => {
                 self.choose_work_version(versions[picker.matches[picker.selected]])
             }
+            Kind::Saves(key, versions) => {
+                self.follow(self.opened_link(&key, versions[picker.matches[picker.selected]])?)?;
+            }
             Kind::FindWork(keys) => self.select_work(&keys[picker.matches[picker.selected]])?,
             Kind::Passages {
                 key,
@@ -824,7 +828,11 @@ impl<'a> App<'a> {
                 return Ok(None);
             }
             if self.page == Page::Chat {
-                self.chat.scroll_by(down, 3);
+                if let Some(c) = &mut self.chat.catchup {
+                    c.wheel(down);
+                } else {
+                    self.chat.scroll_by(down, 3);
+                }
                 return Ok(None);
             }
             if self.prompt.is_some() {
@@ -862,6 +870,7 @@ impl<'a> App<'a> {
         } else if event.kind == MouseEventKind::Down(MouseButton::Left) {
             match target {
                 Some(Target::Key(key)) => return Ok(Some(key.into())),
+                Some(Target::Catch(action)) => self.catch_action(action)?,
                 Some(Target::Work(action)) => {
                     self.work_action(action, event.column - hit.unwrap().0.x)?
                 }
@@ -1423,6 +1432,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
                                 Some((
                                     _,
                                     view::Target::Citation(..)
+                                        | view::Target::Catch(catchup::Action::Inspect(_))
                                         | view::Target::SuggestionReview(_)
                                         | view::Target::WorkSource { .. }
                                 ))
@@ -1454,6 +1464,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
                                 Some((
                                     _,
                                     view::Target::Reader
+                                        | view::Target::Catch(catchup::Action::Inspect(_))
                                         | view::Target::WorkSource { .. }
                                         | view::Target::Citation(..)
                                         | view::Target::SuggestionReview(_)
@@ -1462,7 +1473,10 @@ fn run(app: &mut App) -> std::io::Result<()> {
                             && let Some((rect, _)) = app
                                 .targets
                                 .iter()
-                                .find(|(_, t)| matches!(t, view::Target::Reader))
+                                .find(|(rect, t)| {
+                                    matches!(t, view::Target::Reader)
+                                        && rect.contains((mouse.column, mouse.row).into())
+                                })
                                 .copied() =>
                     {
                         // Defer focus until release. Focusing can hide the sidebar

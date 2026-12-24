@@ -332,13 +332,22 @@ appears. Both clients handled a new receipt and its withdrawal in the
 [live exercise](tests/eval/RESULTS.md#tracking-delivery). A dated task
 is a local record. BRN does not send anything on the owner's behalf.
 
-Next, answer “What changed since I last checked?” Start with a programme
-edit, a corrected receipt and a follow-up that became due overnight.
-Store the time of each new revision and distinguish it from the date a
-source reports. Leave unknown times on earlier notes unknown. Establish
-what counts as seen before saving a last-seen position. Test a restart,
-a new change during review and a day with nothing to report. Keep the
-question prompt usable throughout.
+[0.6.0](CHANGELOG.md) answers “What changed since I last checked?” in
+[Catch up](README.md#catch-up) and in a Library question. The owner marks
+one frozen list reviewed. Saves that arrive later remain new. The review
+point uses save order and the local calendar for due dates. An event
+described in a source has its own date. Earlier unknown times remain
+unknown. **Quote change** lets the owner put earlier wording into an
+editable question. See the [restart and overnight cases](tests/changes.rs)
+and [both live clients](tests/eval/RESULTS.md#catching-up).
+
+Next, try the [North Pier journey](#friday-at-north-pier-cinema) with
+someone who usually avoids Terminal. See whether they can find a change,
+ask a follow-up, compare the evidence, copy a sentence and get back to
+their draft using the mouse. Start the next development pass with the
+first place they get stuck. Then try the same sequence with a busy
+inbox. Can the owner see which change matters when many files arrive
+together? Use the result to decide whether Catch up needs a filter.
 
 Keep distribution verification separate. Rehearse the [first-run guide](GETTING_STARTED.md)
 on another Mac with its own library, Send to BRN, a scanned document, a

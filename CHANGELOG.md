@@ -11,6 +11,25 @@ Run the release checks, record the changes here and tag the tested commit
 as `vMAJOR.MINOR.PATCH`. Keep published tags fixed. During development
 include the commit from `git rev-parse --short HEAD` in bug reports.
 
+## 0.6.0 · 24 December 2026
+
+- **Catch up** opens beside the question prompt. Click it or press **F3**
+  to see new saves, due follow-ups, changed evidence and affected notes.
+  Inspect the exact change, read an intermediate save or ask about it.
+  **Today** and **Yesterday** use the Mac’s local calendar.
+- **Mark reviewed** records the list you opened. Newer changes remain
+  for next time. **Undo review** restores the previous point. Opening
+  a record, asking a question or quitting never marks the list.
+- Library questions give Codex and Kiro a count and up to ten entries
+  from the review list. Clients still read only current text. **Quote
+  change** puts the old and new lines into an editable question for you
+  to send. Selected-note chats have no library-wide review context.
+- `brn2 changes` supports scripts. `sources` now returns `recorded_at`
+  in UTC. History and Sources show local save times. Back up your
+  library and open it normally. BRN starts a revision log and keeps
+  review points in the same SQLite backup. It preserves earlier task
+  timestamps and leaves unknown save times unknown.
+
 ## 0.5.0 · 24 December 2026
 
 - **My work** shows what you owe, who owes the next step, follow-up

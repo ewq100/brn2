@@ -131,6 +131,21 @@ def exercise(binary, sample, root, package=None):
         show(b"\x13", b"Recorded")
         assert brn("work")["outstanding"] == 0
         show(b"\x1b", b"Next?")
+        # A save in a second process must remain new after marking a frozen
+        # list. The still-unsent question must survive the round trip.
+        show(b"\x1bOR", b"Mark reviewed")  # F3
+        assert brn("changes")["last_check"] is None
+        subprocess.run([binary, "save", "Bulletin", "0"], env=env, cwd=root,
+                       input=b"Later edition", check=True, stdout=subprocess.PIPE, timeout=10)
+        show(b"\x1bOS", b"Bulletin")  # F4
+        assert [r["key"] for r in brn("changes")["items"]] == ["Bulletin"]
+        show(b"\x1bOS", b"caught up")
+        checkpoint = brn("changes")["last_check"]
+        show(b"\x1b[17~", b"Bulletin")  # F6
+        assert brn("changes")["last_check"]["id"] != checkpoint["id"]
+        show(b"\x1b", b"Library")
+        show(b"\x03", b"Quit again")
+        print("Review, a concurrent save, undo and the question draft passed.")
         show(b"\x15\x1b", b"History")
         print("Edited and undid a passage from chat. Draft and original file survived.")
 
@@ -155,6 +170,7 @@ def exercise(binary, sample, root, package=None):
         app = launch(package / "Open BRN 2.command" if package else binary)
         show(b"", b"Ask")
         saved = brn("work", "show", job["key"])
+        assert "Bulletin" in [r["key"] for r in brn("changes")["items"]]
         assert saved["status"] == "done" and saved["completion"]["note"] == "Handed over in person"
         print("Tracked and closed a task from chat. Draft and completion survived.")
         show(b"\x1b", b"Library")
@@ -172,6 +188,9 @@ def exercise(binary, sample, root, package=None):
             show(b"\x1bOQ", b"Waiting")
             [example] = root.glob("brn2.*/North Pier")
             assert brn("--data-dir", example, "work")["outstanding"] == 3
+            sample_changes = brn("--data-dir", example, "changes")
+            assert {r["key"] for r in sample_changes["items"]} == {"Credits", "Supplier", "Port notice"}
+            assert sample_changes["items"][-1]["previous"] == 1
             assert brn("work")["outstanding"] == 0
             show(b"\x1b", b"Ask")
             show(b"\x1b", b"History")

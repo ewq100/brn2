@@ -2,7 +2,8 @@
 
 A personal terminal workspace. Ask a question, follow up, open the exact
 records behind an answer and return to what you were typing. Capture notes,
-email and PDFs, write cited articles and [track what you owe or who owes you a reply](#track-work-and-delivery).
+email and PDFs, [catch up on changes](#catch-up), write cited articles and
+[track what you owe or who owes you a reply](#track-work-and-delivery).
 Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
 The separate Mac app remains parked.
 
@@ -11,7 +12,7 @@ for changes and the corresponding Git tags.
 
 ## Start on macOS
 
-In the Mac package, double-click **Try BRN 2 0.5.0.command** for the
+In the Mac package, double-click **Try BRN 2 0.6.0.command** for the
 fictional demo, or **Open BRN 2.command** for your library. The package
 has an ad hoc signature and macOS may block a downloaded copy.
 
@@ -47,8 +48,9 @@ is used until you send a request. From your own library, run `brn2`.
 
 ### Ask and follow up
 
-Start typing immediately. Click a suggested question to fill the prompt or
-paste a draft. **Enter** sends to the displayed client. By default the client
+Start typing immediately or paste a draft. **What changed since I last
+checked?** opens [Catch up](#catch-up) locally. The other suggestions
+fill the prompt. **Enter** sends your draft to the displayed client. By default the client
 can **search and read all current notes and inspect PDF pages** in this
 library. **Ctrl+O** narrows the scope to one note or the notes you marked.
 A change of scope starts a fresh conversation. The typed draft stays visible.
@@ -68,6 +70,7 @@ to return, then type another question.
 | Ctrl+E | Edit a document in this scope. Use End to reach the end of the question line. |
 | Ctrl+Q | Review a suggested edit or task. Choose one if there are several. |
 | F2 | Open My work. Press again to return to the same draft. |
+| F3 | Open Catch up for the library. Press again to return to the same draft. |
 | Ctrl+Z | Review undo of the last edit made in this conversation. |
 | Ctrl+L | Show revisions opened across this conversation, newest turn first. Includes wrapped citations. |
 | Ctrl+G / Ctrl+Y | Preview the last reply’s inspected images / copy its Markdown on Mac. |
@@ -89,6 +92,63 @@ To use several notes, press **Esc**, mark them with **Space**, then
 and each turn uses their current revisions. A single selected-note question
 with **a** also offers **f** to follow up in a temporary chat with that
 selection. Browsing a link or changing the library cursor never adds access.
+
+### Catch up
+
+Click **Catch up** above the question. A dot means there’s something new.
+The list works offline. In the demo open **Port notice** to see the last
+ferry move from 23:10 to 22:40. Click **Before** or **Open** to read the
+actual versions. **Back** returns to the same place. When one note has
+several saves, **All saves** opens individual versions, including an
+intermediate change that was later undone.
+
+The **New** list puts changed evidence and newly due tasks first. A
+follow-up can appear overnight without a new edit. A correction can affect
+a completion record, a guide based on the correction’s source and a reply
+based on the guide. Click an underlined source to inspect what changed.
+**My work** opens a task’s current record. The original completion stays
+in its history.
+
+**Mark reviewed** covers every item in the list you opened, including
+rows below the screen. A save that arrives while you read stays new.
+**Refresh** includes later saves before you mark. **Undo review** restores
+the previous review point. Neither action closes tasks or resolves stale
+evidence. The review point belongs to the library, including when you
+choose to mark from a temporary chat. Asking a question, opening a note
+and quitting all leave it alone.
+
+**Today** and **Yesterday** show saves on the Mac’s local calendar.
+They never mark anything. The times in **History** and **Sources** are
+when BRN saved a revision. A message can report a much earlier event.
+The first review includes saves tracked since installing this version and
+open tasks already due. BRN leaves unknown times on earlier notes blank.
+
+Type a question here at any time. With a change open, “What does this
+affect?” gives the client the visible note’s name and revision numbers.
+It can read current records. To include earlier wording, click **Quote
+change**. This inserts the removed and added lines in your editable
+draft. **Remove quote** takes out an intact quote. Nothing leaves BRN
+until you send the question. Like other typed text, the quote goes to
+the chosen client and becomes part of a saved chat. For comparisons
+over 8 KiB, select and copy just the lines you need.
+[Restricted chats](#evidence-access) have no library-wide Catch up.
+
+| While catching up | Keyboard |
+| --- | --- |
+| Select, inspect, return | With an empty prompt use ↑ or ↓ and Enter. Esc goes back. |
+| Browse days or adjacent changes | ← or → with an empty prompt. |
+| Scroll with a draft | Page Up or Page Down. |
+| Mark the New list, refresh, undo review | F4, F5, F6. |
+| Read the older version, the displayed version or all saves | F7, F8, F9 in the comparison. |
+| Add or remove a quote | F10 in the comparison. |
+
+For scripts, `brn2 changes` returns the list, a `last_check` and a
+`mark` token. Pass that exact token to `brn2 changes mark TOKEN` after
+reviewing the list. The result contains an `id` for `brn2 changes undo ID`.
+If another window already moved the review point, reopen the list
+(exit 3). `brn2 changes today` and `brn2 changes yesterday` return
+read-only lists. `brn2 sources KEY [REV]` includes the save time in UTC
+or `null` when unknown.
 
 ### Edit from a conversation
 
@@ -545,6 +605,8 @@ Use `./check-knowledge --edit` for six paid turns covering a what-if,
 suggestion, explicit application and delivery check in both directions.
 `./check-knowledge --work` uses five turns per client to check ownership,
 follow-up dates, a task suggestion, two receipts and a correction.
+`./check-knowledge --changes` uses two turns per client to check an
+overnight follow-up, a new programme, a corrected receipt and a quiet review.
 
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
@@ -688,7 +750,11 @@ note search, article sources and the attention list.
 In library scope, the client gets a count, names of recent notes, the brief
 if present, up to ten names with stale inputs and an outstanding count
 with up to 30 task keys and statuses in My work order. Longer lists include
-the total waiting count and a partial-list warning. BRN tells the client
+the total waiting count and a partial-list warning. The client also sees
+the review point, the count of new items and up to ten entries with
+keys, versions, save times and attention labels. A question from a
+day view includes that day's own index with the same limit. Each index
+indicates whether it’s partial. BRN tells the client
 whether it has the complete list of names. Search can reach older
 records. It returns up to 40 matches at a time and indicates truncation.
 Only the text of notes the client opens is returned by read. A source

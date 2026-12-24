@@ -3,6 +3,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
+pub mod catchup;
 mod changes;
 mod conversations;
 mod links;
@@ -48,6 +49,8 @@ pub enum Edit {
 
 pub struct Note {
     pub revision: i64,
+    pub recorded_at: Option<String>,
+    pub saved_local: Option<String>,
     pub text: String,
     pub inputs: Vec<Input>,
     pub file: Option<String>,
@@ -106,6 +109,23 @@ impl Notes {
             revision INTEGER NOT NULL,
             body TEXT NOT NULL,
             PRIMARY KEY (key, revision)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS revision_log (
+            id INTEGER PRIMARY KEY,
+            key TEXT NOT NULL, revision INTEGER NOT NULL,
+            recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            UNIQUE (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES revisions
+        ) STRICT;
+        CREATE TRIGGER IF NOT EXISTS log_revision AFTER INSERT ON revisions
+        BEGIN
+            INSERT INTO revision_log (key,revision) VALUES (NEW.key,NEW.revision);
+        END;
+        CREATE TABLE IF NOT EXISTS reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            through INTEGER NOT NULL,
+            as_of TEXT NOT NULL,
+            day TEXT NOT NULL
         ) STRICT;
         CREATE TABLE IF NOT EXISTS work_records (
             key TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -274,16 +294,19 @@ impl Notes {
     }
 
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
-        let (revision, text, file, hash, pdf, is_article, provenance, work_data) = tx
+        let (revision, text, file, hash, pdf, is_article, provenance, work_data,recorded_at,saved_local) = tx
             .query_row(
                 "SELECT revision, body, path, hash, attachment, pages, automatic,
-                        articles.key IS NOT NULL, details, work_records.data
+                        articles.key IS NOT NULL, details, work_records.data,
+                        coalesce(l.recorded_at,work_records.recorded_at),
+                        strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,work_records.recorded_at),'localtime')
                  FROM revisions LEFT JOIN imports USING (key,revision)
                  LEFT JOIN mail_sources USING (key,revision)
                  LEFT JOIN pdf_documents USING (key,revision)
                  LEFT JOIN articles USING (key,revision)
                  LEFT JOIN article_provenance USING (key,revision)
                  LEFT JOIN work_records USING (key,revision)
+                 LEFT JOIN revision_log l USING(key,revision)
                  WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
                 params![key, at],
                 |row| {
@@ -315,6 +338,8 @@ impl Notes {
                         row.get(7)?,
                         provenance,
                         row.get(9)?,
+                        row.get(10)?,
+                        row.get(11)?,
                     ))
                 },
             )
@@ -343,6 +368,8 @@ impl Notes {
         let work_status = work::Work::read_status(work_data, inputs.iter().any(|i| i.stale))?;
         Ok(Note {
             revision,
+            recorded_at,
+            saved_local,
             text,
             inputs,
             file,
@@ -624,7 +651,8 @@ impl Notes {
                             }
                         }
                         tx.execute(
-                            "INSERT INTO work_records (key,revision,data) VALUES (?1,?2,?3)",
+                            "INSERT INTO work_records (key,revision,data,recorded_at)
+                             SELECT key,revision,?3,recorded_at FROM revision_log WHERE key=?1 AND revision=?2",
                             params![key, next, serde_json::to_string(work).unwrap()],
                         )?;
                     }

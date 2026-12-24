@@ -12,6 +12,14 @@ l / h           Compare evidence or see task history
 v / p           View the document or receipt on record
 Ctrl S / Esc    Save a form or go back
 
+CATCH UP IN CHAT
+F3              See changes · F3 again returns
+↑ ↓   Enter     Choose and inspect with an empty prompt
+← →             Switch day or move between changes
+F4 / F5 / F6    Mark reviewed, refresh or undo a review
+F7 / F8 / F9    Before, open or browse individual saves
+F10             Quote changed lines in the draft
+
 NAVIGATE
 :   Ctrl P      Search commands
 @               Open a note by name
@@ -274,6 +282,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         } else if app.page == Page::History {
             let old = app.history.as_ref().unwrap();
             subtitle = format!("v{} of {}  ·  Read only", old.revision, note.revision);
+            lines.push_line(saved_at(old));
             if old.change.is_some() {
                 writing_details(old, &mut lines, false);
                 lines.push_line("");
@@ -736,11 +745,20 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
     format!("Check facts  /  {title}")
 }
 
+fn saved_at(note: &crate::notes::Note) -> Line<'static> {
+    let text = match &note.saved_local {
+        Some(at) => format!("Saved in BRN {at} · local time"),
+        None => "Save time unknown".into(),
+    };
+    Line::from(text.fg(MUTED))
+}
+
 pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
     let mut lines = Text::default();
     let Some(note) = &app.note else {
         return lines;
     };
+    lines.push_line(saved_at(note));
     if note.is_article || note.change.is_some() {
         writing_details(note, &mut lines, false);
         lines.push_line("");
@@ -811,34 +829,39 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
                 lines.push_line("No visible text changes.".fg(MUTED))
             }
             (Ok(old), Ok(new)) => {
-                let diff = TextDiff::configure()
-                    .timeout(std::time::Duration::from_millis(100))
-                    .diff_lines(&old, &new);
-                for group in diff.grouped_ops(1) {
-                    let Some(first) = group.iter().find(|op| op.tag() != DiffTag::Equal) else {
-                        continue;
-                    };
-                    let at = if first.tag() == DiffTag::Delete {
-                        format!("  Previous line {}", first.old_range().start + 1)
-                    } else {
-                        format!("  Line {}", first.new_range().start + 1)
-                    };
-                    lines.push_line(at.fg(MUTED));
-                    for change in group.iter().flat_map(|op| diff.iter_changes(op)) {
-                        let (prefix, color) = match change.tag() {
-                            ChangeTag::Delete => ("−", ROSE),
-                            ChangeTag::Insert => ("+", MINT),
-                            ChangeTag::Equal => (" ", MUTED),
-                        };
-                        lines.push_line(
-                            format!("{prefix} {}", change.value().trim_end_matches('\n')).fg(color),
-                        );
-                    }
-                }
+                diff_lines(&mut lines, &old, &new, true);
             }
             (Err(e), _) | (_, Err(e)) => lines.push_line(crate::storage(e).2.fg(GOLD)),
         }
         lines.push_line("");
     }
     lines
+}
+
+pub(super) fn diff_lines(lines: &mut Text<'static>, old: &str, new: &str, context: bool) {
+    let diff = TextDiff::configure()
+        .timeout(std::time::Duration::from_millis(100))
+        .diff_lines(old, new);
+    for group in diff.grouped_ops(usize::from(context)) {
+        let Some(first) = group.iter().find(|op| op.tag() != DiffTag::Equal) else {
+            continue;
+        };
+        let at = if first.tag() == DiffTag::Delete {
+            format!("  Previous line {}", first.old_range().start + 1)
+        } else {
+            format!("  Line {}", first.new_range().start + 1)
+        };
+        if context || !lines.lines.is_empty() {
+            lines.push_line(at.fg(MUTED));
+        }
+        for change in group.iter().flat_map(|op| diff.iter_changes(op)) {
+            let (prefix, color) = match change.tag() {
+                ChangeTag::Delete => ("−", ROSE),
+                ChangeTag::Insert => ("+", MINT),
+                ChangeTag::Equal => (" ", MUTED),
+            };
+            lines
+                .push_line(format!("{prefix} {}", change.value().trim_end_matches('\n')).fg(color));
+        }
+    }
 }

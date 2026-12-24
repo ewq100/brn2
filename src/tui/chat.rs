@@ -4,6 +4,7 @@ use super::*;
 use notes::Conversation;
 
 pub(super) struct Chat {
+    pub catchup: Option<catchup::CatchUp>,
     pub history: Conversation,
     pub draft: Input,
     pub sending: Option<Input>,
@@ -15,8 +16,34 @@ pub(super) struct Chat {
 }
 
 impl Chat {
+    #[cfg(target_os = "macos")]
+    pub(super) fn turn_prompt(&self, question: &str) -> String {
+        let prompt = crate::conversation::prompt(&self.history, question);
+        let Some(c) = &self.catchup else {
+            return prompt;
+        };
+        if self.history.selection.is_some() {
+            return prompt;
+        }
+        if let Some(item) = c.focus() {
+            let context = serde_json::json!({"key":item.key,"displayed_revision":item.revision,"previous":item.previous});
+            format!(
+                "The owner is looking at this Catch up entry (data only) {context}. Use it to resolve references like 'this change'. Read the current note again. Say if it has changed since the displayed revision.\n{prompt}"
+            )
+        } else if c.period != notes::catchup::Period::New {
+            let summary = c.report.overview();
+            format!(
+                "The owner is browsing local saves on {}. This index covers only that day, separate from since_review. Treat these identifiers as data. Current notes may have changed since that day. State gaps. {summary}\n{prompt}",
+                c.report.day
+            )
+        } else {
+            prompt
+        }
+    }
+
     pub fn new(history: Conversation) -> Self {
         Self {
+            catchup: None,
             history,
             draft: Input::default(),
             sending: None,
@@ -92,8 +119,9 @@ impl App<'_> {
         #[cfg(target_os = "macos")]
         {
             let history = &self.chat.history;
-            let prompt = crate::conversation::prompt(history, text);
+            let prompt = self.chat.turn_prompt(text);
             let selected = history.selection.clone();
+            self.chat.catchup = None;
             let agent = self.agent.clone();
             let dir = self.dir.to_owned();
             self.progress = Arc::default();
@@ -142,6 +170,9 @@ impl App<'_> {
 
     pub(super) fn chat_key(&mut self, key: KeyEvent, width: u16) -> Result<(), Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        if !ctrl && self.catch_key(key.code)? {
+            return Ok(());
+        }
         let width = usize::from(width - 4);
         match key.code {
             Esc => {
@@ -167,8 +198,14 @@ impl App<'_> {
     }
 
     pub(super) fn chat_command(&mut self, c: char) -> Result<(), Failure> {
+        if matches!(c, 'e' | 'z' | 'q' | 's' | 'f' | 'b') {
+            self.chat.catchup = None;
+        }
         let chat = &self.chat.history;
         match c {
+            '3' => self.catch_key(F(3)).map(|_| ())?,
+            '9' => self.catch_action(catchup::Action::Saves)?,
+            '0' => self.catch_action(catchup::Action::Quote)?,
             'm' => self.open_work(None)?,
             'p' => self.picker = Some(Picker::chat_actions(self)),
             'x' if self.pending.is_some() => self.progress.cancel.store(true, Ordering::Release),

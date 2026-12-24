@@ -7,11 +7,13 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Wrap},
 };
+mod catchup;
 mod chat;
 mod controls;
 mod reader;
 mod review;
 mod work;
+pub(super) use catchup::change_detail;
 pub(super) use reader::sources;
 
 const PAPER: Color = Color::Indexed(233);
@@ -48,6 +50,7 @@ fn light(color: Color) -> Color {
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
+    Catch(super::catchup::Action),
     Work(super::work::Action),
     WorkSource { entry: Option<usize>, proof: bool },
     Key(KeyCode),

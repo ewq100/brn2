@@ -16,6 +16,18 @@ fn cells(g: &str) -> usize {
 }
 
 impl Input {
+    // Keep the cursor in the question. A quote is ordinary editable text.
+    pub fn toggle_quote(&mut self, quote: &str) -> bool {
+        if let Some(before) = self.text.strip_suffix(quote) {
+            self.text.truncate(before.len());
+            self.cursor = self.cursor.min(self.text.len());
+            false
+        } else {
+            self.text.push_str(quote);
+            true
+        }
+    }
+
     pub fn insert(&mut self, text: &str) {
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();

@@ -30,7 +30,7 @@ fn button(
     }
 }
 
-fn button_row<'a>(
+pub(super) fn button_row<'a>(
     frame: &'a mut Frame,
     targets: &'a mut Targets,
     area: Rect,

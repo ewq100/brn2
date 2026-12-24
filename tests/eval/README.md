@@ -162,3 +162,19 @@ three times. Change the records between turns.
 The test checks actual opens, citations, selected words, task state and
 revision numbers. Read the answers for contradictions as well. This
 journey is separate from the 50-case evaluation.
+
+## Catching up
+
+Run `./check-knowledge --changes codex` or `./check-knowledge --changes kiro`
+on a signed-in Mac. Omitting the client runs both, two subscription
+turns each in independent fictional libraries. The test moves the review
+point to the previous day, edits a programme and corrects its receipt.
+The transcript follow-up becomes due without a task edit.
+
+Ask “What changed since I last checked?” The test checks the four
+actual opens, the time, the failed delivery and the name Lina. It also
+checks that the question leaves the list alone. Mark the frozen list and
+ask again. Both tasks should stay open and the client should report no
+new changes. Read the answers to check attribution and dates. The word
+checks are only a smoke test. This exercise is separate from the
+50-task evaluation.

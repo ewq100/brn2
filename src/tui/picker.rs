@@ -9,6 +9,7 @@ pub(super) enum Kind {
     Documents,
     WorkNote(Vec<super::notes::work::Source>),
     WorkVersion(Vec<i64>),
+    Saves(String, Vec<i64>),
     FindWork(Vec<String>),
     Passages {
         key: String,
@@ -32,6 +33,33 @@ pub(super) struct Picker {
 impl Picker {
     pub fn chat_actions(app: &App) -> Self {
         let mut actions = vec![('m', "My work · tasks and follow-ups")];
+        if let Some(c) = &app.chat.catchup
+            && let Some(detail) = &c.detail
+        {
+            if let Some(q) = &detail.quote {
+                actions.push((
+                    '0',
+                    if app.chat.draft.text.ends_with(q) {
+                        "Remove quote from question"
+                    } else {
+                        "Quote change in question"
+                    },
+                ));
+            }
+            if c.focus().is_some_and(|item| item.saves > 1) {
+                actions.push(('9', "All saves in this change"));
+            }
+        }
+        if app.pending.is_none() && app.chat.history.selection.is_none() {
+            actions.push((
+                '3',
+                if app.chat.catchup.is_some() {
+                    "Back to conversation"
+                } else {
+                    "Catch up · what changed since I last checked?"
+                },
+            ));
+        }
         if !app.chat.history.turns.is_empty() {
             actions.extend([
                 ('l', "Inspect opened sources"),

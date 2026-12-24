@@ -225,6 +225,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
     } else if app.page == Page::Linked {
         let origin = match app.trail.as_slice() {
             trail if app.work.depth == Some(trail.len().saturating_sub(1)) => "My work",
+            [visit] if visit.from == Page::Chat && app.chat.catchup.is_some() => "Catch up",
             [visit] if visit.from == Page::Chat => "chat",
             [visit] if visit.from == Page::Answer => "answer",
             [.., previous, _] => &previous.link.key,
@@ -453,6 +454,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         Kind::WorkNote(_) => "Choose document",
         Kind::WorkVersion(_) => "Version covered",
+        Kind::Saves(..) => "Saves · local time",
         Kind::FindWork(_) => "Find work",
         Kind::Passages { .. } => "Choose a passage",
         Kind::Suggestions(_) => "Review a suggestion",

@@ -39,6 +39,9 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 tui [CAPTURE_DIR]
   brn2 shell
   brn2 resume
+  brn2 changes [today | yesterday]
+  brn2 changes mark TOKEN  (use the mark from a changes report)
+  brn2 changes undo REVIEW_ID
   brn2 work [list | show KEY | history KEY]
   brn2 work add KEY STEP [--waiting NAME] [--by YYYY-MM-DD] [--document KEY]
   brn2 work edit KEY BASE STEP [same options as add]
@@ -236,6 +239,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                     .report(json!({})),
             );
         }
+        ("changes", _) => return notes::catchup::run(&mut open()?, args),
         ("work", _) => return notes::work::run(&mut open()?, args),
         ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
         ("resume", []) => {
@@ -371,7 +375,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let note = db.read(key, at).map_err(storage)?;
             if command == "sources" {
                 let inputs: Vec<_> = note.inputs.iter().map(input_json).collect();
-                let mut sources = json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file});
+                let mut sources = json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file, "recorded_at":note.recorded_at});
                 if note.is_article {
                     sources["provenance"] = json!(note.provenance);
                 }

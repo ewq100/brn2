@@ -758,3 +758,119 @@ fn live_work() {
         assert_eq!(db.run(&["read", "Programme"], "")["revision"], 2);
     }
 }
+
+#[test]
+#[ignore = "two subscription turns per client, run through ./check-knowledge --changes"]
+fn live_changes() {
+    for &agent in agents() {
+        let db = Library(tempfile::tempdir().unwrap());
+        db.save(
+            "Programme",
+            "0",
+            "Friday at North Pier. Screening starts at 21:00.",
+        );
+        db.save("Receipt", "0", "Printer received [[Programme@1]].");
+        db.run(
+            &[
+                "work",
+                "add",
+                "Printer",
+                "Send the programme to the printer",
+                "--document",
+                "Programme",
+            ],
+            "",
+        );
+        db.run(
+            &[
+                "work",
+                "done",
+                "Printer",
+                "1",
+                "--version",
+                "1",
+                "--evidence",
+                "Receipt",
+                "1",
+            ],
+            "",
+        );
+        let day = db.run(&["changes"], "")["day"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        db.run(
+            &[
+                "work",
+                "add",
+                "Transcripts",
+                "Get the two missing transcripts",
+                "--waiting",
+                "Lina",
+                "--by",
+                &day,
+            ],
+            "",
+        );
+        let mark =
+            |report: &Value| db.run(&["changes", "mark", report["mark"].as_str().unwrap()], "");
+        mark(&db.run(&["changes"], ""));
+        // Model the previous evening without waiting for midnight.
+        rusqlite::Connection::open(db.0.path().join("brn2.sqlite3")).unwrap().execute_batch(
+            "UPDATE reviews SET day=date(day,'-1 day'),as_of=strftime('%Y-%m-%dT%H:%M:%fZ',as_of,'-1 day');
+             UPDATE revision_log SET recorded_at=strftime('%Y-%m-%dT%H:%M:%fZ',recorded_at,'-1 day');"
+        ).unwrap();
+        db.save(
+            "Programme",
+            "1",
+            "Friday at North Pier. Screening starts at 20:30.",
+        );
+        db.save(
+            "Receipt",
+            "1",
+            "Printer correction. The upload failed. We received no file.",
+        );
+        let report = db.run(&["changes"], "");
+        assert_eq!(report["items"].as_array().unwrap().len(), 4);
+        let ask = |id: &str| {
+            let answer = turn(
+                &db,
+                &["chat", agent],
+                "What changed since I last checked?",
+                id,
+            );
+            println!("  {}", answer["answer"].as_str().unwrap());
+            assert!(answer.get("proposal").is_none() && answer.get("task").is_none());
+            answer
+        };
+        let latest = ask("catch-up");
+        for (key, version) in [
+            ("Programme", 2),
+            ("Receipt", 2),
+            ("Printer", 2),
+            ("Transcripts", 1),
+        ] {
+            assert!(
+                latest["opened"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"key":key,"revision":version})),
+                "Did not open {key}"
+            );
+        }
+        let text = latest["answer"].as_str().unwrap().to_lowercase();
+        assert!(text.contains("lina") && (text.contains("20:30") || text.contains("8:30")));
+        assert!(text.contains("fail") || text.contains("no file") || text.contains("not receiv"));
+        assert_eq!(db.run(&["changes"], "")["items"], report["items"]);
+        mark(&report);
+        let quiet = ask("caught-up");
+        let text = quiet["answer"].as_str().unwrap().to_lowercase();
+        assert!(
+            ["no new", "nothing", "no changes", "caught up", "no tracked"]
+                .iter()
+                .any(|s| text.contains(s))
+        );
+        assert_eq!(db.run(&["changes"], "")["items"], json!([]));
+        assert_eq!(db.run(&["work"], "")["outstanding"], 2);
+    }
+}

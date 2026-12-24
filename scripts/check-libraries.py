@@ -46,10 +46,20 @@ def exercise(index):
         done = brn("work", "done", "Order check", "1", "--version", "1",
                    "--note", f"Checked customer {index:03} against the scanned form.")
         assert done["status"] == "done"
+        baseline = brn("changes")
+        review = brn("changes", "mark", baseline["mark"])
+        assert not brn("changes")["items"]
         message.write_bytes(raw.replace(b"15 November", b"19 November"))
         assert brn("inbox")["documents"][0]["revision"] == 2
         assert brn("work", "show", "Order check")["changed_sources"] == [key]
         assert brn("read", "Reply")["stale_inputs"][0]["stale_source"] is True
+        updates = brn("changes")
+        assert updates["last_check"]["id"] == review["id"]
+        rows = {r["key"]: r for r in updates["items"]}
+        assert rows[key]["previous"] == 1 and rows[key]["revision"] == 2
+        for item in ("Order check", "Brief", "Reply"):
+            assert key in rows[item]["attention"]["changed_sources"]
+            assert rows[item]["recorded_at"] is None
         assert brn("save", "Brief", "0", text="Late edit", status=3)["error"] == "stale"
         message.unlink()
         run(package / "install")
@@ -57,6 +67,12 @@ def exercise(index):
         brn("backup", "Backup")
         restored = ["--data-dir", "Recovered"]
         brn(*restored, "recover", "Backup")
+        recovered = brn(*restored, "changes")
+        assert recovered["items"] == updates["items"]
+        assert recovered["last_check"] == updates["last_check"]
+        brn(*restored, "changes", "mark", recovered["mark"])
+        assert not brn(*restored, "changes")["items"]
+        assert brn("changes")["items"] == updates["items"]
         pending = brn(*restored, "work")
         assert pending["outstanding"] == 1
         task = pending["items"][0]

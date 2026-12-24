@@ -684,7 +684,7 @@ fn conversations_resume_after_recovery_and_never_become_evidence() {
     recovered.run(&["recover", path], "", 0);
     let resume = ["chat", "codex", "resume", "1"];
     let (_, prompt, denied) = simulate(&recovered, &resume, &["Other"], "REROUTE", 5, None);
-    assert!(prompt.contains("20:45"));
+    assert!(prompt.contains("Hypothesis only: 20:45"));
     assert!(!prompt.contains("Other"));
     assert!(denied.contains("unavailable") && !denied.contains("Private sibling"));
     assert_eq!(
@@ -697,7 +697,7 @@ fn conversations_resume_after_recovery_and_never_become_evidence() {
     let (second, prompt, evidence) =
         simulate(&recovered, &resume, &["Programme"], "Updated.", 0, None);
     assert!(prompt.contains("Summarize the confirmed date."));
-    assert!(prompt.contains("20:45") && !prompt.contains("REROUTE"));
+    assert!(prompt.contains("Hypothesis only: 20:45") && !prompt.contains("REROUTE"));
     assert!(evidence.contains("Newer owner writing"));
     assert_eq!(second["opened"][0]["revision"], 2);
     let history = recovered.run(&["chats", "1"], "", 0);
@@ -714,7 +714,8 @@ fn conversations_resume_after_recovery_and_never_become_evidence() {
         None,
     );
     assert_eq!(new["conversation"], 2);
-    assert!(!prompt.contains("20:45") && !prompt.contains("Updated."));
+    // A real save timestamp can itself include 20:45.
+    assert!(!prompt.contains("Hypothesis only: 20:45") && !prompt.contains("Updated."));
     assert!(prompt.contains("Complete list of keys"));
     assert!(!prompt.contains("Search beyond"));
     assert!(denied.contains("unavailable"));
@@ -735,7 +736,7 @@ fn library_discovery_opens_records_outside_recent_without_sending_the_catalogue(
         0,
         None,
     );
-    assert!(!prompt.contains("Old port notice") && !prompt.contains("22:40"));
+    assert!(!prompt.contains("Old port notice") && !prompt.contains("Friday ferry 22:40"));
     assert!(prompt.contains("Filler-14"));
     assert!(prompt.contains("Search beyond"));
     assert!(!prompt.contains("Complete list of keys"));
@@ -919,4 +920,75 @@ fn the_agent_sees_the_same_urgent_work_first_when_more_than_thirty_items_are_ope
     assert!(prompt.find("Early") < prompt.find("Later"));
     assert!(prompt.contains("\"partial\":true") && prompt.contains("\"waiting\":1"));
     assert!(!prompt.contains("Ada") && !prompt.contains("Collect the overdue reply"));
+}
+
+#[test]
+fn catch_up_is_a_frozen_discovery_hint_only_for_all_library_questions() {
+    let w = Workspace::new();
+    w.run(
+        &["save", "Programme", "0"],
+        "Archived wording to keep local",
+        0,
+    );
+    w.run(&["save", "First", "0"], "Ordinary source", 0);
+    let point = w.run(&["changes"], "", 0);
+    let id = w.run(&["changes", "mark", point["mark"].as_str().unwrap()], "", 0);
+    w.run(&["save", "Programme", "1"], "Changed time to 20:30.", 0);
+    w.run(
+        &[
+            "work",
+            "add",
+            "Check-Mail",
+            "Collect documents",
+            "--waiting",
+            "Mira",
+            "--by",
+            "2020-01-02",
+        ],
+        "",
+        0,
+    );
+    let (_, prompt, read) = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Programme"],
+        "Changed.",
+        0,
+        Some(("Programme", "2")),
+    );
+    let request: Value = serde_json::from_str(&prompt).unwrap();
+    let text = request["params"]["input"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"since_review\"") && text.contains("\"previous\":1"));
+    assert!(text.contains("\"follow_up\"") && text.contains("\"Check-Mail\""));
+    assert!(text.contains("BRN save times") && text.contains("last explicit"));
+    assert!(!text.contains("Mira") && !text.contains("Collect documents"));
+    assert!(!text.contains("Changed time to") && !text.contains("Archived wording"));
+    assert!(read.contains("20:30") && read.contains("saved_local"));
+    assert!(!read.contains("Newer owner writing") && !read.contains("Archived wording"));
+    let changes = w.run(&["changes"], "", 0);
+    assert_eq!(changes["last_check"]["id"], id["id"]);
+    assert_eq!(changes["items"][1]["revision"], 3);
+    let (_, prompt, read) = simulate(
+        &w,
+        &["chat", "codex", "only", "First"],
+        &["First"],
+        "Restricted.",
+        0,
+        None,
+    );
+    assert!(
+        !prompt.contains("since_review")
+            && !prompt.contains("Programme")
+            && !prompt.contains("Check-Mail")
+    );
+    assert!(!read.contains("saved_local"));
+    w.run(
+        &["changes", "mark", changes["mark"].as_str().unwrap()],
+        "",
+        0,
+    );
+    let (_, prompt, _) = simulate(&w, &["chat", "codex"], &["First"], "No changes.", 0, None);
+    let request: Value = serde_json::from_str(&prompt).unwrap();
+    let text = request["params"]["input"][0]["text"].as_str().unwrap();
+    assert!(text.contains("\"items\":[]"));
 }

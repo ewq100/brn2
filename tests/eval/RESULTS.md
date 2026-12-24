@@ -270,3 +270,26 @@ Reopening the conversation led back to the single saved task.
 This is one fictional job with explicit version references. BRN cannot
 verify that an arbitrary email proves delivery or discover every
 correction filed under another name. Review the evidence when it matters.
+
+### Catching up
+
+On 24 December 2026 both clients passed `./check-knowledge --changes`.
+Codex used `gpt-6.3-astra` with persistent effort and Kiro used
+`claude-opus-5.5` with medium effort. Each opened the new 20:30
+programme, the corrected receipt, the completion record and Lina’s
+follow-up. Both separated the failed upload from the earlier record
+of delivery. Both recognised that today is a follow-up date.
+
+After **Mark reviewed**, both reported no new changes. Both also
+mentioned older open work. Kiro answered that question from the index
+without opening any notes. We verified the two open tasks locally.
+A quiet change list alone cannot establish that all work is complete.
+
+In separate live terminal runs we opened a correction and asked what
+it meant for the next step. Both clients identified the failed upload
+and the need to check or send the new programme. We also used **Quote
+change** to put the old 21:00 and new 20:30 lines into a question.
+Both reopened the current programme and calculated a 30-minute shift.
+The previous time came from the quote. Neither client had access to the
+earlier revision through its read tool. These examples test one fictional
+schedule and a small set of explicit links.

@@ -3,12 +3,39 @@
 BRN keeps your notes, email, PDFs and tasks on your Mac. If you have the
 Mac package, you can start by double-clicking a file in Finder.
 
-- **Try BRN 2 0.5.0.command** starts a fresh, fictional North Pier library.
+- **Try BRN 2 0.6.0.command** starts a fresh, fictional North Pier library.
 - **Open BRN 2.command** opens your own library and watches its Inbox.
 
 Keep the files in the package together. Both open in Terminal. Click
 the controls or type in the prompt. No provider account is needed to
-browse notes, manage tasks or record a delivery.
+browse notes, catch up, manage tasks or record a delivery.
+
+## See what changed
+
+1. Double-click **Try BRN 2 0.6.0.command**. Click **Catch up** above
+   the question. You can also click **What changed since I last checked?**
+2. Click **Port notice**. The old ferry time was 23:10. The new one
+   is 22:40. Click **Back** to return. You can leave a question in the
+   box while you look around.
+3. Click **Mark reviewed** when you’ve seen enough. This marks the
+   whole list, including items below the screen. New arrivals stay new.
+   The printer task and other work stay open.
+4. Click **Undo review** to get that list back. **Today** and
+   **Yesterday** let you browse what BRN saved on each day. The date
+   inside an email can be much earlier. **Back to chat** returns to
+   your question.
+
+In your own library, only **Mark reviewed** moves your review point
+forward. Your first list includes changes since this upgrade and tasks
+already due. Older notes with unknown save times stay in the library.
+No sign-in is needed for these steps.
+
+With an agent connected, open **Port notice** and click **Quote change**
+to add the old and new lines to your question. Type “How much earlier
+is the last ferry?” Check the draft, then click **Send**. You can also
+remove the quote before sending. The client can read all current notes
+in **Library** scope. It gets earlier wording when you include it in
+your question.
 
 ## Install
 
@@ -44,9 +71,10 @@ Run `./demo` from this folder to try North Pier Cinema in a temporary
 library. The demo prints a command to reopen it when you quit. Launch
 `brn2` for your own library. Opening either starts no agent.
 
-Type or paste immediately. Click a suggestion to edit it. Sign in through
-the official Codex or Kiro client to send a question. **Tab** changes the
-client. **Enter** sends. The default **Library** scope allows that client
+Type or paste immediately. The other suggested questions fill in a draft.
+Sign in through the official Codex or Kiro client to send a question.
+**Tab** changes the client. **Enter** sends. The default **Library**
+scope allows that client
 to search and read all current notes and inspect PDF pages. **Ctrl+O**
 can limit access to one note or the notes marked in the library.
 Changing scope starts fresh.

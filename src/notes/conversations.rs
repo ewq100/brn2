@@ -137,23 +137,23 @@ impl Notes {
     }
 }
 
-// One SQLite statement freezes the library for the turn. Keep input keys,
+// One read transaction freezes the library and review point for the turn. Keep input keys,
 // import paths, original bytes and article-generation records out of the tools.
 #[cfg(target_os = "macos")]
 impl Notes {
-    pub fn library_evidence(
-        &self,
-        scope: &mut crate::scope::Scope,
-    ) -> Result<(Vec<String>, Vec<String>, Value), Error> {
+    pub fn library_evidence(&self, scope: &mut crate::scope::Scope) -> Result<Value, Error> {
         use super::work::Status;
         use serde_json::json;
+        let _snapshot = self.0.unchecked_transaction()?;
         let mut stmt = self.0.prepare(
             "SELECT r.key, r.revision, r.body, p.pages,
                EXISTS(SELECT 1 FROM inputs WHERE key=r.key AND revision=r.revision AND stale),
-               w.data, json_extract(w.data,'$.by')
+               w.data, json_extract(w.data,'$.by'),
+               strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,w.recorded_at),'localtime')
              FROM revisions r JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
              USING(key, revision) LEFT JOIN pdf_documents p USING(key, revision)
              LEFT JOIN work_records w USING(key, revision)
+             LEFT JOIN revision_log l USING(key,revision)
              ORDER BY r.rowid DESC",
         )?;
         let mut rows = stmt.query([])?;
@@ -168,6 +168,9 @@ impl Notes {
             let pages: Option<u32> = row.get(3)?;
             let changed: bool = row.get(4)?;
             let mut item = json!({"key":key, "revision":revision});
+            if let Some(saved) = row.get::<_, Option<String>>(7)? {
+                item["saved_local"] = json!(saved);
+            }
             if let Some(status) = super::work::Work::read_status(row.get(5)?, changed)? {
                 item["work_status"] = json!(status);
                 if !matches!(status, Status::Done | Status::Cancelled) {
@@ -209,7 +212,11 @@ impl Notes {
             work["partial"] = json!(true);
             work["waiting"] = json!(waiting);
         }
-        Ok((recent, stale, work))
+        let changes = self.changes_in_snapshot(super::catchup::Period::New)?;
+        Ok(
+            json!({"count":scope.len(),"recent_and_brief":recent,"stale_examples":stale,
+            "outstanding_work":work,"since_review":changes.overview()}),
+        )
     }
 }
 

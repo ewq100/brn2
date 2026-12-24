@@ -27,7 +27,8 @@ pub(super) enum Action {
 
 #[derive(Default)]
 pub(super) struct Desk {
-    clock: Option<(i64, u64, String)>,
+    pub clock: Option<(i64, u64, String)>,
+    pub unseen: bool,
     pub depth: Option<usize>,
     pub items: Vec<Record>,
     pub related: Option<String>,
@@ -129,6 +130,7 @@ impl Desk {
         let clock = db.work_clock().map_err(storage)?;
         self.items = db.work_list().map_err(storage)?;
         self.today = clock.2.clone();
+        self.unseen = db.has_changes(&self.items, &self.today).map_err(storage)?;
         self.tomorrow = db.local_date(1).map_err(storage)?;
         self.clock = Some(clock);
         if let Some(record) = prefer.and_then(|key| self.items.iter().find(|r| r.key == key)) {
@@ -205,6 +207,7 @@ impl App<'_> {
             return false;
         }
         let key = self.work.current().map(|r| r.key.clone());
+        self.inbox_changed = true;
         if let Err((_, _, message)) = self.work.reload(&self.db, key.as_deref()) {
             self.notice = message;
         }

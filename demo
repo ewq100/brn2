@@ -21,16 +21,21 @@ mkdir "$demo"
 save_note() {
     "$binary" --data-dir "$demo" save "$@" >/dev/null
 }
+mark_sample_reviewed() {
+    token=$("$binary" --data-dir "$demo" changes | sed -n 's/.*"mark":"\([^"]*\)".*/\1/p')
+    "$binary" --data-dir "$demo" changes mark "$token" >/dev/null
+}
 if [ "$sample" = Supplier ]; then
     "$binary" --data-dir "$demo" import Request examples/order.eml >/dev/null
     printf '%s' 'Delivery confirmed for 22 November. Route via Tallinn.' | save_note Delivery 0
     printf '%s\n' '# Supplier reply' '' 'Thank you for checking whether we could deliver earlier.' '' 'We can confirm 22 November for the 48 units.' '' 'Please let us know if that works for you.' | save_note Reply 0 --if-current Delivery 1 --if-current Request 1
     printf '%s\n' '# Order AX-729' '' 'Compare [[Delivery@1]] with the latest [[Delivery]] and the earlier [[Request]].' 'Revise [[Reply]] before sending it.' | save_note brief 0
+    mark_sample_reviewed
     printf '%s' 'Delivery moved to 30 November. The route and quantity are unchanged.' | save_note Delivery 1
 else
     for note in examples/north-pier/*.md; do
         name=${note##*/}
-        [ "$name" != Printer.md ] || continue
+        case "$name" in Printer.md|"Port notice.md"|Supplier.md) continue ;; esac
         save_note "${name%.md}" 0 <"$note"
     done
     add_task() {
@@ -38,7 +43,11 @@ else
     }
     add_task Printer 'Send the final programme to the printer' --document Programme --by 2026-12-25
     add_task Transcripts 'Check the two remaining transcripts' --waiting Lina --document 'Oral History' --by 2026-12-28
-    add_task Credits 'Confirm the subtitle credit' --document Supplier --by 2026-12-24
+    printf '%s\n' '# Friday · North Pier harbour' '' 'The last ferry leaves at 23:10 this Friday.' | save_note 'Port notice' 0
+    mark_sample_reviewed
+    save_note 'Port notice' 1 <'examples/north-pier/Port notice.md'
+    save_note Supplier 0 <examples/north-pier/Supplier.md
+    add_task Credits 'Confirm the subtitle credit' --document Supplier --by "$(date +%Y-%m-%d)"
 fi
 export EDITOR="${EDITOR:-nano}"
 "$binary" --data-dir "$demo" tui
