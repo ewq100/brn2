@@ -15,7 +15,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --pins both` | Ask in English for a recommendation based on an older pinned Estonian preference, then change it and ask in a fresh conversation | 4 |
 | `./check-knowledge --lookup both` | Find one message among 830 by combining sender and project, verify the locker code, actual read and citation | 2 |
 | `./check-knowledge --saved both` | Find the latest handover and the one saved on a specific day among 184 similar messages. Check each bay, read and citation | 4 |
-| `./check-knowledge --replies both` | Follow the right email among 29 similar replies. Check the corrected gate and both cited messages | 2 |
+| `./check-knowledge --replies both` | Follow a correction buried between 18 acknowledgements and a final thank you among 29 similar dispatches | 2 |
 | `./check-knowledge --trace both` | Follow a deposit to its receipt, first without and then with a matching booking ID | 4 |
 | `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
 | `./check-knowledge --refresh both` | Refresh the citation for an unchanged decision in both client directions | 4 |

@@ -1202,12 +1202,33 @@ fn live_replies() {
             );
         }
         for j in 0..29 {
-            let i = (j * 19) % 29;
+            let mut i = (j * 19) % 29;
+            let in_thread = i == 20;
+            if in_thread {
+                for id in 200..218 {
+                    import(
+                        id,
+                        &format!("Subject: Re: Your request\r\nIn-Reply-To: <{i}@test.invalid>"),
+                        "Packing slip received.",
+                    );
+                    i = id;
+                }
+            }
             import(
                 100 + j,
                 &format!("Subject: Re: Your request\r\nIn-Reply-To: <{i}@test.invalid>"),
                 &format!("Correction. Please use gate R{} instead.", 43 + j),
             );
+            if in_thread {
+                import(
+                    218,
+                    &format!(
+                        "Subject: Re: Your request\r\nIn-Reply-To: <{}@test.invalid>",
+                        100 + j
+                    ),
+                    "Thanks for confirming.",
+                );
+            }
         }
         let changes = db.run(&["changes"], "");
         db.run(&["changes", "mark", changes["mark"].as_str().unwrap()], "");
@@ -1215,7 +1236,7 @@ fn live_replies() {
             &db,
             &["chat", agent],
             "Which gate did dispatch finally assign to CT-650? Be brief and cite the original and the change.",
-            "direct reply",
+            "correction behind acknowledgements",
         );
         let answer = reply["answer"].as_str().unwrap();
         let opened = reply["opened"].as_array().unwrap();

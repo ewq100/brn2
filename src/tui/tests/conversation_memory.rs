@@ -669,8 +669,22 @@ fn a_new_reply_behind_a_cited_guide_can_be_checked_without_rewriting_history() {
     import(&mut db, "Old", "In-Reply-To: <Slip@x>");
     let mut scope = crate::scope::Scope::default();
     db.library_evidence(&mut scope).unwrap();
-    // The correction arrived while the answer was being written.
-    import(&mut db, "Change", "In-Reply-To: <Slip@x>");
+    // The correction replied to an earlier acknowledgement while the
+    // answer was being written. Only a new turn can see it.
+    import(&mut db, "Change", "In-Reply-To: <Old@x>");
+    let read = serde_json::json!({"keys":["Port"]});
+    let before = db.library_tool(&mut scope, "read", &read);
+    assert_eq!(
+        before["notes"][0]["thread_ends"],
+        serde_json::json!([{"key":"Old","revision":1}])
+    );
+    let mut next = crate::scope::Scope::default();
+    db.library_evidence(&mut next).unwrap();
+    let after = db.library_tool(&mut next, "read", &read);
+    assert_eq!(
+        after["notes"][0]["thread_ends"],
+        serde_json::json!([{"key":"Change","revision":1}])
+    );
     let mut turn = chat_exchange();
     turn.through = scope.through;
     db.remember(&mut notes::Conversation::default(), turn)

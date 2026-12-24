@@ -181,18 +181,42 @@ impl Notes {
         revision: i64,
         through: Option<i64>,
     ) -> Result<Vec<super::Source>, Error> {
+        Self::reply_thread(db, key, revision, through, None)
+    }
+
+    // Walk through earlier acknowledgements even if only the final reply
+    // arrived after the article or question. UNION also stops malformed
+    // message-ID cycles. Freeze every hop for a running Library question.
+    fn reply_thread(
+        db: &Connection,
+        key: &str,
+        revision: i64,
+        after: Option<i64>,
+        as_of: Option<i64>,
+    ) -> Result<Vec<super::Source>, Error> {
         let mut stmt = ancestry(
             db,
-            "SELECT DISTINCT reply,reply_revision
-             FROM tree JOIN mail_replies m ON m.key=k AND m.revision=v
-             JOIN revision_log l ON l.key=reply AND l.revision=reply_revision
-             WHERE l.id>coalesce(?3,(SELECT id FROM revision_log WHERE key=?1 AND revision=?2))
-             AND reply_revision=(
-                SELECT max(revision) FROM revisions WHERE key=reply
-             ) ORDER BY reply",
+            ", thread(k,v) AS (
+                SELECT k,v FROM tree
+                UNION
+                SELECT m.reply,m.reply_revision
+                FROM thread t JOIN mail_replies m ON m.key=t.k AND m.revision=t.v
+                WHERE m.reply_revision=(
+                    SELECT max(r.revision) FROM revisions r LEFT JOIN revision_log l USING(key,revision)
+                    WHERE r.key=m.reply AND (?4 IS NULL OR l.id IS NULL OR l.id<=?4)
+                )
+             )
+             SELECT k,v FROM thread t LEFT JOIN revision_log l ON l.key=k AND l.revision=v
+             WHERE (k,v) NOT IN tree AND CASE WHEN ?4 IS NULL THEN
+               l.id>coalesce(?3,(SELECT id FROM revision_log WHERE key=?1 AND revision=?2))
+             ELSE NOT EXISTS (
+               SELECT 1 FROM mail_replies m JOIN thread c ON m.reply=c.k AND m.reply_revision=c.v
+               WHERE m.key=t.k AND m.revision=t.v
+             ) END
+             ORDER BY l.id DESC,k",
         )?;
         Ok(stmt
-            .query_map(params![key, revision, through], |r| {
+            .query_map(params![key, revision, after, as_of], |r| {
                 Ok(super::Source {
                     key: r.get(0)?,
                     revision: r.get(1)?,
@@ -275,11 +299,15 @@ fn metadata(pages: Option<u32>, changed: bool, status: Option<super::work::Statu
 }
 
 #[cfg(target_os = "macos")]
-fn hints(note: &mut Value, field: &str, result: Result<impl Iterator<Item = Value>, Error>) {
+fn hints<T: serde::Serialize>(
+    note: &mut Value,
+    field: &str,
+    result: Result<impl Iterator<Item = T>, Error>,
+) {
     let incomplete = if let Ok(mut rows) = result {
         let items: Vec<_> = rows.by_ref().take(crate::scope::READ_LIMIT).collect();
         if !items.is_empty() {
-            note[field] = Value::Array(items);
+            note[field] = json!(items);
         }
         rows.next().is_some()
     } else {
@@ -338,59 +366,67 @@ impl Notes {
         let mut result = scope.call_in(&self.0, tool, args);
         // Link a stale answer to the revisions visible when this turn began.
         // Only keys in this scope can supply a hint. It isn't an opened source.
-        if let Some(notes) = result.get_mut("notes").and_then(Value::as_array_mut) {
-            for note in notes {
-                let key = note["key"].as_str().unwrap();
-                let revision = note["revision"].as_i64().unwrap();
-                let messages = brn2::mail::related(&self.0, key, revision);
-                let sources = Self::recorded_inputs(&self.0, key, revision).map(|rows| {
-                    rows.into_iter().filter_map(|mut source| {
-                        source.current = scope.revision(&source.key)?;
-                        source.stale = scope.stale(&source.key);
-                        (source.used <= source.current).then(|| crate::input_json(&source))
+        let Some(notes) = result.get_mut("notes").and_then(Value::as_array_mut) else {
+            return result;
+        };
+        for note in notes {
+            let (key, revision) = scope.opened_key(note["key"].as_str().unwrap()).unwrap();
+            let sources = Self::recorded_inputs(&self.0, key, revision).map(|rows| {
+                rows.into_iter().filter_map(|mut source| {
+                    source.current = scope.revision(&source.key)?;
+                    source.stale = scope.stale(&source.key);
+                    (source.used <= source.current).then(|| crate::input_json(&source))
+                })
+            });
+            hints(note, "sources", sources);
+            if note["stale"] == true {
+                let changes = self.changed_inputs(key, revision).map(|rows| {
+                    rows.into_iter().filter_map(|mut change| {
+                        change.current = scope.revision(&change.key)?;
+                        (change.current > change.used).then(|| crate::input_json(&change))
                     })
                 });
-                let uses = scope.full_library.then(|| {
-                    self.dependents(key, revision, |k, v, _| scope.revision(k) == Some(v))
-                        .map(|rows| rows.into_iter().map(|d| json!(d)))
-                });
-                if note["stale"] == true {
-                    let changes = self.changed_inputs(key, revision).map(|rows| {
-                        rows.into_iter().filter_map(|mut change| {
-                            change.current = scope.revision(&change.key)?;
-                            (change.current > change.used).then(|| crate::input_json(&change))
-                        })
-                    });
-                    hints(note, "newer_sources", changes);
-                }
-                if let Some(uses) = uses {
-                    hints(note, "used_by", uses);
-                }
-                hints(note, "sources", sources);
-                match messages {
-                    Ok(messages) if !messages.is_empty() => {
-                        for (reply, field) in [(true, "replies"), (false, "in_reply_to")] {
-                            let linked = messages.iter().filter(|m| {
-                                m.reply == reply && scope.revision(&m.key) == Some(m.revision)
-                            });
-                            hints(
-                                note,
-                                field,
-                                Ok(linked.map(|m| json!({"key":m.key,"revision":m.revision}))),
-                            );
-                        }
-                    }
-                    Err(_) => note["replies_incomplete"] = json!(true),
-                    _ => {}
-                }
+                hints(note, "newer_sources", changes);
+            }
+            self.mail_hints(scope, key, revision, note);
+            if scope.through.is_some() {
+                let uses = self.dependents(key, revision, |k, v, _| scope.revision(k) == Some(v));
+                hints(note, "used_by", uses.map(Vec::into_iter));
             }
         }
         result
     }
 
+    fn mail_hints(&self, scope: &Scope, key: &str, revision: i64, note: &mut Value) {
+        let Ok(messages) = brn2::mail::related(&self.0, key, revision) else {
+            note["replies_incomplete"] = json!(true);
+            return;
+        };
+        let visible = |key: &str, rev| scope.revision(key) == Some(rev);
+        for (reply, field) in [(true, "replies"), (false, "in_reply_to")] {
+            let linked = messages
+                .iter()
+                .filter(|m| m.reply == reply && visible(&m.key, m.revision));
+            hints(
+                note,
+                field,
+                Ok(linked.map(|m| json!({"key":m.key,"revision":m.revision}))),
+            );
+        }
+        if let Some(through) = scope.through
+            && (note.get("sources").is_some() || note.get("replies").is_some())
+        {
+            let ends = Self::reply_thread(&self.0, key, revision, None, Some(through));
+            hints(
+                note,
+                "thread_ends",
+                ends.map(|items| items.into_iter().filter(|m| visible(&m.key, m.revision))),
+            );
+        }
+    }
+
     pub fn library_evidence(&self, scope: &mut Scope) -> Result<Value, Error> {
         let _snapshot = self.0.unchecked_transaction()?;
-        scope.full_library = true;
         scope.through = Some(self.0.query_row(
             "SELECT coalesce(max(id),0) FROM revision_log",
             [],

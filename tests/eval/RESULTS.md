@@ -119,10 +119,23 @@ right message but could not attribute the change before BRN linked mail.
 Codex opened 32 records and Kiro eight. With direct reply links each
 opened three records in about 12 seconds and cited the change to B82.
 
-On fresh data, `./check-knowledge --replies both` asked about a different
+On fresh data, the first `./check-knowledge --replies both` asked about a different
 shipment among 58 emails. Both clients opened just the two relevant
 messages, cited both and gave the corrected gate R70. This exercise
 doesn't establish whether a sender's claim is true.
+
+We then inserted 18 acknowledgements before the B82 correction. With
+only direct links, Codex found it after opening 21 notes and Kiro
+couldn't confirm the change after opening 20. Showing the newest twelve
+replies reached the correction with 21 and 33 notes opened. Showing
+the final reply in each branch took three reads for Codex and six for
+Kiro. Kiro generalized about the other replies after seeing only a few.
+We added guidance to limit descriptions to messages actually read.
+
+The current exercise puts 18 acknowledgements before the R70 correction
+and a thank-you after it. Both clients followed the last message back to
+the correction and cited the original and the change. Codex opened six
+notes and Kiro nine. Kiro explicitly said it hadn't read the whole chain.
 
 ## Which handover did I save most recently?
 

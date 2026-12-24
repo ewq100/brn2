@@ -1422,19 +1422,63 @@ fn catch_up_is_a_frozen_discovery_hint_only_for_all_library_questions() {
     assert!(text.contains("\"items\":[]"));
 }
 
+fn pickup_mail(w: &Workspace, key: &str, headers: &str, body: &str) {
+    let path = w.dir.path().join(format!("{key}.eml"));
+    let msg = format!(
+        "From: Office <a@test.invalid>\r\nMessage-ID: <{key}@test.invalid>\r\n{headers}\r\n\r\n{body}"
+    );
+    std::fs::write(&path, msg).unwrap();
+    w.run(&["import", key, path.to_str().unwrap()], "", 0);
+}
+
+#[test]
+fn a_correction_after_an_acknowledgement_reaches_the_article_and_library_read() {
+    let w = Workspace::new();
+    let mail = |key, parent: &str, text| {
+        pickup_mail(
+            &w,
+            key,
+            &format!("In-Reply-To: <{parent}@test.invalid>"),
+            text,
+        )
+    };
+    mail("report", "missing", "Confirmed for 22 November");
+    mail("AckTown", "report", "Received.");
+    write_article(&w, FIRST, 0);
+    mail("GateChange", "AckTown", "Confirmed for 30 November.");
+    mail("unrelated", "other", "Unrelated.");
+    let sources = w.run(&["sources", "delivery"], "", 0);
+    assert_eq!(
+        sources["later_replies"],
+        json!([{"key":"GateChange","revision":1}])
+    );
+    let ask = |args: &[&str]| simulate(&w, args, &["report"], "22 November [[report@1]].", 0, None);
+    let (answer, _, evidence) = ask(&["chat", "codex"]);
+    assert_eq!(answer["opened"], json!([{"key":"report","revision":1}]));
+    assert!(
+        evidence.contains("GateChange")
+            && !evidence.contains("unrelated")
+            && !evidence.contains("30 November"),
+        "{evidence}"
+    );
+    let (_, _, selection) = ask(&["chat", "codex", "only", "report", "GateChange"]);
+    assert!(
+        !selection.contains("AckTown") && !selection.contains("GateChange"),
+        "{selection}"
+    );
+    assert_eq!(
+        w.run(&["links", "report"], "", 0)["replies"],
+        json!([{"key":"AckTown","revision":1}])
+    );
+}
+
 #[test]
 fn checking_a_saved_article_points_out_later_replies_without_sending_them() {
     let w = Workspace::new();
-    let mail = |key: &str, headers: &str, body: &str| {
-        let path = w.dir.path().join(format!("{key}.eml"));
-        std::fs::write(&path,format!(
-            "From: Office <a@test.invalid>\r\nMessage-ID: <{key}@test.invalid>\r\n{headers}\r\n\r\n{body}"
-        )).unwrap();
-        w.run(&["import", key, path.to_str().unwrap()], "", 0);
-    };
-    mail("report", "Subject: Pickup", "Confirmed for 22 November");
+    pickup_mail(&w, "report", "Subject: Pickup", "Confirmed for 22 November");
     write_article(&w, FIRST, 0);
-    mail(
+    pickup_mail(
+        &w,
         "reply",
         "In-Reply-To: <report@test.invalid>",
         "Correction. 30 November.",

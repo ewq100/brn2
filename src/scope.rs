@@ -87,7 +87,6 @@ pub struct Scope {
     has_pdf: bool,
     long_pdf: bool,
     // Only the whole library has change times and reverse evidence paths.
-    pub full_library: bool,
     pub through: Option<i64>,
     pub comparison: Option<crate::references::Quote>,
     pub opened: BTreeMap<String, i64>,
@@ -132,7 +131,7 @@ impl Scope {
             .query_row((key, entry.revision), |r| Ok((r.get(0)?, r.get(1)?)))
             .ok()?;
         note["text"] = Value::String(text);
-        if self.full_library
+        if self.through.is_some()
             && let Some(saved) = saved
         {
             note["saved_local"] = Value::String(saved);
@@ -247,7 +246,7 @@ impl Scope {
         }
         let order = match args.get("order") {
             None => Order::Relevance,
-            Some(value) if self.full_library => match value.as_str()? {
+            Some(value) if self.through.is_some() => match value.as_str()? {
                 "newest" => Order::Newest,
                 "oldest" => Order::Oldest,
                 "relevance" => Order::Relevance,
@@ -257,7 +256,7 @@ impl Scope {
         };
         let day = match args.get("saved_on") {
             None => None,
-            Some(value) if self.full_library => {
+            Some(value) if self.through.is_some() => {
                 let date = value.as_str()?;
                 if !crate::storage::valid_date(db, date).ok()? {
                     return Some(json!({"error":"Use the local save date in YYYY-MM-DD format."}));

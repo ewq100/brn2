@@ -120,8 +120,9 @@ instead. **Sources** distinguishes **Cited** from other notes **Opened** by
 the agent. **Updated** points to a changed original in scope that wasn't
 opened. A change is a reason to check a claim. It may still be true.
 
-For new whole-library answers, BRN also watches for direct replies to
-the emails behind the answer, even through a summary. **New email reply**
+For new whole-library answers, BRN also watches for replies to
+the emails behind the answer, including replies to an acknowledgement
+and messages behind a summary. **New email reply**
 uses the local save order when the question began. Open **Sources** to
 inspect a reply without asking an agent. Older answers without that
 checkpoint still track revisions. Restricted chats keep their original
@@ -626,6 +627,10 @@ It checks the saved originals, so the order of import doesn't matter.
 The CLI adds `replies` and `in_reply_to` to `links` when available.
 
 An agent sees only the related keys and versions in the question's scope.
+For Library questions, `thread_ends` points to the last saved message in
+each connected branch, including branches behind a summary. Each hop
+requires matching headers. A missing intermediate email can break the
+connection. A project or selection shows direct links inside it only.
 It must open a message to use it. A reply can be a correction or a simple
 acknowledgement. It doesn't automatically invalidate an article. To use
 it in an article, open **Update article → Choose sources**.
@@ -876,8 +881,8 @@ Open **Sources** to compare a changed original with the version behind a
 summary. **Browse evidence** (or **l**) opens either version. Esc returns
 to the comparison. Two summaries citing the same version share one diff.
 The CLI returns these changes in `sources KEY` under `newer_sources`.
-For an article it also lists current direct replies to emails in its
-evidence chain saved after that article revision under `later_replies`.
+For an article, `later_replies` lists messages saved after that revision
+in reply threads connected to its evidence.
 
 ## Verify a change
 
