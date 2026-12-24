@@ -96,26 +96,7 @@ fn invalid(message: &str) -> Failure {
 }
 
 impl Work {
-    pub(super) fn read_status(
-        data: Option<String>,
-        changed: bool,
-    ) -> Result<Option<Status>, Error> {
-        data.map(|s| {
-            serde_json::from_str::<Self>(&s)
-                .map(|w| w.status(changed))
-                .map_err(|e| {
-                    rusqlite::Error::FromSqlConversionFailure(
-                        0,
-                        rusqlite::types::Type::Text,
-                        Box::new(e),
-                    )
-                    .into()
-                })
-        })
-        .transpose()
-    }
-
-    fn status(&self, changed: bool) -> Status {
+    pub(super) fn status(&self, changed: bool) -> Status {
         if self.cancelled {
             Status::Cancelled
         } else if self.completion.is_some() {
@@ -278,16 +259,8 @@ impl Notes {
         let mut rows = stmt.query(params![key, history])?;
         let mut records = vec![];
         while let Some(row) = rows.next()? {
-            let parse = |e| {
-                rusqlite::Error::FromSqlConversionFailure(
-                    3,
-                    rusqlite::types::Type::Text,
-                    Box::new(e),
-                )
-            };
-            let work: Work = serde_json::from_str(&row.get::<_, String>(3)?).map_err(parse)?;
-            let changed_sources: Vec<String> =
-                serde_json::from_str(&row.get::<_, String>(5)?).map_err(parse)?;
+            let work: Work = super::read_json(row, 3)?;
+            let changed_sources: Vec<String> = super::read_json(row, 5)?;
             records.push(Record {
                 key: row.get(0)?,
                 revision: row.get(1)?,

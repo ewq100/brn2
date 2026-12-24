@@ -121,185 +121,46 @@ pub struct Attention {
 
 pub struct Notes(Connection);
 
-// Store only membership and stable revision identities. In particular, never
-// bind a citation to revisions.rowid, which can change during VACUUM.
-fn install_index(db: &mut Connection) -> rusqlite::Result<()> {
-    if db.table_exists(None, "terms")? {
-        return Ok(());
-    }
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if !tx.table_exists(None, "terms")? {
-        tx.execute_batch(
-            "CREATE VIRTUAL TABLE terms USING fts5(
-                key UNINDEXED, revision UNINDEXED, words, content='',
-                contentless_unindexed=1, detail=none, tokenize='trigram'
-             );
-             INSERT INTO terms SELECT key,revision,key || char(10) || body FROM revisions;
-             CREATE TRIGGER index_revision AFTER INSERT ON revisions
-             BEGIN
-               INSERT INTO terms VALUES (NEW.key,NEW.revision,NEW.key || char(10) || NEW.body);
-             END;",
-        )?;
-    }
-    tx.commit()
-}
-
 impl Notes {
     pub fn open(dir: &Path) -> Result<Self, Error> {
         let mut db = Connection::open(dir.join("brn2.sqlite3"))?;
-        db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS revisions (
-            key TEXT NOT NULL,
-            revision INTEGER NOT NULL,
-            body TEXT NOT NULL,
-            PRIMARY KEY (key, revision)
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS revision_log (
-            id INTEGER PRIMARY KEY,
-            key TEXT NOT NULL, revision INTEGER NOT NULL,
-            recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-            UNIQUE (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES revisions
-        ) STRICT;
-        CREATE TRIGGER IF NOT EXISTS log_revision AFTER INSERT ON revisions
-        BEGIN
-            INSERT INTO revision_log (key,revision) VALUES (NEW.key,NEW.revision);
-        END;
-        CREATE TABLE IF NOT EXISTS reviews (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            through INTEGER NOT NULL,
-            as_of TEXT NOT NULL,
-            day TEXT NOT NULL
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS work_records (
-            key TEXT NOT NULL, revision INTEGER NOT NULL,
-            recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-            data TEXT NOT NULL CHECK(json_valid(data)),
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES revisions
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS articles (
-            key TEXT NOT NULL,
-            revision INTEGER NOT NULL,
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES revisions
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS article_provenance (
-            key TEXT NOT NULL, revision INTEGER NOT NULL,
-            details TEXT NOT NULL CHECK(json_valid(details)),
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES articles
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS agent_settings (
-            agent TEXT PRIMARY KEY, model TEXT NOT NULL, effort TEXT NOT NULL
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS projects (
-            name TEXT PRIMARY KEY, keys TEXT NOT NULL CHECK(json_type(keys) = 'array')
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS conversations (
-            id INTEGER PRIMARY KEY,
-            updated TEXT NOT NULL DEFAULT (datetime('now')),
-            scope TEXT NOT NULL CHECK(json_valid(scope)),
-            turns TEXT NOT NULL CHECK(json_type(turns) = 'array')
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS document_edits (
-            key TEXT NOT NULL, revision INTEGER NOT NULL,
-            conversation INTEGER REFERENCES conversations,
-            details TEXT NOT NULL CHECK(json_valid(details)),
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES revisions
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS revision_inputs (
-            key TEXT NOT NULL,
-            revision INTEGER NOT NULL,
-            input_key TEXT NOT NULL,
-            input_revision INTEGER NOT NULL,
-            PRIMARY KEY (key, revision, input_key),
-            FOREIGN KEY (key, revision) REFERENCES revisions,
-            FOREIGN KEY (input_key, input_revision) REFERENCES revisions
-        ) STRICT;
-        CREATE INDEX IF NOT EXISTS inputs_by_source ON revision_inputs(input_key);
-        CREATE TABLE IF NOT EXISTS inspected_pages (
-            key TEXT NOT NULL, revision INTEGER NOT NULL,
-            input_key TEXT NOT NULL, page INTEGER NOT NULL CHECK(page > 0),
-            PRIMARY KEY (key, revision, input_key, page),
-            FOREIGN KEY (key, revision, input_key) REFERENCES revision_inputs
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS imports (
-            key TEXT NOT NULL,
-            revision INTEGER NOT NULL,
-            path TEXT NOT NULL,
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES revisions
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS originals (
-            hash BLOB PRIMARY KEY,
-            data BLOB NOT NULL
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS mail_sources (
-            key TEXT NOT NULL,
-            revision INTEGER NOT NULL,
-            hash BLOB NOT NULL REFERENCES originals,
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES imports
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS processed_mail (
-            key TEXT NOT NULL, revision INTEGER NOT NULL,
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES mail_sources
-        ) STRICT;
-        CREATE TABLE IF NOT EXISTS pdf_documents (
-            key TEXT NOT NULL, revision INTEGER NOT NULL,
-            attachment INTEGER CHECK(attachment > 0),
-            pages INTEGER NOT NULL CHECK(pages >= 0),
-            automatic INTEGER NOT NULL CHECK(automatic IN (0,1)),
-            PRIMARY KEY (key, revision),
-            FOREIGN KEY (key, revision) REFERENCES revisions
-        ) STRICT;
-        CREATE TEMP VIEW heads AS
-            SELECT key, max(revision) AS revision, max(rowid) AS last_save
-            FROM revisions GROUP BY key;
-        -- For a library-wide query start at superseded sources, following
-        -- their dependents once. UNION deduplicates shared paths.
-        CREATE TEMP VIEW outdated AS
-            WITH RECURSIVE changed(k,v) AS (
-                SELECT input_key, input_revision FROM revision_inputs i
-                WHERE EXISTS(SELECT 1 FROM revisions
-                             WHERE key=i.input_key AND revision>i.input_revision)
-                UNION
-                SELECT i.key, i.revision FROM changed
-                JOIN revision_inputs i ON i.input_key=k AND i.input_revision=v
-            ) SELECT k,v FROM changed;
-        -- For an individual note walk just its own evidence, stopping
-        -- at the first discrepancy on each branch.
-        CREATE TEMP VIEW inputs AS
-            SELECT key, revision, input_key, input_revision AS used,
-                   (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current,
-                   EXISTS (
-                       WITH RECURSIVE evidence(k,r) AS (
-                           SELECT i.input_key, i.input_revision
-                           UNION
-                           SELECT link.input_key, link.input_revision
-                           FROM evidence JOIN revision_inputs link
-                               ON link.key = k AND link.revision = r
-                       )
-                       SELECT 1 FROM evidence JOIN revisions newer
-                           ON newer.key = k AND newer.revision > r
-                   ) AS stale
-            FROM revision_inputs i;",
-        )?;
-        // The last file we observed can differ from the note the owner restored.
-        // Seed workspaces created before this cursor was recorded.
-        if !db.table_exists(None, "last_import")? {
-            db.execute_batch("BEGIN IMMEDIATE;
-                CREATE TABLE IF NOT EXISTS last_import (
-                    key TEXT PRIMARY KEY, revision INTEGER NOT NULL,
-                    FOREIGN KEY (key, revision) REFERENCES imports
-                ) STRICT;
-                INSERT OR IGNORE INTO last_import SELECT key,max(revision) FROM imports GROUP BY key;
-                COMMIT;")?;
+        // Reserve the writer only on first setup or upgrade. A normal open
+        // still needs the connection-local views and can run alongside edits.
+        let install = !db.table_exists(None, "terms")? || !db.table_exists(None, "last_import")?;
+        let tx = db.transaction_with_behavior(if install {
+            TransactionBehavior::Immediate
+        } else {
+            TransactionBehavior::Deferred
+        })?;
+        tx.execute_batch(include_str!("notes/schema.sql"))?;
+        if install {
+            // Another process may have just finished the upgrade.
+            if !tx.table_exists(None, "last_import")? {
+                // A restore can differ from the last version seen in the inbox.
+                tx.execute_batch(
+                    "CREATE TABLE last_import (
+                        key TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+                        FOREIGN KEY (key, revision) REFERENCES imports
+                     ) STRICT;
+                     INSERT INTO last_import SELECT key,max(revision) FROM imports GROUP BY key;",
+                )?;
+            }
+            if !tx.table_exists(None, "terms")? {
+                // Bind to stable revision identities. VACUUM can change rowids.
+                tx.execute_batch(
+                    "CREATE VIRTUAL TABLE terms USING fts5(
+                        key UNINDEXED, revision UNINDEXED, words, content='',
+                        contentless_unindexed=1, detail=none, tokenize='trigram'
+                     );
+                     INSERT INTO terms SELECT key,revision,key || char(10) || body FROM revisions;
+                     CREATE TRIGGER index_revision AFTER INSERT ON revisions
+                     BEGIN
+                       INSERT INTO terms VALUES (NEW.key,NEW.revision,NEW.key || char(10) || NEW.body);
+                     END;"
+                )?;
+            }
         }
-        install_index(&mut db)?;
+        tx.commit()?;
         Ok(Self(db))
     }
 
@@ -353,60 +214,35 @@ impl Notes {
     }
 
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
-        let (revision, text, file, hash, pdf, is_article, provenance, work_data,recorded_at,saved_local) = tx
-            .query_row(
-                "SELECT revision, body, path, hash, attachment, pages, automatic,
-                        articles.key IS NOT NULL, details, work_records.data,
-                        coalesce(l.recorded_at,work_records.recorded_at),
-                        strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,work_records.recorded_at),'localtime')
-                 FROM revisions LEFT JOIN imports USING (key,revision)
-                 LEFT JOIN mail_sources USING (key,revision)
-                 LEFT JOIN pdf_documents USING (key,revision)
-                 LEFT JOIN articles USING (key,revision)
-                 LEFT JOIN article_provenance USING (key,revision)
-                 LEFT JOIN work_records USING (key,revision)
-                 LEFT JOIN revision_log l USING(key,revision)
-                 WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
-                params![key, at],
-                |row| {
-                    let pdf = match row.get::<_, Option<u32>>(5)? {
-                        None => None,
-                        Some(pages) => Some(Pdf {
-                            attachment: row.get::<_, Option<u32>>(4)?.map(|n| n as usize),
-                            pages: pages as usize,
-                            automatic: row.get(6)?,
-                        }),
-                    };
-                    let provenance = row
-                        .get::<_, Option<String>>(8)?
-                        .map(|s| serde_json::from_str(&s))
-                        .transpose()
-                        .map_err(|e| {
-                            rusqlite::Error::FromSqlConversionFailure(
-                                8,
-                                rusqlite::types::Type::Text,
-                                Box::new(e),
-                            )
-                        })?;
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        pdf,
-                        row.get(7)?,
-                        provenance,
-                        row.get(9)?,
-                        row.get(10)?,
-                        row.get(11)?,
-                    ))
-                },
-            )
-            .optional()?
-            .ok_or(Error::Missing)?;
+        let mut stmt = tx.prepare_cached(
+            "SELECT revision, body, path, hash, attachment, pages, automatic,
+                    articles.key IS NOT NULL, details, work_records.data,
+                    coalesce(l.recorded_at,work_records.recorded_at),
+                    strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,work_records.recorded_at),'localtime')
+             FROM revisions LEFT JOIN imports USING (key,revision)
+             LEFT JOIN mail_sources USING (key,revision)
+             LEFT JOIN pdf_documents USING (key,revision)
+             LEFT JOIN articles USING (key,revision)
+             LEFT JOIN article_provenance USING (key,revision)
+             LEFT JOIN work_records USING (key,revision)
+             LEFT JOIN revision_log l USING(key,revision)
+             WHERE key=?1 AND revision=coalesce(?2, (SELECT max(revision) FROM revisions WHERE key=?1))",
+        )?;
+        let mut rows = stmt.query(params![key, at])?;
+        let row = rows.next()?.ok_or(Error::Missing)?;
+        let revision = row.get(0)?;
+        let pdf = match row.get::<_, Option<u32>>(5)? {
+            None => None,
+            Some(pages) => Some(Pdf {
+                attachment: row.get::<_, Option<u32>>(4)?.map(|n| n as usize),
+                pages: pages as usize,
+                automatic: row.get(6)?,
+            }),
+        };
+        let provenance: Option<serde_json::Value> = optional_json(row, 8)?;
         let inputs = Self::recorded_inputs(tx, key, revision)?;
         let stale = inputs.iter().any(|i| i.stale);
-        let work_status = work::Work::read_status(work_data, stale)?;
+        let work_status = optional_json::<work::Work>(row, 9)?.map(|w| w.status(stale));
         let newer_sources = if stale {
             Self::newer_sources(tx, key, revision)?
         } else {
@@ -414,20 +250,20 @@ impl Notes {
         };
         let comparison = provenance
             .as_ref()
-            .and_then(|p: &serde_json::Value| p.get("comparison"))
+            .and_then(|p| p.get("comparison"))
             .and_then(|q| serde_json::from_value(q.clone()).ok());
         Ok(Note {
             revision,
             comparison,
-            recorded_at,
-            saved_local,
-            text,
+            recorded_at: row.get(10)?,
+            saved_local: row.get(11)?,
+            text: row.get(1)?,
             inputs,
             newer_sources,
-            file,
-            hash,
+            file: row.get(2)?,
+            hash: row.get(3)?,
             pdf,
-            is_article,
+            is_article: row.get(7)?,
             work_status,
             provenance,
             change: Self::change(tx, key, revision)?,
@@ -776,46 +612,22 @@ impl Notes {
                 if copied == 0 {
                     return Err(Error::Missing);
                 }
-                tx.execute(
-                    "INSERT INTO articles (key, revision)
-                     SELECT key, ?3 FROM articles WHERE key = ?1 AND revision = ?2",
-                    params![key, from, next],
-                )?;
-                tx.execute(
-                    "INSERT INTO article_provenance
-                     SELECT key, ?3, details FROM article_provenance WHERE key = ?1 AND revision = ?2",
-                    params![key, from, next],
-                )?;
-                tx.execute(
-                    "INSERT INTO imports (key, revision, path)
-                     SELECT key, ?3, path FROM imports WHERE key = ?1 AND revision = ?2",
-                    params![key, from, next],
-                )?;
-                tx.execute(
-                    "INSERT INTO mail_sources (key, revision, hash)
-                     SELECT key, ?3, hash FROM mail_sources WHERE key = ?1 AND revision = ?2",
-                    params![key, from, next],
-                )?;
-                tx.execute(
-                    "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
-                     SELECT key, ?3, input_key, input_revision FROM revision_inputs
-                     WHERE key = ?1 AND revision = ?2",
-                    params![key, from, next],
-                )?;
-                tx.execute(
-                    "INSERT INTO inspected_pages
-                     SELECT key, ?3, input_key, page FROM inspected_pages
-                     WHERE key = ?1 AND revision = ?2",
-                    params![key, from, next],
-                )?;
-                // A restore is an owner choice. Keep the image link but stop
-                // automatic refresh from silently undoing that choice.
-                tx.execute(
-                    "INSERT INTO pdf_documents
-                     SELECT key, ?3, attachment, pages, 0 FROM pdf_documents
-                     WHERE key = ?1 AND revision = ?2",
-                    params![key, from, next],
-                )?;
+                // Copy the saved revision's metadata in foreign-key order.
+                // A manual restore opts out of automatic PDF replacement.
+                for (table, fields) in [
+                    ("articles", "key, ?3"),
+                    ("article_provenance", "key, ?3, details"),
+                    ("imports", "key, ?3, path"),
+                    ("mail_sources", "key, ?3, hash"),
+                    ("revision_inputs", "key, ?3, input_key, input_revision"),
+                    ("inspected_pages", "key, ?3, input_key, page"),
+                    ("pdf_documents", "key, ?3, attachment, pages, 0"),
+                ] {
+                    tx.execute(
+                        &format!("INSERT INTO {table} SELECT {fields} FROM {table} WHERE key=?1 AND revision=?2"),
+                        params![key, from, next],
+                    )?;
+                }
             }
         }
         if let Kind::Passage(change, conversation, _) = kind {
@@ -826,6 +638,27 @@ impl Notes {
         }
         tx.commit()?;
         Ok(next)
+    }
+}
+
+// Decode in place while the SQLite row is borrowed. In particular a
+// conversation can contain many megabytes of text and linked evidence.
+fn read_json<T: serde::de::DeserializeOwned>(
+    row: &rusqlite::Row<'_>,
+    column: usize,
+) -> rusqlite::Result<T> {
+    serde_json::from_slice(row.get_ref(column)?.as_bytes()?).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(column, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+fn optional_json<T: serde::de::DeserializeOwned>(
+    row: &rusqlite::Row<'_>,
+    column: usize,
+) -> rusqlite::Result<Option<T>> {
+    match row.get_ref(column)? {
+        rusqlite::types::ValueRef::Null => Ok(None),
+        _ => read_json(row, column).map(Some),
     }
 }
 

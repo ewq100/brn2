@@ -186,6 +186,34 @@ fn a_correction_reopens_attention_and_an_overnight_follow_up_needs_no_write() {
 }
 
 #[test]
+fn failed_index_upgrade_rolls_back_the_schema_and_can_retry_with_the_old_history() {
+    let w = Workspace::new();
+    let db = connection(&w);
+    db.execute_batch(
+        "CREATE TABLE revisions(key TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(key,revision)) STRICT;
+         INSERT INTO revisions VALUES('Archive',1,'Opening at 21:00'),('Archive',2,'Now at 20:30');
+         CREATE TABLE terms_data(block BLOB);"
+    ).unwrap();
+    drop(db);
+    // The preexisting table prevents FTS5 creating its own storage.
+    w.run(&["search", "20:30"], "", 1);
+    let db = connection(&w);
+    assert!(!db.table_exists(None, "revision_log").unwrap());
+    assert!(!db.table_exists(None, "terms").unwrap());
+    db.execute_batch("DROP TABLE terms_data").unwrap();
+    let matches = |s| w.run(&["search", s], "", 0)["matches"].clone();
+    assert_eq!(matches("20:30")[0]["key"], "Archive");
+    assert_eq!(matches("21:00"), json!([]));
+    assert_eq!(
+        w.run(&["read", "Archive", "1"], "", 0)["text"],
+        "Opening at 21:00"
+    );
+    w.run(&["restore", "Archive", "1", "2"], "", 0);
+    assert_eq!(matches("21:00")[0]["revision"], 3);
+    assert_eq!(matches("20:30"), json!([]));
+}
+
+#[test]
 fn upgrades_never_backdate_old_notes_and_day_views_are_read_only() {
     let w = Workspace::new();
     connection(&w).execute_batch("CREATE TABLE revisions(key TEXT NOT NULL,revision INTEGER NOT NULL,body TEXT NOT NULL,PRIMARY KEY(key,revision)) STRICT;

@@ -340,14 +340,8 @@ impl App<'_> {
             }
             return Ok(());
         }
-        let step = usize::from(self.page_size).max(1);
         match key.code {
-            Down | Char('j') => work.scroll = work.scroll.saturating_add(1),
-            Up | Char('k') => work.scroll = work.scroll.saturating_sub(1),
-            PageUp => work.scroll = work.scroll.saturating_sub(step),
-            PageDown => work.scroll = work.scroll.saturating_add(step),
-            Home => work.scroll = 0,
-            End => work.scroll = usize::MAX,
+            _ if scroll_key(&mut work.scroll, key.code, self.page_size) => {}
             Char('y') if cfg!(target_os = "macos") => {
                 self.notice = clipboard::copy(&work.text.text)
             }

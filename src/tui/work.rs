@@ -675,8 +675,11 @@ impl App<'_> {
             }
             return Ok(());
         }
-        let step = usize::from(self.page_size).max(1);
-        let last = self.work.visible().len().saturating_sub(1);
+        if (self.work.history.is_some() || matches!(code, PageUp | PageDown))
+            && scroll_key(&mut self.work.scroll, code, self.page_size)
+        {
+            return Ok(());
+        }
         match code {
             F(2) | Char('q') => return self.leave_work(),
             Esc | Backspace if self.work.history.is_some() => {
@@ -688,25 +691,13 @@ impl App<'_> {
                 self.work.scroll = 0;
             }
             Esc | Backspace => return self.leave_work(),
-            PageUp => self.work.scroll = self.work.scroll.saturating_sub(step),
-            PageDown => self.work.scroll = self.work.scroll.saturating_add(step),
             Char('l') => self.work_sources()?,
-            Up | Char('k') if self.work.history.is_some() => {
-                self.work.scroll = self.work.scroll.saturating_sub(1)
-            }
-            Down | Char('j') if self.work.history.is_some() => {
-                self.work.scroll = self.work.scroll.saturating_add(1)
-            }
             _ if self.work.history.is_some() => (),
             Tab | Right => self.work.switch((self.work.filter + 1) % 5),
             BackTab | Left => self.work.switch((self.work.filter + 4) % 5),
-            Home | End | Up | Down | Char('j' | 'k') => {
-                self.work.selected = match code {
-                    Home => 0,
-                    End => last,
-                    Down | Char('j') => (self.work.selected + 1).min(last),
-                    _ => self.work.selected.saturating_sub(1),
-                };
+            _ if scroll_key(&mut self.work.selected, code, self.page_size) => {
+                let last = self.work.visible().len().saturating_sub(1);
+                self.work.selected = self.work.selected.min(last);
                 self.work.scroll = 0;
             }
             Enter if self.work.current().is_some() => self.work.detail = !self.work.detail,

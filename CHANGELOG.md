@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Database setup and upgrade now finish in one transaction. If indexing
+  fails, reopen the unchanged library to retry. Long conversations load
+  without keeping a second copy of their full JSON text.
+
 - Click long citations across line breaks. When two quotes cite the same
   record, the clicked one can take you to its own passage.
 

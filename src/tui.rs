@@ -94,6 +94,7 @@ struct Response {
 type Turn = Result<serde_json::Value, Failure>;
 
 fn scroll_key(scroll: &mut usize, code: KeyCode, page: u16) -> bool {
+    let page = page.max(1);
     *scroll = match code {
         Home => 0,
         End => usize::MAX,
@@ -757,10 +758,7 @@ impl<'a> App<'a> {
                 self.reload(current.as_deref())?;
             }
             Esc => self.marked.clear(),
-            Down | Char('j') => self.select(self.index + 1)?,
-            Up | Char('k') => self.select(self.index.saturating_sub(1))?,
-            Home => self.select(0)?,
-            End => self.select(usize::MAX)?,
+            _ if scroll_key(&mut self.index, code, self.page_size) => self.select(self.index)?,
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,
             Enter | Tab => self.reading = !self.reading,
             Char('[' | ']')

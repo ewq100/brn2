@@ -98,9 +98,7 @@ impl Proposal {
 
 impl Change {
     pub(super) fn from_row(row: &Row<'_>) -> rusqlite::Result<Self> {
-        serde_json::from_str(&row.get::<_, String>(0)?).map_err(|e| {
-            rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
-        })
+        super::read_json(row, 0)
     }
 
     pub fn reverse(&self, db: &mut Notes) -> Result<Proposal, Failure> {

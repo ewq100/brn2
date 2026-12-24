@@ -289,7 +289,8 @@ impl Notes {
             let mut rows = stmt.query(params![key, at])?;
             let row = rows.next()?.ok_or(Error::Missing)?;
             let changed = row.get(3)?;
-            let status = super::work::Work::read_status(row.get(4)?, changed)?;
+            let status =
+                super::optional_json::<super::work::Work>(row, 4)?.map(|w| w.status(changed));
             scope.register(
                 key.to_owned(),
                 row.get(0)?,

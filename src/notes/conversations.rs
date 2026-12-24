@@ -111,10 +111,6 @@ pub struct Match {
     pub preview: String,
 }
 
-pub(super) fn invalid(e: serde_json::Error) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(e))
-}
-
 impl Notes {
     // Decode one conversation at a time. Search only what the owner typed
     // and the agent answered, never model settings, warnings or linked notes.
@@ -155,9 +151,7 @@ impl Notes {
         let mut matches = Vec::new();
         while let Some(row) = rows.next()? {
             let id = row.get(0)?;
-            let turns: Vec<Pair> =
-                serde_json::from_slice(row.get_ref(1)?.as_bytes().map_err(rusqlite::Error::from)?)
-                    .map_err(invalid)?;
+            let turns: Vec<Pair> = super::read_json(row, 1)?;
             for (i, pair) in turns.iter().enumerate().rev() {
                 if let Some(preview) = [&pair.question, &pair.answer]
                     .into_iter()
@@ -181,7 +175,7 @@ impl Notes {
         scope: &super::ChatScope,
     ) -> Result<Option<Pair>, Error> {
         // Fetch just the selected exchange. Recheck scope at the point of use.
-        let pair: Option<String> = self
+        Ok(self
             .0
             .query_row(
                 "SELECT json_extract(turns,?3) FROM conversations WHERE id=?1 AND scope=?2",
@@ -190,26 +184,22 @@ impl Notes {
                     serde_json::to_string(scope).unwrap(),
                     format!("$[{turn}]")
                 ],
-                |r| r.get(0),
+                |r| super::optional_json(r, 0),
             )
             .optional()?
-            .flatten();
-        Ok(pair
-            .map(|p| serde_json::from_str(&p).map_err(invalid))
-            .transpose()?)
+            .flatten())
     }
 
     pub fn conversation(&self, id: i64) -> Result<Conversation, Error> {
-        let (scope, turns): (String, String) = self
+        let (scope, mut turns): (_, Vec<Exchange>) = self
             .0
             .query_row(
                 "SELECT scope, turns FROM conversations WHERE id = ?1",
                 [id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((super::read_json(r, 0)?, super::read_json(r, 1)?)),
             )
             .optional()?
             .ok_or(Error::MissingConversation)?;
-        let mut turns: Vec<Exchange> = serde_json::from_str(&turns).map_err(invalid)?;
         let last_change = self.conversation_changes(id, &mut turns)?;
         if turns.iter().any(|t| t.task.is_some()) {
             let mut query = self.0.prepare(
@@ -226,7 +216,7 @@ impl Notes {
         }
         Ok(Conversation {
             id: Some(id),
-            scope: serde_json::from_str(&scope).map_err(invalid)?,
+            scope,
             turns,
             last_change,
             temporary: false,

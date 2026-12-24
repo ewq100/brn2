@@ -1,5 +1,5 @@
 //! A project is a named selection. Each conversation keeps its own copy.
-use super::{Error, Notes, conversations::invalid};
+use super::{Error, Notes};
 use crate::Failure;
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -41,7 +41,7 @@ impl ChatScope {
 fn read(row: &Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
         name: row.get(0)?,
-        keys: serde_json::from_str(&row.get::<_, String>(1)?).map_err(invalid)?,
+        keys: super::read_json(row, 1)?,
     })
 }
 
