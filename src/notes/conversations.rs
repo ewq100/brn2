@@ -141,14 +141,21 @@ impl Notes {
 // import paths, original bytes and article-generation records out of the tools.
 #[cfg(target_os = "macos")]
 impl Notes {
+    pub fn library_tool(&self, scope: &mut crate::scope::Scope, tool: &str, args: &Value) -> Value {
+        scope.call_in(Some(&self.0), tool, args)
+    }
+
     pub fn library_evidence(&self, scope: &mut crate::scope::Scope) -> Result<Value, Error> {
-        use super::work::Status;
         use serde_json::json;
         let _snapshot = self.0.unchecked_transaction()?;
+        let tasks = self.work_list()?;
+        let statuses: std::collections::BTreeMap<_, _> = tasks
+            .iter()
+            .map(|task| (task.key.as_str(), task.status))
+            .collect();
         let mut stmt = self.0.prepare(
-            "SELECT r.key, r.revision, r.body, p.pages,
+            "SELECT r.key, r.revision, CASE WHEN p.pages>1 THEN octet_length(r.body) ELSE 0 END, p.pages,
                EXISTS(SELECT 1 FROM inputs WHERE key=r.key AND revision=r.revision AND stale),
-               w.data, json_extract(w.data,'$.by'),
                strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,w.recorded_at),'localtime')
              FROM revisions r JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
              USING(key, revision) LEFT JOIN pdf_documents p USING(key, revision)
@@ -159,60 +166,35 @@ impl Notes {
         let mut rows = stmt.query([])?;
         let mut recent = Vec::new();
         let mut stale = Vec::new();
-        let mut outstanding = vec![];
-        let mut waiting = 0;
         while let Some(row) = rows.next()? {
             let key: String = row.get(0)?;
             let revision: i64 = row.get(1)?;
-            let text: String = row.get(2)?;
+            let size = row.get::<_, u32>(2)? as usize;
             let pages: Option<u32> = row.get(3)?;
             let changed: bool = row.get(4)?;
             let mut item = json!({"key":key, "revision":revision});
-            if let Some(saved) = row.get::<_, Option<String>>(7)? {
+            if let Some(saved) = row.get::<_, Option<String>>(5)? {
                 item["saved_local"] = json!(saved);
             }
-            if let Some(status) = super::work::Work::read_status(row.get(5)?, changed)? {
+            if let Some(status) = statuses.get(key.as_str()) {
                 item["work_status"] = json!(status);
-                if !matches!(status, Status::Done | Status::Cancelled) {
-                    if status == Status::Waiting {
-                        waiting += 1;
-                    }
-                    outstanding.push((key.clone(), status, row.get::<_, Option<String>>(6)?));
-                }
             }
-            item["text"] = Value::String(text);
             if let Some(pages) = pages {
                 item["pdf"] = json!({"pages":pages});
             }
             if changed {
-                item["stale_inputs"] = json!(true);
+                item["stale"] = json!(true);
                 if stale.len() < 10 {
                     stale.push(key.clone());
                 }
             }
+            scope.register(key.clone(), item, size);
             if recent.len() < 10 || key == "brief" {
                 recent.push(key);
             }
-            scope.add(item);
         }
-        // Use the same priority as My work so an older overdue commitment
-        // is not displaced by a batch of new undated tasks.
-        outstanding.sort_by(|a, b| {
-            a.1.priority(a.2.as_deref())
-                .cmp(&b.1.priority(b.2.as_deref()))
-        });
-        let count = outstanding.len();
-        let keys: Vec<_> = outstanding
-            .into_iter()
-            .take(30)
-            .map(|(key, status, _)| (key, status))
-            .collect();
-        let mut work = json!({"count":count,"keys_and_status":keys});
-        if count > keys.len() {
-            work["partial"] = json!(true);
-            work["waiting"] = json!(waiting);
-        }
-        let changes = self.changes_in_snapshot(super::catchup::Period::New)?;
+        let work = super::work::overview(&tasks);
+        let changes = self.changes_in_snapshot(super::catchup::Period::New, tasks, false)?;
         Ok(
             json!({"count":scope.len(),"recent_and_brief":recent,"stale_examples":stale,
             "outstanding_work":work,"since_review":changes.overview()}),
@@ -223,6 +205,47 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn library_search_read_and_backlinks_keep_the_revisions_seen_before_a_late_edit() {
+        use serde_json::json;
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Cedar',1,'22:40'),('Link',1,'See [[Cedar]]');",
+        )
+        .unwrap();
+        let mut scope = crate::scope::Scope::default();
+        db.library_evidence(&mut scope).unwrap();
+        let second = Notes::open(home.path()).unwrap();
+        second
+            .0
+            .execute_batch(
+                "INSERT INTO revisions VALUES ('Cedar',2,'22:55'), ('Link',2,'Newer'),
+             ('Unseen',1,'[[Cedar]]');",
+            )
+            .unwrap();
+        let mut ask = |tool, args| db.library_tool(&mut scope, tool, &args);
+        assert_eq!(
+            ask("search", json!({"query":"22:55"})),
+            json!({"matches":[]})
+        );
+        assert_eq!(
+            ask("search", json!({"query":"22:40"}))["matches"],
+            json!([{"key":"Cedar","revision":1}])
+        );
+        assert_eq!(
+            ask("read", json!({"keys":["Unseen"]}))["error"],
+            "unavailable"
+        );
+        let response = ask("read", json!({"keys":["Cedar"]}));
+        assert_eq!(response["notes"][0]["text"], "22:40");
+        assert_eq!(response["notes"][0]["backlinks"], json!(["Link"]));
+        assert_eq!(scope.opened.len(), 1);
+        assert_eq!(scope.opened["Cedar"], 1);
+    }
+
     fn exchange(question: &str) -> Exchange {
         Exchange {
             question: question.into(),

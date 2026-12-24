@@ -195,14 +195,11 @@ pub fn ask_cancellable(
             progress.pages.store(pages.len(), Ordering::Relaxed);
             return result;
         }
-        let mut result = scope.call(tool, args);
-        if discovery
-            && let Some(matches) = result.get_mut("matches").and_then(Value::as_array_mut)
-            && matches.len() > 40
-        {
-            matches.truncate(40);
-            result["truncated"] = json!(true);
-        }
+        let result = if discovery {
+            db.library_tool(&mut scope, tool, args)
+        } else {
+            scope.call(tool, args)
+        };
         progress.opened.store(scope.opened.len(), Ordering::Relaxed);
         result
     };

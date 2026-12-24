@@ -26,26 +26,20 @@ impl Notes {
         }
         // Filter candidates in SQLite. Parse the actual reference for an exact
         // key and revision match, even for names containing %, @ or _.
-        let mut candidates = tx.prepare(
-            "SELECT key, revision, body FROM revisions
-             JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
-             USING (key, revision) WHERE instr(body, ?1) > 0 ORDER BY key",
-        )?;
-        let mut rows = candidates.query([format!("[[{key}")])?;
-        while let Some(row) = rows.next()? {
-            let text = row.get_ref(2)?.as_str().map_err(rusqlite::Error::from)?;
+        let start = links.len();
+        crate::search::visit(&tx, &format!("[[{key}"), true, |source, revision, text| {
             if crate::references::in_text(text)
                 .any(|(target, pin)| target == key && pin.unwrap_or(current) == note.revision)
             {
-                let revision = row.get(1)?;
                 links.push(Link {
-                    key: row.get(0)?,
+                    key: source.to_owned(),
                     revision,
                     current: revision,
                     incoming: true,
                 });
             }
-        }
+        })?;
+        links[start..].sort_unstable_by(|a, b| a.key.cmp(&b.key));
         Ok(links)
     }
 }

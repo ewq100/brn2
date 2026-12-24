@@ -3,7 +3,7 @@
 BRN keeps your notes, email, PDFs and tasks on your Mac. If you have the
 Mac package, you can start by double-clicking a file in Finder.
 
-- **Try BRN 2 0.6.0.command** starts a fresh, fictional North Pier library.
+- **Try BRN 2 0.7.0-dev.command** starts a fresh, fictional North Pier library.
 - **Open BRN 2.command** opens your own library and watches its Inbox.
 
 Keep the files in the package together. Both open in Terminal. Click
@@ -12,7 +12,7 @@ browse notes, catch up, manage tasks or record a delivery.
 
 ## See what changed
 
-1. Double-click **Try BRN 2 0.6.0.command**. Click **Catch up** above
+1. Double-click **Try BRN 2 0.7.0-dev.command**. Click **Catch up** above
    the question. You can also click **What changed since I last checked?**
 2. Click **Port notice**. The old ferry time was 23:10. The new one
    is 22:40. Click **Back** to return. You can leave a question in the

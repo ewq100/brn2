@@ -12,6 +12,8 @@ mod references;
 mod sandbox;
 #[path = "../src/scope.rs"]
 mod scope;
+#[path = "../src/search.rs"]
+mod search;
 
 use common::Workspace;
 use scope::Scope;
@@ -126,6 +128,40 @@ impl Library {
         assert_eq!(self.w.run(&["read", "draft"], "", 0), saved);
         assert_eq!(self.w.run(&["read", "decision"], "", 0)["text"], edit);
     }
+}
+
+#[test]
+fn a_named_decision_survives_a_busy_inbox_and_search_can_continue() {
+    let mut scope = Scope::default();
+    for i in 0..87 {
+        scope.add(json!({"key":format!("Banner-{i:02}"),"revision":1,"text":"Unrelated promotion from Cedar."}));
+    }
+    for (key, body) in [
+        ("Cedar", "Agreed to move the screening."),
+        ("Zoning", "# Cedar decision\n\n22:40"),
+        ("Bark", "Routine cedarwood delivery"),
+        ("Cedar draft", "Awaiting review"),
+    ] {
+        scope.add(json!({"key":key,"revision":3,"text":body}));
+    }
+    let mut keys = Vec::new();
+    for offset in [0, 40, 80] {
+        let hits = scope.call("search", &json!({"query":"cEdAr","offset":offset}));
+        let page = hits["matches"].as_array().unwrap();
+        assert!(page.len() <= 40);
+        assert_eq!(
+            hits["next_offset"].as_u64(),
+            (offset < 80).then_some(offset + 40)
+        );
+        assert!(page.iter().all(|h| h.get("text").is_none()));
+        keys.extend(page.iter().map(|h| h["key"].as_str().unwrap().to_owned()));
+    }
+    assert_eq!(&keys[..3], ["Cedar", "Cedar draft", "Zoning"]);
+    assert_eq!(keys.last().unwrap(), "Bark");
+    keys.sort();
+    keys.dedup();
+    assert_eq!(keys.len(), 91);
+    assert!(scope.opened.is_empty());
 }
 
 #[test]

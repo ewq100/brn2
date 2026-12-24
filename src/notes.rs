@@ -100,9 +100,32 @@ pub type Attention = BTreeMap<(String, i64), Vec<Input>>;
 
 pub struct Notes(Connection);
 
+// Store only membership and stable revision identities. In particular, never
+// bind a citation to revisions.rowid, which can change during VACUUM.
+fn install_index(db: &mut Connection) -> rusqlite::Result<()> {
+    if db.table_exists(None, "terms")? {
+        return Ok(());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if !tx.table_exists(None, "terms")? {
+        tx.execute_batch(
+            "CREATE VIRTUAL TABLE terms USING fts5(
+                key UNINDEXED, revision UNINDEXED, words, content='',
+                contentless_unindexed=1, detail=none, tokenize='trigram'
+             );
+             INSERT INTO terms SELECT key,revision,key || char(10) || body FROM revisions;
+             CREATE TRIGGER index_revision AFTER INSERT ON revisions
+             BEGIN
+               INSERT INTO terms VALUES (NEW.key,NEW.revision,NEW.key || char(10) || NEW.body);
+             END;",
+        )?;
+    }
+    tx.commit()
+}
+
 impl Notes {
     pub fn open(dir: &Path) -> Result<Self, Error> {
-        let db = Connection::open(dir.join("brn2.sqlite3"))?;
+        let mut db = Connection::open(dir.join("brn2.sqlite3"))?;
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS revisions (
             key TEXT NOT NULL,
@@ -236,6 +259,7 @@ impl Notes {
                 INSERT OR IGNORE INTO last_import SELECT key,max(revision) FROM imports GROUP BY key;
                 COMMIT;")?;
         }
+        install_index(&mut db)?;
         Ok(Self(db))
     }
 
@@ -469,32 +493,31 @@ impl Notes {
     }
 
     pub fn keys(&self) -> Result<Vec<String>, Error> {
-        let mut stmt = self
-            .0
-            .prepare("SELECT DISTINCT key FROM revisions ORDER BY key")?;
-        Ok(stmt
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?)
+        Ok(self.search("")?.into_iter().map(|(key, _)| key).collect())
     }
 
     pub fn search(&self, query: &str) -> Result<Vec<(String, i64)>, Error> {
-        let mut stmt = self.0.prepare(
-            "SELECT key, revision, body FROM revisions
-             JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
-             USING (key, revision) ORDER BY key",
-        )?;
-        // SQLite's built-in lower() only handles ASCII.
+        // A blank Library search lists every note. No text is needed.
+        if query.is_empty() {
+            let mut stmt = self
+                .0
+                .prepare("SELECT key,max(revision) FROM revisions GROUP BY key ORDER BY key")?;
+            return Ok(stmt
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<_, _>>()?);
+        }
         let query = query.to_lowercase();
         let mut matches = Vec::new();
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let key: String = row.get(0)?;
-            let body: String = row.get(2)?;
-            if key.to_lowercase().contains(&query) || body.to_lowercase().contains(&query) {
-                matches.push((key, row.get(1)?));
+        crate::search::visit(&self.0, &query, true, |key, rev, body| {
+            if let Some(rank) = crate::search::rank(key, body, &query) {
+                matches.push((rank, key.to_owned(), rev));
             }
-        }
-        Ok(matches)
+        })?;
+        matches.sort_unstable();
+        Ok(matches
+            .into_iter()
+            .map(|(_, key, rev)| (key, rev))
+            .collect())
     }
 
     pub fn recent(&self) -> Result<Vec<(String, i64)>, Error> {

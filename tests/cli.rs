@@ -220,6 +220,53 @@ fn failing_to_store_an_input_rolls_back_the_draft() {
 }
 
 #[test]
+fn search_preserves_literal_unicode_and_survives_old_libraries_and_restore() {
+    let w = Workspace::new();
+    let path = w.dir.path().join("brn2.sqlite3");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch(
+        "CREATE TABLE revisions (
+        key TEXT, revision INTEGER, body TEXT, PRIMARY KEY(key,revision));
+        INSERT INTO revisions VALUES ('İ',1,'İstanbul xxİ Õun x_y 50%');
+        INSERT INTO revisions VALUES ('Old',1,'Two parts ced and dar but never together');
+        INSERT INTO revisions VALUES ('New',1,'literal * OR \"cedar\" %%');",
+    )
+    .unwrap();
+    let search = |q| w.run(&["search", q], "", 0)["matches"].clone();
+    for q in ["İSTANBUL", "xxi", "ÕUN", "x_y", "5", "50%"] {
+        assert_eq!(search(q), json!([{"key":"İ","revision":1}]), "{q}");
+    }
+    let literal = "* OR \"cedar\" %%";
+    assert_eq!(search(literal), search("CEDAR"));
+    w.run(&["save", "New", "1"], "Replaced", 0);
+    assert_eq!(search(literal), json!([]));
+    w.run(&["restore", "New", "1", "2"], "", 0);
+    db.execute_batch("VACUUM").unwrap();
+    assert_eq!(search(literal), json!([{"key":"New","revision":3}]));
+}
+
+#[test]
+fn search_prefers_the_name_and_heading_over_incidental_mentions() {
+    let w = Workspace::new();
+    for (key, text) in [
+        ("Advertisement", "Põhjamaa"),
+        ("Log", "On the way to Põhja."),
+        ("Põhja", "Harbour"),
+        ("Tide table", "# Põhja\nFriday"),
+    ] {
+        w.run(&["save", key, "0"], text, 0);
+    }
+    let hits = w.run(&["search", "PÕHJA"], "", 0);
+    let keys: Vec<_> = hits["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys, ["Põhja", "Tide table", "Log", "Advertisement"]);
+}
+
+#[test]
 fn search_lists_only_current_keys_and_revisions() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "Old ETD", 0);

@@ -11,6 +11,15 @@ Run the release checks, record the changes here and tag the tested commit
 as `vMAJOR.MINOR.PATCH`. Keep published tags fixed. During development
 include the commit from `git rev-parse --short HEAD` in bug reports.
 
+## Unreleased · 0.7.0-dev
+
+- Search puts exact names first. Agents can continue past 40 results.
+  Library questions keep a list of revisions in memory and load text
+  when needed. A correction during a question cannot change its sources.
+- The first open builds a local SQLite index for search and backlinks.
+  It adds some disk space to the library and backups. Open existing
+  libraries normally. All earlier revisions remain available.
+
 ## 0.6.0 · 24 December 2026
 
 - **Catch up** opens beside the question prompt. Click it or press **F3**

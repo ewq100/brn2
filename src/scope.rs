@@ -1,9 +1,11 @@
 //! A turn sees only the selected snapshots. Neither client requests nor note
 //! contents can add a key, expose a local path, or advance an observed revision.
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 pub const READ_LIMIT: usize = 12;
+const SEARCH_LIMIT: usize = 40;
 
 // Keep a long report from filling a client tool response before it reaches
 // the relevant page. Only the local projection has a trusted PDF page count.
@@ -23,29 +25,31 @@ fn sections(note: &Value) -> Option<(&str, Vec<&str>)> {
     (count > 0 && pages.len() as u64 == count).then_some((header, pages))
 }
 
-fn read(note: &Value, requested: Option<usize>) -> Option<Value> {
+fn read(mut note: Value, requested: Option<usize>) -> Option<Value> {
     let long_pdf = note["pdf"]["pages"].as_u64().is_some_and(|p| p > 1)
         && note["text"].as_str()?.len() > PDF_PREVIEW_LIMIT;
     if requested.is_none() && !long_pdf {
-        return Some(note.clone());
+        return Some(note);
     }
-    let Some((header, pages)) = sections(note) else {
+    let Some((header, pages)) = sections(&note) else {
         // A document can itself contain a heading like "## Page 2".
         // Never attribute ambiguous text to a guessed page number.
-        return requested.is_none().then(|| note.clone());
+        return requested.is_none().then_some(note);
     };
     let number = requested.unwrap_or(1);
     let text = pages.get(number.checked_sub(1)?)?;
-    let mut visible = note.clone();
-    visible["text"] = json!(format!("{header}\n\n## Page {text}"));
-    visible["page"] = json!(number);
-    visible["partial"] = json!(pages.len() > 1);
-    Some(visible)
+    let partial = pages.len() > 1;
+    note["text"] = Value::String(format!("{header}\n\n## Page {text}"));
+    note["page"] = json!(number);
+    note["partial"] = json!(partial);
+    Some(note)
 }
 
 #[derive(Default)]
 pub struct Scope {
     notes: BTreeMap<String, Value>,
+    has_pdf: bool,
+    long_pdf: bool,
     pub opened: BTreeMap<String, i64>,
 }
 
@@ -57,19 +61,14 @@ impl Scope {
 
     #[cfg(target_os = "macos")]
     pub fn pdf_access(&self) -> (bool, bool) {
-        let mut any = false;
-        for n in self.notes.values() {
-            let pages = n["pdf"]["pages"].as_u64().unwrap_or(0);
-            any |= pages > 0;
-            if pages > 1
-                && n["text"]
-                    .as_str()
-                    .is_some_and(|s| s.len() > PDF_PREVIEW_LIMIT)
-            {
-                return (true, true);
-            }
-        }
-        (any, false)
+        (self.has_pdf, self.long_pdf)
+    }
+
+    pub fn register(&mut self, key: String, note: Value, bytes: usize) {
+        let pages = note["pdf"]["pages"].as_u64().unwrap_or(0);
+        self.has_pdf |= pages > 0;
+        self.long_pdf |= pages > 1 && bytes > PDF_PREVIEW_LIMIT;
+        self.notes.insert(key, note);
     }
 
     pub fn add(&mut self, mut note: Value) {
@@ -88,62 +87,119 @@ impl Scope {
         if let Some(pdf) = note.get("pdf") {
             visible["pdf"] = pdf.clone();
         }
-        self.notes.insert(key, visible);
+        let bytes = visible["text"].as_str().map_or(0, str::len);
+        self.register(key, visible, bytes);
     }
 
-    fn open(&self, key: &str, page: Option<usize>) -> Option<Value> {
-        let mut note = read(self.notes.get(key)?, page)?;
+    // Explicit and pinned evidence already contains the selected text. For
+    // Library turns keep only frozen metadata and load immutable bodies on demand.
+    fn note(&self, db: Option<&Connection>, key: &str) -> Option<Value> {
+        let mut note = self.notes.get(key)?.clone();
+        if let Some(db) = db {
+            let text: String = db
+                .prepare_cached("SELECT body FROM revisions WHERE key=?1 AND revision=?2")
+                .ok()?
+                .query_row((key, note["revision"].as_i64()?), |r| r.get(0))
+                .ok()?;
+            note["text"] = Value::String(text);
+        }
+        Some(note)
+    }
+
+    fn candidates(
+        &self,
+        db: Option<&Connection>,
+        needle: &str,
+        mut visit: impl FnMut(&str, &str),
+    ) -> rusqlite::Result<()> {
+        if let Some(db) = db {
+            return crate::search::visit(db, needle, false, |key, rev, body| {
+                if self.notes.get(key).is_some_and(|n| n["revision"] == rev) {
+                    visit(key, body);
+                }
+            });
+        }
+        for (k, n) in &self.notes {
+            visit(k, n["text"].as_str().unwrap());
+        }
+        Ok(())
+    }
+
+    fn open(&self, db: Option<&Connection>, key: &str, page: Option<usize>) -> Option<Value> {
+        let mut note = read(self.note(db, key)?, page)?;
         let revision = note["revision"].as_i64()?;
-        // Derive hints only from this turn's selected text. A backlink
-        // neither opens a source nor follows a citation to another revision.
         let mut backlinks = Vec::new();
-        for (source, other) in &self.notes {
+        self.candidates(db, &format!("[[{key}"), |source, text| {
             if source != key
-                && crate::references::in_text(other["text"].as_str()?)
+                && crate::references::in_text(text)
                     .any(|(target, pin)| target == key && pin.unwrap_or(revision) == revision)
             {
-                backlinks.push(source);
+                backlinks.push(source.to_owned());
             }
-        }
+        })
+        .ok()?;
         if !backlinks.is_empty() {
+            backlinks.sort_unstable();
             note["backlinks"] = json!(backlinks);
         }
         Some(note)
     }
 
+    fn search(&self, db: Option<&Connection>, args: &Value) -> Option<Value> {
+        let Some(query) = args["query"].as_str().filter(|s| !s.trim().is_empty()) else {
+            return Some(
+                json!({"error":"Retry search with a nonempty query string. Use one literal word or phrase."}),
+            );
+        };
+        let offset = match args.get("offset") {
+            None => 0,
+            Some(value) => usize::try_from(value.as_u64()?).ok()?,
+        };
+        let query = query.to_lowercase();
+        let mut ranked = Vec::new();
+        self.candidates(db, &query, |key, body| {
+            if let Some(rank) = crate::search::rank(key, body, &query) {
+                ranked.push((rank, key.to_owned()));
+            }
+        })
+        .ok()?;
+        ranked.sort_unstable();
+        let total = ranked.len();
+        let mut hits = Vec::new();
+        for (_, key) in ranked.into_iter().skip(offset).take(SEARCH_LIMIT) {
+            let n = &self.notes[&key];
+            let mut hit = json!({"key":key, "revision":n["revision"]});
+            if n.get("pdf").is_some()
+                && let Some((_, pages)) = sections(&self.note(db, &key)?)
+            {
+                let matching: Vec<_> = pages
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.to_lowercase().contains(&query))
+                    .map(|(i, _)| i + 1)
+                    .collect();
+                if !matching.is_empty() {
+                    hit["pages"] = json!(matching);
+                }
+            }
+            hits.push(hit);
+        }
+        let next = offset.saturating_add(hits.len());
+        Some(if next < total {
+            json!({"matches":hits,"truncated":true,"next_offset":next,"total":total})
+        } else {
+            json!({"matches":hits})
+        })
+    }
+
     pub fn call(&mut self, tool: &str, args: &Value) -> Value {
+        self.call_in(None, tool, args)
+    }
+
+    pub fn call_in(&mut self, db: Option<&Connection>, tool: &str, args: &Value) -> Value {
         let denied = json!({"error":"unavailable"});
         match tool {
-            "search" => {
-                let Some(query) = args["query"].as_str().filter(|s| !s.trim().is_empty()) else {
-                    return json!({"error":"Retry search with a nonempty query string. Use one literal word or phrase."});
-                };
-                let query = query.to_lowercase();
-                let hits: Vec<_> = self
-                    .notes
-                    .iter()
-                    .filter(|(k, n)| {
-                        k.to_lowercase().contains(&query)
-                            || n["text"].as_str().unwrap().to_lowercase().contains(&query)
-                    })
-                    .map(|(key, n)| {
-                        let mut hit = json!({"key":key, "revision":n["revision"]});
-                        if let Some((_, pages)) = sections(n) {
-                            let matching: Vec<_> = pages
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, s)| s.to_lowercase().contains(&query))
-                                .map(|(i, _)| i + 1)
-                                .collect();
-                            if !matching.is_empty() {
-                                hit["pages"] = json!(matching);
-                            }
-                        }
-                        hit
-                    })
-                    .collect();
-                json!({"matches":hits})
-            }
+            "search" => self.search(db, args).unwrap_or(denied),
             "read" => {
                 let Some(keys) = args["keys"].as_array() else {
                     return denied;
@@ -166,7 +222,7 @@ impl Scope {
                 }
                 let Some(notes) = keys
                     .iter()
-                    .map(|k| self.open(k.as_str()?, page))
+                    .map(|k| self.open(db, k.as_str()?, page))
                     .collect::<Option<Vec<_>>>()
                 else {
                     return denied;
@@ -198,8 +254,8 @@ fn page_tools_follow_the_selected_documents() {
 #[cfg(target_os = "macos")]
 pub fn tools() -> [Value; 2] {
     [
-        json!({"name":"search","description":"Find selected notes by one nonempty, case-insensitive substring in key or text. PDF hits include matching page numbers.",
-            "inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1}},
+        json!({"name":"search","description":"Find selected notes by one nonempty, case-insensitive substring in key or text. Names and headings first. For more results repeat the query with offset set to next_offset. PDF hits include matching page numbers.",
+            "inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1},"offset":{"type":"integer","minimum":0}},
                 "required":["query"],"additionalProperties":false}}),
         json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long PDFs return a partial first page. For specific PDF text, use search then read with one key and the 1-based page number.",
             "inputSchema":{"type":"object","properties":{"keys":{

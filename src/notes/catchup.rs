@@ -139,7 +139,12 @@ impl Notes {
 
     pub fn catch_up(&self, period: Period) -> Result<Report, Error> {
         let tx = self.0.unchecked_transaction()?;
-        let report = self.changes_in_snapshot(period)?;
+        let tasks = if period == Period::New {
+            self.work_list()?
+        } else {
+            vec![]
+        };
+        let report = self.changes_in_snapshot(period, tasks, true)?;
         tx.commit()?;
         Ok(report)
     }
@@ -159,7 +164,12 @@ impl Notes {
     }
 
     // Also called inside the read transaction that freezes a Library chat.
-    pub(super) fn changes_in_snapshot(&self, period: Period) -> Result<Report, Error> {
+    pub(super) fn changes_in_snapshot(
+        &self,
+        period: Period,
+        tasks: Vec<Record>,
+        previews: bool,
+    ) -> Result<Report, Error> {
         let (through, as_of, day): (i64, String, String) = self.0.query_row(
             "SELECT coalesce(max(id),0),strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                     date('now','localtime',?1) FROM revision_log",
@@ -185,6 +195,15 @@ impl Notes {
         } else {
             "date(recorded_at,'localtime')=?1"
         };
+        let (text, joins) = if previews {
+            (
+                "substr(r.body,1,1024),substr(p.body,1,1024)",
+                "JOIN revisions r ON r.key=l.key AND r.revision=l.revision
+              LEFT JOIN revisions p ON p.key=l.key AND p.revision=e.prior",
+            )
+        } else {
+            ("'',NULL", "")
+        };
         let mut query = self.0.prepare(&format!(
             "WITH edits AS (
                SELECT key,min(revision)-1 AS prior,max(id) AS last,count(*) AS saves
@@ -192,10 +211,9 @@ impl Notes {
              )
              SELECT l.key,l.revision,nullif(e.prior,0),l.recorded_at,
                     strftime('%Y-%m-%d %H:%M',l.recorded_at,'localtime'),
-                    substr(r.body,1,1024),substr(p.body,1,1024),e.saves
+                    {text},e.saves
              FROM edits e JOIN revision_log l ON l.id=e.last
-             JOIN revisions r ON r.key=l.key AND r.revision=l.revision
-             LEFT JOIN revisions p ON p.key=l.key AND p.revision=e.prior
+             {joins}
              ORDER BY l.id DESC"
         ))?;
         let boundary: &dyn rusqlite::ToSql = if since { &after } else { &day };
@@ -234,7 +252,7 @@ impl Notes {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         if since {
-            self.add_attention(&mut items, last_check.as_ref(), &day)?;
+            self.add_attention(&mut items, last_check.as_ref(), &day, tasks)?;
         }
         Ok(Report {
             last_check,
@@ -251,6 +269,7 @@ impl Notes {
         items: &mut Vec<Item>,
         last: Option<&Review>,
         day: &str,
+        tasks: Vec<Record>,
     ) -> Result<(), Error> {
         let saved: BTreeMap<_, _> = items
             .iter()
@@ -281,7 +300,7 @@ impl Notes {
                 .push(row.get(2)?);
         }
         let mut order = BTreeMap::new();
-        for task in self.work_list()? {
+        for task in tasks {
             let index = saved.get(&task.key);
             if let Some(&i) = index {
                 items[i].work_status = Some(task.status);

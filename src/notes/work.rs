@@ -460,6 +460,21 @@ impl Notes {
     }
 }
 
+// Give the client the same order as My work. People, bodies and dates
+// belong in explicit reads, including when there are more than 30 tasks.
+#[cfg(target_os = "macos")]
+pub(super) fn overview(items: &[Record]) -> Value {
+    let open = items.iter().filter(|r| r.outstanding());
+    let keys: Vec<_> = open.clone().take(30).map(|r| (&r.key, r.status)).collect();
+    let count = open.clone().count();
+    let mut work = json!({"count":count,"keys_and_status":keys});
+    if count > keys.len() {
+        work["partial"] = json!(true);
+        work["waiting"] = json!(open.filter(|r| r.status == Status::Waiting).count());
+    }
+    work
+}
+
 pub fn summary(items: &[Record]) -> Value {
     json!({"outstanding":items.iter().filter(|r|r.outstanding()).count(),"items":items})
 }

@@ -12,7 +12,7 @@ for changes and the corresponding Git tags.
 
 ## Start on macOS
 
-In the Mac package, double-click **Try BRN 2 0.6.0.command** for the
+In the Mac package, double-click **Try BRN 2 0.7.0-dev.command** for the
 fictional demo, or **Open BRN 2.command** for your library. The package
 has an ad hoc signature and macOS may block a downloaded copy.
 
@@ -337,9 +337,16 @@ cargo run -q --frozen -- --data-dir "$demo" read delivery
 The last read returns the 22nd at revision 3. Revision 2 remains recoverable.
 The base revision is the one you last saw, with zero for a new note.
 
-Search returns matching keys and revisions in key order. It looks for a
-literal substring in each current key and body, ignoring case. Use `read`
-to open a result. The owner CLI searches the entire workspace.
+Search looks for a literal substring in current names and text, ignoring
+case. Exact names come first, then other name matches, headings, whole words
+and partial words. Ties use name order. Use `read` to open a result.
+The Library, CLI and agent tools share this order.
+
+The first open of an older library builds a SQLite search index. This can
+take a while and adds space to the library and its backups. The index stores
+which revisions may match. BRN checks their actual text before returning a
+result. Very short searches and terms with no usable three-character run
+still scan the text. No external service or separate search database is needed.
 
 Write `[[delivery]]` to follow the latest version or `[[delivery@1]]` to
 refer to the first revision. Names are exact and case sensitive. Only the
@@ -756,7 +763,10 @@ keys, versions, save times and attention labels. A question from a
 day view includes that day's own index with the same limit. Each index
 indicates whether it’s partial. BRN tells the client
 whether it has the complete list of names. Search can reach older
-records. It returns up to 40 matches at a time and indicates truncation.
+records. It returns up to 40 ranked results at a time. When there are more,
+the client can repeat the query using the next offset. The search, links
+and reads in one question all refer to the same revisions, even if a
+new file arrives while the client is working.
 Only the text of notes the client opens is returned by read. A source
 changing later cannot redirect an earlier citation. A missed record can
 still change an answer.

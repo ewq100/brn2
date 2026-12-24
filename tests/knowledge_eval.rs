@@ -8,6 +8,8 @@ mod references;
 mod scope;
 #[path = "eval/score.rs"]
 mod score;
+#[path = "../src/search.rs"]
+mod search;
 
 use serde_json::{Value, json};
 use std::io::Write;

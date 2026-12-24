@@ -17,6 +17,7 @@ mod references;
 mod sandbox;
 #[cfg(target_os = "macos")]
 mod scope;
+mod search;
 mod setup;
 mod shell;
 mod tui;
