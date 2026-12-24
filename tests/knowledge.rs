@@ -372,8 +372,9 @@ fn check_the_original_article_and_evidence_without_editing_anything() {
     assert!(!evidence.contains("Replacement") && !evidence.contains("Never shown"));
     assert_eq!(
         result["checked"],
-        json!({"key":"delivery","revision":1,"status":"no_issues"})
+        json!({"key":"delivery","revision":1,"status":"no_issues","current":false})
     );
+    assert!(result["answer"].as_str().unwrap().contains("Historical"));
     assert_eq!(result["opened"], json!([{"key":"report","revision":1}]));
     assert!(result["warnings"].to_string().contains("report@2"));
     assert!(result["warnings"].to_string().contains("delivery@2"));
@@ -393,10 +394,26 @@ fn check_the_original_article_and_evidence_without_editing_anything() {
     );
     assert_eq!(issue["checked"]["status"], "findings");
     assert_eq!(issue["checked"]["revision"], 2);
+    assert_eq!(issue["checked"]["current"], true);
     assert_eq!(w.run(&["resume"], "", 0), before);
     assert_eq!(w.run(&["sources", "delivery", "1"], "", 0), saved);
     w.run(&["fact-check", "codex", "report"], "", 2);
     w.run(&["fact-check", "codex", "delivery", "3"], "", 4);
+}
+
+#[test]
+fn checking_an_article_reports_when_a_correction_arrives_mid_check() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "Original record 22 November", 0);
+    write_article(&w, FIRST, 0);
+    let args = ["fact-check", "codex", "delivery"];
+    let (fresh, _, _) = simulate(&w, &args, &["report"], "OK", 0, None);
+    assert_eq!(fresh["checked"]["current"], true);
+    let (late, _, _) = simulate(&w, &args, &["report"], "OK", 0, Some(("report", "1")));
+    assert_eq!(late["checked"]["current"], false);
+    assert_eq!(late["checked"]["status"], "no_issues");
+    assert!(late["answer"].as_str().unwrap().contains("Historical"));
+    assert!(late["warnings"].to_string().contains("report@2"));
 }
 
 #[test]

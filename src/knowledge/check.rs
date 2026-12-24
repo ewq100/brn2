@@ -59,14 +59,30 @@ pub fn fact_check(
     } else {
         "findings"
     };
-    match db.evidence_status(key, revision) {
-        Ok((current, _)) if current != revision => warnings.push(format!(
-            "Checked {key}@{revision}. The current article is {key}@{current}."
-        )),
-        Err(_) => warnings.push(format!(
-            "Could not verify whether {key}@{revision} is current."
-        )),
-        _ => {}
+    // A check can succeed against the original evidence while a correction
+    // has already made the article obsolete, even through another summary.
+    let current = match db.evidence_status(key, revision) {
+        Ok((latest, stale)) => {
+            if latest != revision {
+                warnings.push(format!(
+                    "Checked {key}@{revision}. The current article is {key}@{latest}."
+                ));
+            }
+            Some(latest == revision && !stale)
+        }
+        Err(_) => {
+            warnings.push(format!(
+                "Could not verify whether {key}@{revision} is current."
+            ));
+            None
+        }
+    };
+    if current == Some(false)
+        && let Some(report) = result["answer"].as_str()
+    {
+        result["answer"] = json!(format!(
+            "Historical check only. The article or its evidence has changed.\n\n{report}"
+        ));
     }
     if !warnings.is_empty() {
         let list = result
@@ -78,7 +94,7 @@ pub fn fact_check(
             .unwrap()
             .extend(warnings.into_iter().map(Value::String));
     }
-    result["checked"] = json!({"key":key, "revision":revision, "status":status});
+    result["checked"] = json!({"key":key, "revision":revision, "status":status, "current":current});
     Ok(result)
 }
 

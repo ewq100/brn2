@@ -920,7 +920,10 @@ figures and cite evidence for contradictions and unsupported claims.
 
 `checked.status` is `no_issues` when the reviewer reports no discrepancies,
 `findings` for a report to read, or `incomplete` if a source or previously
-inspected image was skipped. Warnings identify newer evidence separately.
+inspected image was skipped. `checked.current` says whether the article and
+its evidence were still current at the end of the check. It is `null` if
+BRN couldn’t verify the versions. A **Historical check only** message
+flags newer evidence, even when the original article passed.
 An older article can agree with its original sources and still need updating.
 The reviewer can miss a mistake or flag a reasonable inference. Checks never
 edit articles, change their sources or clear attention.

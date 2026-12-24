@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Fact checks flag a historical result if the article or its evidence
+  changed, including during review. Instruction IDs for kept answers stay
+  the same across dates when the instructions are unchanged.
+
 - Follow a citation to a matching quotation, search inside the source and
   compare its latest version. Back restores your reading position and draft.
 

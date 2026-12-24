@@ -24,6 +24,22 @@ answered unknown correctly but also cited an unrelated desk log. All 96
 read-only answers opened the required notes within budget. The selected
 note tests do not measure discovery in an unfiltered library.
 
+### Does the link establish identity?
+
+In a normal chat Kiro explained its objection. The register names “the
+pilot” and never says that Cedar was that pilot. A first attempt to
+emphasize explicit decisions caused it to abstain on both Cedar cases,
+so we removed that prompt. Asking for an answer with its assumption
+gave nine minutes and all three citations on Cedar B. The added assumption
+still fails the exact short-value requirement. Dune cabin B and Mica
+archive B passed their individual diagnostics. These retries are separate
+from the scores above.
+
+In a separate workshop conversation, each client followed a venue ledger
+to the loft's 26-person permit. Both withdrew the answer when the ledger
+changed to a disputed room assignment, despite another event with the
+same name and a 70-person audience.
+
 ## Correcting an old answer
 
 The development build passed `./check-knowledge --memory both` with

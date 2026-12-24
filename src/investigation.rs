@@ -122,8 +122,7 @@ pub fn ask_cancellable(
     }
     let mut prompt = String::new();
     if chat {
-        let today = db.local_date(0).map_err(storage)?;
-        prompt.push_str(&format!("Local date {today}. For an explicit request to track a new task use propose_task and say it awaits review. This creates no reminder or delivery. Never create tasks from status questions. For commitments, read relevant records. work_status mine means the owner owes the next step. waiting requires a named person. review means evidence changed: check the latest document and receipt. done records the owner's account for a specific version. Distinguish that from independent confirmation. An older receipt cannot establish delivery of a newer document. Missing confirmation does not by itself mean waiting on someone. Separate follow-up dates from deadlines.\n"));
+        prompt.push_str("For an explicit request to track a new task use propose_task and say it awaits review. This creates no reminder or delivery. Never create tasks from status questions. For commitments, read relevant records. work_status mine means the owner owes the next step. waiting requires a named person. review means evidence changed: check the latest document and receipt. done records the owner's account for a specific version. Distinguish that from independent confirmation. An older receipt cannot establish delivery of a newer document. Missing confirmation does not by itself mean waiting on someone. Separate follow-up dates from deadlines.\n");
     }
     if discovery {
         prompt.push_str("A stale note relied on older evidence. Its newer_sources may come through an intermediate summary. Read the relevant current versions before answering. Use the corrected evidence for current facts and cite it. An edit alone does not disprove a conclusion. Explain gaps, including uncertain connections between records.\n");
@@ -133,7 +132,10 @@ pub fn ask_cancellable(
         prompt.push_str("A stale note relied on older evidence. If asked for current facts, distinguish its previous account from what you can verify now. Say when a correction is outside the selection.\n");
     }
     if scope.len() > scope::READ_LIMIT {
-        prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed. A link alone is not evidence.\n");
+        prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed.\n");
+    }
+    if scope.len() > 1 {
+        prompt.push_str("Use a designated source for what it decides. Cite each step that connects it to the question. If the connection is plausible but uncertain, give the conditional answer and name the assumption. If the assignment is missing or disputed, cite the gap and omit unrelated possibilities.\n");
     }
     let (has_pdf, long_pdf) = scope.pdf_access();
     if long_pdf {
@@ -169,6 +171,10 @@ pub fn ask_cancellable(
         }
         record
     });
+    if chat {
+        let today = db.local_date(0).map_err(storage)?;
+        prompt.push_str(&format!("Local date {today}.\n"));
+    }
     prompt.push_str(&format!(
         "{introduction}\nQuestion: {}{question}",
         writing_skill.unwrap_or_default()
