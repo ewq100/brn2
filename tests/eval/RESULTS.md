@@ -6,6 +6,17 @@ also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
 
+## What relies on an earlier timetable?
+
+After marking Catch up reviewed, we added 77 unrelated captures and asked
+which saved documents and completed work relied on an earlier timetable.
+Codex (gpt-6.3-astra, persistent) and Kiro (claude-opus-5.5, medium) each
+opened and cited the corrected timetable, the guide, the brochure based
+on the guide and the task covering delivery of the printed brochure.
+Both distinguished a link about shirt colours from a recorded dependency.
+Both kept the completed delivery separate from the need to check the
+printed claim. This was one fictional case per client outside the benchmark.
+
 ## Third full run
 
 We ran `./check-knowledge --live both full` in a clean archive of

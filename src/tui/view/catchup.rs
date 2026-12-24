@@ -150,6 +150,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
                 };
                 action(label, Target::Catch(Action::Quote), LILAC);
             }
+            action("Used by", Target::Control('l'), SKY);
             if item.saves > 1 {
                 action("All saves", Target::Catch(Action::Saves), LILAC);
             }

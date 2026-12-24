@@ -1,5 +1,5 @@
 //! Following a citation never changes the library selection or evidence scope.
-use super::{App, Failure, Page, Picker, notes};
+use super::{App, Failure, Kind, Page, Picker, notes};
 
 use super::view::Find;
 
@@ -34,7 +34,7 @@ pub(super) struct Visit {
 }
 
 pub(super) fn reader_key(c: char) -> bool {
-    "@1ljkmtMyxvp/[]N".contains(c)
+    "@1lLjkmtMyxvp/[]N".contains(c)
 }
 
 pub(super) fn available(link: &notes::Link) -> bool {
@@ -159,6 +159,46 @@ impl App<'_> {
         Some((key.to_owned(), revision))
     }
 
+    pub(super) fn used_by(&mut self) -> Result<(), Failure> {
+        let key = if self.page == Page::Chat {
+            self.chat
+                .catchup
+                .as_ref()
+                .and_then(|c| c.focus())
+                .map(|r| r.key.clone())
+        } else {
+            self.reader_revision().map(|(key, _)| key)
+        };
+        let Some(key) = key else { return Ok(()) };
+        let (head, rows) = self.db.used_by(&key)?;
+        if rows.is_empty() {
+            self.notice = format!("No current records use {key} as evidence.");
+            return Ok(());
+        }
+        let names = rows
+            .iter()
+            .map(|d| {
+                let versions = d
+                    .used
+                    .iter()
+                    .map(|v| format!("v{v}"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let path = if d.direct { "" } else { " via notes" };
+                let name = self
+                    .work
+                    .items
+                    .iter()
+                    .find(|r| r.key == d.key && r.revision == d.revision)
+                    .map_or_else(|| d.key.clone(), |r| format!("{} · {}", r.work.step, d.key));
+                format!("{name}   ·   uses {versions}{path}")
+            })
+            .collect();
+        let title = format!("Used by · {key} now v{head}");
+        self.picker = Some(Picker::notes(Kind::UsedBy(title, rows), names));
+        Ok(())
+    }
+
     pub(super) fn open_links(&mut self) -> Result<(), Failure> {
         if self.page == Page::Sources
             && let Some(note) = self.note.as_ref()
@@ -172,6 +212,14 @@ impl App<'_> {
             return Ok(());
         }
         if self.page == Page::Chat {
+            if self
+                .chat
+                .catchup
+                .as_ref()
+                .is_some_and(|c| c.detail.is_some())
+            {
+                return self.used_by();
+            }
             let mut seen = std::collections::BTreeSet::new();
             let mut links = vec![];
             for turn in self.chat.context_turns().iter().rev() {

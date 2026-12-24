@@ -168,6 +168,12 @@ based on the guide. Click an underlined source to inspect what changed.
 **My work** opens a task’s current record. The original completion stays
 in its history.
 
+Click **Used by** on a change to find current records that depend on the
+source. BRN lists records using older versions first.
+**Via notes** means there is an intermediate record such as a summary.
+Click through to read a record. Back keeps the question and change open.
+This works even after marking the change reviewed.
+
 Edits and tasks appear above first-time captures, even when many files
 arrive at once. Click the **updates** or **new notes** count to jump
 between them. **Find** looks through names, titles and change previews
@@ -207,6 +213,7 @@ over 8 KiB, select and copy just the lines you need.
 | Mark the New list, refresh, undo review | F4, F5, F6. |
 | Find a change or jump between updates and new notes | F7, F8 in the list. |
 | Read the older version, the displayed version or all saves | F7, F8, F9 in the comparison. |
+| See what depends on this source | Ctrl+L in the comparison. |
 | Add or remove a quote | F10 in the comparison. |
 
 For scripts, `brn2 changes` returns the list, a `last_check` and a
@@ -333,6 +340,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | 1, 2, 3 | Show the current note, sources or read-only history. |
 | h | Toggle history. Use [ for older revisions and ] for newer ones. |
 | l | Browse links and backlinks, or the notes opened for an answer. Type to filter, Enter to follow and Esc to return one step. |
+| L | Used by. See the current notes and tasks that rely on this source. |
 | Ctrl+F | Find in the open note or linked revision. Use [ and ] to move between matches. A blank search clears the highlights. |
 | N | Compare a linked revision with the newest copy. Esc returns to the older one. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
@@ -448,6 +456,12 @@ A missing note has `current` zero. A missing version never redirects to a
 different one. Backlinks list current notes referring to the exact version
 you opened. If an old article cites `[[delivery@1]]`, view the backlinks
 on delivery v1 to find it. The interactive shell also accepts `links KEY`.
+
+`brn2 used-by KEY` follows recorded evidence through all revisions. The
+result gives the source's latest revision and each current dependent once.
+`used` lists the source versions it relies on. `direct` is true if at least
+one path goes straight to the source. A difference warrants checking the
+claim. It never rewrites an article or reverses a delivery.
 
 Browsing is read-only. Adding a link to a note does not add a tracked
 dependency, mark evidence or extend an agent's access. Use `sources` to
@@ -880,6 +894,12 @@ to up to twelve newer sources by name and version. These may be several
 steps back in the evidence. The client must open a source to see its text.
 In a restricted chat, only corrections inside the selection are visible.
 If the correction is outside the selection the client gets the stale flag.
+
+In Library questions, opening a source also lists up to twelve current
+records that used it as evidence. This includes indirect dependencies
+through older summaries. The list is frozen at the start of the question.
+The client has to open each record to read its contents. Project and
+selected chats receive no library-wide list.
 
 For a restricted chat BRN sends the question and selected keys. When the
 names total more than 2 KiB and there are more than twelve, BRN sends a

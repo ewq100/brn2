@@ -12,6 +12,7 @@ mod projects;
 pub mod work;
 pub use changes::{Change, Proposal};
 pub use conversations::{Conversation, Exchange};
+pub use evidence::Dependent;
 pub use projects::{ChatScope, Project};
 
 #[derive(Debug)]

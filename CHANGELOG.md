@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Used by** follows a source through summaries to current articles and
+  work. Find it in Catch up, press L on the source, or ask a Library question.
+
 - The first question opens without reading the full brief or newest note.
   Follow-ups keep the beginning and conclusion of an oversized reply.
   The full text stays available in saved conversations.

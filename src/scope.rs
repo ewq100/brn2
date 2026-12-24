@@ -84,8 +84,8 @@ pub struct Scope {
     notes: BTreeMap<String, Entry>,
     has_pdf: bool,
     long_pdf: bool,
-    // BRN save times belong to the library-wide change timeline.
-    pub with_save_times: bool,
+    // Only the whole library has change times and reverse evidence paths.
+    pub full_library: bool,
     pub opened: BTreeMap<String, i64>,
     pub parts: BTreeMap<String, (u64, std::collections::BTreeSet<u64>)>,
 }
@@ -148,7 +148,7 @@ impl Scope {
                 .query_row((key, entry.revision), |r| Ok((r.get(0)?, r.get(1)?)))
                 .ok()?;
             note["text"] = Value::String(text);
-            if self.with_save_times
+            if self.full_library
                 && let Some(saved) = saved
             {
                 note["saved_local"] = Value::String(saved);

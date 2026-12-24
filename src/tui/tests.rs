@@ -1490,6 +1490,52 @@ fn click_text(app: &mut App, label: &str) {
 }
 
 #[test]
+fn trace_a_correction_from_catch_up_and_return_to_the_same_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "23:10", &[]);
+    save(
+        &mut app.db,
+        "Schedule",
+        0,
+        "Evening sailing",
+        &[("Port", 1)],
+    );
+    save(
+        &mut app.db,
+        "Guide",
+        0,
+        "Go after dinner",
+        &[("Schedule", 1)],
+    );
+    save(&mut app.db, "Programme", 0, "See [[Port]]", &[]);
+    press(&mut app, &[F(3), F(4), Esc]);
+    save(&mut app.db, "Port", 1, "22:40", &[]);
+    press(&mut app, &[F(3)]);
+    click_text(&mut app, "Port");
+    app.paste("Can we still go?");
+    click_text(&mut app, "Used by");
+    let popup = draw(&mut app, 42, 10);
+    for label in ["Port now v2", "Schedule", "Guide", "via", "v1"] {
+        assert!(popup.contains(label), "{popup}");
+    }
+    assert!(!popup.contains("Programme"));
+    app.paste("Guide");
+    save(&mut app.db, "Guide", 1, "New guide", &[]);
+    press(&mut app, &[Enter]);
+    assert_eq!(app.reader_revision(), Some(("Guide".into(), 1)));
+    press(&mut app, &[Esc]);
+    assert!(draw(&mut app, 90, 22).contains("Ask about Port"));
+    assert_eq!(app.chat.draft.text, "Can we still go?");
+    app.chat_command('l').unwrap();
+    let popup = draw(&mut app, 42, 10);
+    assert!(!popup.contains("Guide") && popup.contains("Schedule"));
+    press(&mut app, &[Enter, Char('L')]);
+    assert!(draw(&mut app, 90, 22).contains("No current records"));
+    assert!(app.marked.is_empty());
+}
+
+#[test]
 fn click_to_edit_and_choose_evidence_preserves_the_multiline_prompt() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

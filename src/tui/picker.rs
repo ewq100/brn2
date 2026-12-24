@@ -28,6 +28,7 @@ pub(super) enum Kind {
     Open,
     Evidence,
     Links(Vec<Link>),
+    UsedBy(String, Vec<super::notes::Dependent>),
 }
 
 pub(super) struct Picker {
@@ -76,11 +77,18 @@ impl Picker {
                 },
             ));
         }
+        if app
+            .chat
+            .catchup
+            .as_ref()
+            .is_some_and(|c| c.detail.is_some())
+        {
+            actions.push(('l', "Used by · what relies on this source?"));
+        } else if !app.chat.history.turns.is_empty() {
+            actions.push(('l', "Inspect opened sources"));
+        }
         if !app.chat.history.turns.is_empty() {
-            actions.extend([
-                ('l', "Inspect opened sources"),
-                ('b', "Scroll to latest reply"),
-            ]);
+            actions.push(('b', "Scroll to latest reply"));
         }
         if app.pending.is_some() {
             actions.push(('x', "Stop agent"));
@@ -200,6 +208,7 @@ impl Picker {
         if app.note.is_some() || app.page == Page::Linked {
             if app.reader_note().is_some() {
                 items.push(('l', "Browse links and backlinks"));
+                items.push(('L', "Used by · what relies on this source?"));
                 items.push(('T', "Tasks for this document"));
             }
             if cfg!(target_os = "macos") && app.reader_note().is_some_and(|n| n.pdf.is_some()) {

@@ -570,6 +570,10 @@ impl<'a> App<'a> {
             Kind::Suggestions(indices) => {
                 self.review_proposal(Some(indices[picker.matches[picker.selected]]))?
             }
+            Kind::UsedBy(_, items) => {
+                let d = &items[picker.matches[picker.selected]];
+                self.follow(self.opened_link(&d.key, d.revision)?)?;
+            }
             Kind::Links(ref entries) => {
                 let link = &entries[picker.matches[picker.selected]];
                 if links::available(link) {
@@ -924,6 +928,7 @@ impl<'a> App<'a> {
             Char('p') if ctrl => self.picker = Some(Picker::commands(self)),
             Char('@') => self.picker = Some(Picker::notes(Kind::Open, self.db.keys()?)),
             Char('l') => self.open_links()?,
+            Char('L') => self.used_by()?,
             Char('/') if self.page == Page::Linked => self.prompt(Prompt::Within),
             Char('f')
                 if ctrl

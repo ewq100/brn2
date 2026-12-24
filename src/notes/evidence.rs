@@ -3,7 +3,78 @@
 use super::{Attention, Error, Input, Notes, input};
 use rusqlite::{Connection, params};
 
+#[derive(serde::Serialize)]
+pub struct Dependent {
+    pub key: String,
+    pub revision: i64,
+    pub used: Vec<i64>,
+    pub direct: bool,
+}
+
 impl Notes {
+    pub fn used_by(&self, key: &str) -> Result<(i64, Vec<Dependent>), Error> {
+        let _snapshot = self.0.unchecked_transaction()?;
+        let revision = self
+            .0
+            .query_row(
+                "SELECT max(revision) FROM revisions WHERE key=?1",
+                [key],
+                |r| r.get::<_, Option<i64>>(0),
+            )?
+            .ok_or(Error::Missing)?;
+        Ok((
+            revision,
+            self.dependents(key, revision, |_, _, latest| latest)?,
+        ))
+    }
+
+    // Follow exact versions through old summaries. Check visibility only at
+    // the end, because a current article can still cite an old summary.
+    fn dependents(
+        &self,
+        source: &str,
+        head: i64,
+        visible: impl Fn(&str, i64, bool) -> bool,
+    ) -> Result<Vec<Dependent>, Error> {
+        let mut stmt = self.0.prepare_cached(
+            "WITH RECURSIVE uses(k,v,used,direct) AS (
+                SELECT key,revision,input_revision,1 FROM revision_inputs WHERE input_key=?1
+                UNION
+                SELECT i.key,i.revision,u.used,0 FROM uses u
+                JOIN revision_inputs i ON i.input_key=u.k AND i.input_revision=u.v
+             )
+             SELECT k,v,used,max(direct),v=(SELECT max(revision) FROM revisions WHERE key=k)
+             FROM uses WHERE k<>?1 GROUP BY k,v,used ORDER BY k,v,used",
+        )?;
+        let mut rows = stmt.query([source])?;
+        let mut items: Vec<Dependent> = Vec::new();
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(0)?;
+            let revision = row.get(1)?;
+            if !visible(&key, revision, row.get(4)?) {
+                continue;
+            }
+            let direct = row.get(3)?;
+            let used = row.get(2)?;
+            if let Some(last) = items.last_mut()
+                && last.key == key
+                && last.revision == revision
+            {
+                last.used.push(used);
+                last.direct |= direct;
+            } else {
+                items.push(Dependent {
+                    key,
+                    revision,
+                    used: vec![used],
+                    direct,
+                });
+            }
+        }
+        items.sort_by_key(|item| (item.used[0] == head, !item.direct));
+        Ok(items)
+    }
+
     pub(super) fn newer_sources(
         db: &Connection,
         key: &str,
@@ -78,6 +149,22 @@ fn metadata(pages: Option<u32>, changed: bool, status: Option<super::work::Statu
     item
 }
 
+#[cfg(target_os = "macos")]
+fn hints(note: &mut Value, field: &str, result: Result<impl Iterator<Item = Value>, Error>) {
+    let incomplete = if let Ok(mut rows) = result {
+        let items: Vec<_> = rows.by_ref().take(crate::scope::READ_LIMIT).collect();
+        if !items.is_empty() {
+            note[field] = Value::Array(items);
+        }
+        rows.next().is_some()
+    } else {
+        true
+    };
+    if incomplete {
+        note[format!("{field}_incomplete")] = Value::Bool(true);
+    }
+}
+
 // One read transaction freezes the library and review point. The client can
 // follow corrections after a read. File paths and original bytes stay local.
 #[cfg(target_os = "macos")]
@@ -126,23 +213,24 @@ impl Notes {
         // Link a stale answer to the revisions visible when this turn began.
         // Only keys in this scope can supply a hint. It isn't an opened source.
         if let Some(notes) = result.get_mut("notes").and_then(Value::as_array_mut) {
-            for note in notes.iter_mut().filter(|n| n["stale"] == true) {
+            for note in notes {
                 let key = note["key"].as_str().unwrap();
                 let revision = note["revision"].as_i64().unwrap();
-                let Ok(changes) = self.changed_inputs(key, revision) else {
-                    note["newer_sources_incomplete"] = Value::Bool(true);
-                    continue;
-                };
-                let mut hints = changes.into_iter().filter_map(|mut change| {
-                    change.current = scope.revision(&change.key)?;
-                    (change.current > change.used).then(|| crate::input_json(&change))
+                let uses = scope.full_library.then(|| {
+                    self.dependents(key, revision, |k, v, _| scope.revision(k) == Some(v))
+                        .map(|rows| rows.into_iter().map(|d| json!(d)))
                 });
-                let items: Vec<_> = hints.by_ref().take(crate::scope::READ_LIMIT).collect();
-                if hints.next().is_some() {
-                    note["newer_sources_incomplete"] = Value::Bool(true);
+                if note["stale"] == true {
+                    let changes = self.changed_inputs(key, revision).map(|rows| {
+                        rows.into_iter().filter_map(|mut change| {
+                            change.current = scope.revision(&change.key)?;
+                            (change.current > change.used).then(|| crate::input_json(&change))
+                        })
+                    });
+                    hints(note, "newer_sources", changes);
                 }
-                if !items.is_empty() {
-                    note["newer_sources"] = Value::Array(items);
+                if let Some(uses) = uses {
+                    hints(note, "used_by", uses);
                 }
             }
         }
@@ -151,7 +239,7 @@ impl Notes {
 
     pub fn library_evidence(&self, scope: &mut Scope) -> Result<Value, Error> {
         let _snapshot = self.0.unchecked_transaction()?;
-        scope.with_save_times = true;
+        scope.full_library = true;
         let tasks = self.work_list()?;
         let statuses: std::collections::BTreeMap<_, _> = tasks
             .iter()
@@ -189,5 +277,111 @@ impl Notes {
             json!({"count":scope.len(),"recent_and_brief":recent,"stale_examples":stale,
             "outstanding_work":work,"since_review":changes.overview()}),
         )
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_source_points_to_current_dependents_only_in_the_frozen_library() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Port',1,'old'),('Summary',1,'one'),('Guide',1,'two');
+             INSERT INTO revision_inputs VALUES ('Summary',1,'Port',1),('Guide',1,'Summary',1);
+             INSERT INTO revisions VALUES ('Port',2,'correction');",
+        )
+        .unwrap();
+        let mut scope = crate::scope::Scope::default();
+        db.library_evidence(&mut scope).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Guide',2,'different'),('Later',1,'new');
+             INSERT INTO revision_inputs VALUES ('Later',1,'Port',2);",
+        )
+        .unwrap();
+        let read = json!({"keys":["Port"]});
+        let answer = db.library_tool(&mut scope, "read", &read);
+        assert_eq!(
+            answer["notes"][0]["used_by"],
+            json!([
+                {"key":"Summary","revision":1,"used":[1],"direct":true},
+                {"key":"Guide","revision":1,"used":[1],"direct":false}
+            ])
+        );
+        assert_eq!(scope.opened.len(), 1);
+        let mut selected = db.snapshot(&["Port".into()]).unwrap();
+        let single = db.library_tool(&mut selected, "read", &read);
+        assert!(single["notes"][0].get("used_by").is_none());
+        assert!(!single.to_string().contains("Summary"));
+    }
+
+    #[test]
+    fn correction_hints_stop_at_the_turn_boundary() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Port',1,'old'),('Day',1,'old'),('Guide',1,'summary');
+           INSERT INTO revision_inputs VALUES ('Guide',1,'Port',1),('Guide',1,'Day',1);
+           INSERT INTO revisions VALUES ('Port',2,'first correction');",
+        )
+        .unwrap();
+        let mut scope = crate::scope::Scope::default();
+        db.library_evidence(&mut scope).unwrap();
+        db.0.execute_batch("INSERT INTO revisions VALUES ('Port',3,'late'),('Day',2,'late')")
+            .unwrap();
+        let answer = db.library_tool(&mut scope, "read", &json!({"keys":["Guide"]}));
+        assert_eq!(
+            answer["notes"][0]["newer_sources"],
+            json!([{"key":"Port","used":1,"current":2}])
+        );
+        assert_eq!(scope.opened.len(), 1);
+    }
+
+    #[test]
+    fn library_search_read_and_backlinks_keep_the_revisions_seen_before_a_late_edit() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Cedar',1,'22:40'),('Link',1,'See [[Cedar]]');
+             UPDATE revision_log SET recorded_at='2024-01-03T12:00:00.000Z' WHERE key='Cedar';",
+        )
+        .unwrap();
+        let mut scope = crate::scope::Scope::default();
+        db.library_evidence(&mut scope).unwrap();
+        let second = Notes::open(home.path()).unwrap();
+        second
+            .0
+            .execute_batch(
+                "INSERT INTO revisions VALUES ('Cedar',2,'22:55'), ('Link',2,'Newer'),
+             ('Unseen',1,'[[Cedar]]');",
+            )
+            .unwrap();
+        let mut ask = |tool, args| db.library_tool(&mut scope, tool, &args);
+        assert_eq!(
+            ask("search", json!({"query":"22:55"})),
+            json!({"matches":[]})
+        );
+        assert_eq!(
+            ask("search", json!({"query":"22:40"}))["matches"],
+            json!([{"key":"Cedar","revision":1}])
+        );
+        assert_eq!(
+            ask("read", json!({"keys":["Unseen"]}))["error"],
+            "unavailable"
+        );
+        let response = ask("read", json!({"keys":["Cedar"]}));
+        assert_eq!(response["notes"][0]["text"], "22:40");
+        assert!(
+            response["notes"][0]["saved_local"]
+                .as_str()
+                .unwrap()
+                .starts_with("2024-01-")
+        );
+        assert!(response["notes"][0].get("stale").is_none());
+        assert_eq!(response["notes"][0]["backlinks"], json!(["Link"]));
+        assert_eq!(scope.opened.len(), 1);
+        assert_eq!(scope.opened["Cedar"], 1);
     }
 }

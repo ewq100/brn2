@@ -75,6 +75,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 read KEY [REV]
   brn2 sources KEY [REV]
   brn2 links KEY [REV]  (follow references and list backlinks)
+  brn2 used-by KEY  (current records relying on this source, including through summaries)
   brn2 save KEY BASE [--if-current INPUT REV]...
   brn2 restore KEY FROM BASE
 
@@ -388,6 +389,10 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             tmp.persist_noclobber(file)
                 .map_err(|e| io_failure(e.error))?;
             return Ok(json!({"key":key,"revision":note.revision,"file":file}));
+        }
+        ("used-by", []) => {
+            let (revision, used_by) = open()?.used_by(key)?;
+            return Ok(json!({"key":key, "revision":revision, "used_by":used_by}));
         }
         ("links", [] | [_]) => {
             let at = rest.first().map(|s| revision(s)).transpose()?;

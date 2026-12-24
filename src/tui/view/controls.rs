@@ -90,7 +90,7 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
             {
                 "Browse evidence"
             }
-            Char('l') if app.reader_note().is_none() => continue,
+            Char('l' | 'L') if app.reader_note().is_none() => continue,
             _ => action,
         };
         let width = (Span::raw(name).width() + Span::raw(action).width() + 1) as u16;
@@ -428,7 +428,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         shortcuts(frame, app, area, &items);
     }
     if app.page == Page::Linked {
-        let mut actions = vec![(Char('l'), "l", "Links")];
+        let mut actions = vec![(Char('l'), "l", "Links"), (Char('L'), "L", "Used by")];
         if app
             .trail
             .last()
@@ -465,6 +465,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 (Down, "↓", "Scroll"),
                 (Esc, "Esc", "Back"),
                 (Char('l'), "l", "Links"),
+                (Char('L'), "L", "Used by"),
                 (Char('b'), "b", "Sidebar"),
                 (Char('?'), "?", "Help"),
                 (Char('q'), "q", "Quit"),
@@ -478,6 +479,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             &[
                 (Esc, "Esc", "Clear search"),
                 (Char('l'), "l", "Links"),
+                (Char('L'), "L", "Used by"),
                 (Char('/'), "/", "Find"),
                 (Enter, "Enter", "Read"),
                 (Char('?'), "?", "Help"),
@@ -494,6 +496,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 (Char('@'), "@", "Open"),
                 (Char('/'), "/", "Search"),
                 (Char('l'), "l", "Links"),
+                (Char('L'), "L", "Used by"),
                 (Char('?'), "?", "Help"),
                 (Char('q'), "q", "Quit"),
                 (Enter, "Enter", "Read"),
@@ -551,6 +554,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Links(_) if app.page == Page::Chat => "Sources · newest first",
         Kind::Links(_) if app.page == Page::Answer => "Opened notes",
         Kind::Links(_) => "Links & backlinks",
+        Kind::UsedBy(ref title, _) => title,
     };
     let count = picker.matches.len();
     let empty_links = matches!(&picker.kind, Kind::Links(links) if links.is_empty());

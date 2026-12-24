@@ -83,3 +83,96 @@ fn a_link_never_substitutes_a_different_revision_or_a_similar_key() {
     );
     assert_eq!(w.run(&["links", key], "", 0)["backlinks"], json!([]));
 }
+
+#[test]
+fn used_by_follows_recorded_revisions_through_a_diamond_and_a_completed_task() {
+    let w = Workspace::new();
+    w.run(&["save", "Port", "0"], "Last ferry 23:10", 0);
+    for note in ["Schedule", "Notice", "Removed"] {
+        w.run(
+            &["save", note, "0", "--if-current", "Port", "1"],
+            "Friday sailing",
+            0,
+        );
+    }
+    w.run(
+        &[
+            "save",
+            "Guide",
+            "0",
+            "--if-current",
+            "Schedule",
+            "1",
+            "--if-current",
+            "Notice",
+            "1",
+        ],
+        "Two paths",
+        0,
+    );
+    w.run(&["save", "Mention", "0"], "Compare [[Port@1]]", 0);
+    w.run(
+        &[
+            "work",
+            "add",
+            "Delivery",
+            "Send guide",
+            "--document",
+            "Guide",
+        ],
+        "",
+        0,
+    );
+    w.run(
+        &[
+            "work",
+            "done",
+            "Delivery",
+            "1",
+            "--version",
+            "1",
+            "--note",
+            "Delivered in person",
+        ],
+        "",
+        0,
+    );
+    w.run(&["save", "Removed", "1"], "Now independent", 0);
+    w.run(&["save", "Port", "1"], "Last ferry 22:40", 0);
+    w.run(
+        &["save", "Notice", "1", "--if-current", "Port", "2"],
+        "New sailing",
+        0,
+    );
+    w.run(
+        &[
+            "save",
+            "Both",
+            "0",
+            "--if-current",
+            "Notice",
+            "2",
+            "--if-current",
+            "Guide",
+            "1",
+        ],
+        "Two source versions",
+        0,
+    );
+    let watch = w.run(&["changes"], "", 0);
+    w.run(&["changes", "mark", watch["mark"].as_str().unwrap()], "", 0);
+    let result = w.run(&["used-by", "Port"], "", 0);
+    assert_eq!(
+        result,
+        json!({"key":"Port","revision":2,"used_by":[
+            {"key":"Schedule","revision":1,"used":[1],"direct":true},
+            {"key":"Both","revision":1,"used":[1,2],"direct":false},
+            {"key":"Delivery","revision":2,"used":[1],"direct":false},
+            {"key":"Guide","revision":1,"used":[1],"direct":false},
+            {"key":"Notice","revision":2,"used":[2],"direct":true}
+        ]})
+    );
+    assert_eq!(w.run(&["used-by", "Mention"], "", 0)["used_by"], json!([]));
+    w.run(&["used-by", "Unknown"], "", 4);
+    assert_eq!(w.run(&["changes"], "", 0)["items"], json!([]));
+}

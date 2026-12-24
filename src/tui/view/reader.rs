@@ -36,6 +36,7 @@ M               Toggle mouse for native selection
 m               Toggle Markdown preview
 1  2  3         Note, sources, revision history
 l               Links and backlinks · Esc returns
+L               Used by · articles and tasks relying on this source
 h               Browse history · [ older · ] newer
 ↑ ↓   j k       Browse notes
 Enter   Tab     Switch focus between list and document
