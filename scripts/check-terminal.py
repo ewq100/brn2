@@ -207,8 +207,12 @@ def exercise(binary, sample, root, package=None):
             [example] = root.glob("brn2.*/North Pier")
             assert brn("--data-dir", example, "work")["outstanding"] == 3
             sample_changes = brn("--data-dir", example, "changes")
-            assert {r["key"] for r in sample_changes["items"]} == {"Credits", "Supplier", "Port notice"}
-            assert sample_changes["items"][-1]["previous"] == 1
+            items = {r["key"]: r for r in sample_changes["items"]}
+            assert items.keys() == {"Credits", "Supplier", "Port notice"}
+            port = items["Port notice"]
+            assert (port["previous"], port["revision"]) == (1, 2)
+            # The ferry correction belongs ahead of the new supplier note.
+            assert list(items).index("Port notice") < list(items).index("Supplier")
             assert brn("work")["outstanding"] == 0
             show(b"\x1b", b"Ask")
             show(b"\x1b", b"History")
