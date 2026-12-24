@@ -177,7 +177,25 @@ pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
     if !std::io::stdin().is_terminal() || !stdout().is_terminal() {
         return Err((2, "input", "Open tui in an interactive terminal.".into()));
     }
+    let mut terminal = ratatui::try_init().map_err(input_error)?;
+    let result = visit(dir, inbox, &mut terminal, false);
+    let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
+    ratatui::restore();
+    result
+}
+
+// The original session stays live on the stack, including its cursor and draft.
+fn visit(
+    dir: &Path,
+    inbox: Option<&Path>,
+    terminal: &mut ratatui::DefaultTerminal,
+    recovered: bool,
+) -> Result<(), Failure> {
+    if recovered && !dir.join("brn2.sqlite3").is_file() {
+        return Err((4, "missing", "The recovered library has moved.".into()));
+    }
     let mut app = App::open(dir)?;
+    app.recovered = recovered;
     if let Some(folder) = inbox {
         if !folder.is_dir() {
             return Err((2, "input", "Choose an existing inbox folder.".into()));
@@ -185,9 +203,7 @@ pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
         app.inbox = folder.to_owned();
     }
     app.imports = Some(crate::inbox::watch::Watch::start(dir, app.inbox.clone())?);
-    let result = run(&mut app);
-    let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
-    ratatui::restore();
+    let result = run(&mut app, terminal);
     if let Some(turn) = app.pending {
         app.progress.cancel.store(true, Ordering::Relaxed);
         let _ = turn.join();
@@ -195,8 +211,7 @@ pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
     result.map_err(input_error)
 }
 
-fn run(app: &mut App) -> std::io::Result<()> {
-    let mut terminal = ratatui::try_init()?;
+fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
     execute!(stdout(), EnableBracketedPaste, EnableMouseCapture)?;
     let mut drag: Option<clipboard::Drag> = None;
     loop {
@@ -224,7 +239,8 @@ fn run(app: &mut App) -> std::io::Result<()> {
             }
         })?;
         let event = loop {
-            let timeout = if app.pending.is_some() { 100 } else { 350 };
+            let busy = app.pending.is_some() || app.copying();
+            let timeout = if busy { 100 } else { 350 };
             if !event::poll(Duration::from_millis(timeout))? {
                 #[cfg(target_os = "macos")]
                 if app.preview.ready() {
@@ -234,7 +250,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
                     drag = None;
                     break None;
                 }
-                if app.pending.is_some() {
+                if busy {
                     break None;
                 }
                 continue;
@@ -339,16 +355,22 @@ fn run(app: &mut App) -> std::io::Result<()> {
         }
         let mouse = app.mouse;
         match app.handle(key, size.width) {
-            Ok(Some((name, review))) => app.edit(&mut terminal, name, review)?,
+            Ok(Some((name, review))) => app.edit(terminal, name, review)?,
             Ok(None) => {}
             Err((_, _, message)) => app.notice = message,
         }
-        if mouse != app.mouse {
-            if app.mouse {
-                execute!(stdout(), EnableMouseCapture)?;
-            } else {
-                execute!(stdout(), DisableMouseCapture)?;
-            }
+        if let Some(folder) = app.open_recovered() {
+            app.notice = match visit(&folder, None, terminal, true) {
+                Ok(()) => "Back in the original library.".into(),
+                Err((_, _, message)) => message,
+            };
+        } else if mouse == app.mouse {
+            continue;
+        }
+        if app.mouse {
+            execute!(stdout(), EnableMouseCapture)?;
+        } else {
+            execute!(stdout(), DisableMouseCapture)?;
         }
     }
 }

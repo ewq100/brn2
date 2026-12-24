@@ -3,6 +3,7 @@ mod agents;
 mod catchup;
 mod chat;
 mod clipboard;
+mod copies;
 mod imports;
 mod input;
 mod links;
@@ -110,6 +111,7 @@ fn scroll_key(scroll: &mut usize, code: KeyCode, page: u16) -> bool {
 
 struct App<'a> {
     dir: &'a Path,
+    recovered: bool,
     db: Notes,
     inbox: PathBuf,
     imports: Option<crate::inbox::watch::Watch>,
@@ -158,6 +160,7 @@ struct App<'a> {
     marked: BTreeMap<String, i64>,
     agent: Agent,
     tools: serde_json::Value,
+    transfer: Option<copies::Transfer>,
     pending: Option<JoinHandle<Turn>>,
     progress: Arc<crate::agent::Progress>,
     answer: String,
@@ -175,8 +178,10 @@ impl<'a> App<'a> {
         let db = Notes::open(dir)?;
         let mut app = Self {
             dir,
+            recovered: false,
             agent: Agent::load(&db, "codex")?,
             tools: crate::setup::doctor(dir),
+            transfer: None,
             db,
             inbox: dir.join("Inbox"),
             imports: None,
@@ -408,6 +413,9 @@ impl<'a> App<'a> {
     }
 
     fn paste(&mut self, text: &str) {
+        if self.transfer.as_ref().is_some_and(|t| !t.editable()) {
+            return;
+        }
         if matches!(
             self.prompt,
             Some(Prompt::Check | Prompt::Refresh | Prompt::Details)
@@ -455,6 +463,10 @@ impl<'a> App<'a> {
     }
 
     fn can_quit(&mut self) -> bool {
+        if self.copying() {
+            self.notice = "Finishing the copy before you quit.".into();
+            return false;
+        }
         let editing = self.review.as_ref().is_some_and(review::Review::dirty)
             || self.work.dirty()
             || self.chat.keeping.is_some();
@@ -528,7 +540,9 @@ impl<'a> App<'a> {
             };
             key = KeyEvent::from(chosen);
         }
-        if self.comparison.is_some() {
+        if self.transfer.is_some() {
+            self.transfer_key(key, width)?;
+        } else if self.comparison.is_some() {
             self.comparison_key(key.code);
         } else if self.review.is_some() {
             self.review_key_event(key, width, warning)?;
@@ -613,6 +627,9 @@ impl<'a> App<'a> {
             Tab if prompt == Prompt::Words => self.prompt = Some(Prompt::Search),
             F(4) if matches!(prompt, Prompt::Agent(_)) => {
                 self.picker = Some(Picker::effort(self));
+            }
+            F(6) | F(7) if matches!(prompt, Prompt::Agent(_)) => {
+                self.start_transfer(key.code == F(7))?;
             }
             F(5) if matches!(prompt, Prompt::Agent(_)) => {
                 self.input = Input::default();

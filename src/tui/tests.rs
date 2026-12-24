@@ -63,6 +63,73 @@ fn library(dir: &Path) -> App<'_> {
 }
 
 #[test]
+fn setup_copies_a_checked_snapshot_and_recovers_it_without_replacing_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let backup = dir.path().join("Back up");
+    let recovered = dir.path().join("Recovered");
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "22:40", &[]);
+    app.paste("When should I leave?");
+    press(&mut app, &[F(1)]);
+    app.paste(" draft");
+    let settings = app.input.text.clone();
+    let wait = |app: &mut App| {
+        let start = Instant::now();
+        while !draw(app, 42, 10).contains("Verified") {
+            assert!(
+                start.elapsed() < Duration::from_secs(3),
+                "{}",
+                draw(app, 42, 10)
+            );
+            std::thread::sleep(Duration::from_millis(5));
+            app.finish();
+        }
+    };
+    assert!(draw(&mut app, 42, 10).contains("F6 Back up"));
+    click_text(&mut app, "F6 Back up");
+    app.paste(&format!("'{}'", backup.display()));
+    click_text(&mut app, "Enter Back up");
+    assert!(!app.can_quit());
+    wait(&mut app);
+    save(&mut app.db, "Order", 1, "22:25", &[]);
+    press(&mut app, &[Esc]);
+    assert_eq!(app.input.text, settings);
+    click_text(&mut app, "F7 Recover");
+    app.paste(&backup.join("brn2.sqlite3").to_string_lossy());
+    click_text(&mut app, "Enter Next");
+    app.paste(&dir.path().to_string_lossy());
+    press(&mut app, &[Enter]);
+    let start = Instant::now();
+    while !app.notice.contains("already contains") {
+        assert!(
+            start.elapsed() < Duration::from_secs(3),
+            "{}",
+            draw(&mut app, 42, 10)
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        app.finish();
+    }
+    assert_eq!(app.input.text, dir.path().to_string_lossy());
+    app.paste("/Recovered");
+    click_text(&mut app, "Enter Recover");
+    wait(&mut app);
+    assert!(draw(&mut app, 42, 10).contains("Open copy"));
+    assert!(recovered.join("Inbox").is_dir());
+    assert_eq!(
+        Notes::open(&recovered)
+            .unwrap()
+            .read("Order", None)
+            .unwrap()
+            .text,
+        "22:40"
+    );
+    assert_eq!(app.db.read("Order", None).unwrap().text, "22:25");
+    press(&mut app, &[Esc, Esc]);
+    assert!(app.prompt.is_none());
+    assert_eq!(app.chat.draft.text, "When should I leave?");
+}
+
+#[test]
 fn setup_from_a_question_keeps_the_draft_and_changes_effort_only_on_save() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

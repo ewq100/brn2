@@ -24,17 +24,21 @@ fn dropped_path(text: &str) -> String {
     path
 }
 
+pub(super) fn folder_or_file(text: &str) -> Result<PathBuf, Failure> {
+    let path = dropped_path(text.trim());
+    if let Some(rest) = path.strip_prefix("~/") {
+        Ok(PathBuf::from(std::env::var_os("HOME").ok_or_else(crate::usage)?).join(rest))
+    } else {
+        Ok(PathBuf::from(path))
+    }
+}
+
 impl App<'_> {
     pub(super) fn queue_import(&mut self, text: &str) -> Result<(), Failure> {
         let path = if text.is_empty() {
             self.inbox.clone()
         } else {
-            let unquoted = dropped_path(text);
-            if let Some(rest) = unquoted.strip_prefix("~/") {
-                PathBuf::from(std::env::var_os("HOME").ok_or_else(crate::usage)?).join(rest)
-            } else {
-                PathBuf::from(unquoted)
-            }
+            folder_or_file(text)?
         };
         let stopped = || (2, "input", "Inbox worker stopped. Reopen BRN.".into());
         self.imports

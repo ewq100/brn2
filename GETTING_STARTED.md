@@ -245,6 +245,15 @@ revisions even if you have marked different notes. The provider's account,
 billing and retention settings apply. Stopping cannot recall information
 already sent.
 
+Choose **Setup → Back up**. Use the suggested folder under
+`~/BRN Backups` or drag another folder into the field. After **Verified**,
+click **Copy path** to copy its location. To check a backup, choose
+**Setup → Recover**, paste the location and choose a new folder. Click
+**Open copy**. The header says **Copy** while you work there. Press
+Ctrl+C to return to the original library and your unsent question.
+
+You can also use the command line.
+
 ```sh
 brn2 backup "$HOME/BRN-backup"
 brn2 --data-dir "$HOME/BRN-restored" recover "$HOME/BRN-backup"

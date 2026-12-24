@@ -727,6 +727,18 @@ the path and the exact revisions used, alongside the current revisions.
 
 ## Back up and recover
 
+Open **Setup** from the question screen and click **Back up**. Press
+Enter to use the dated folder in `~/BRN Backups`, or drag in another
+folder. When BRN says **Verified**, click **Copy path** to keep its location.
+
+Choose **Recover**, drag in the backup folder or its `brn2.sqlite3`, and
+select a separate destination. **Open copy** lets you use the recovered
+library in the same terminal. Look for **Copy** at the top. Ctrl+C
+returns to the original library with its draft intact. Opening a copy
+leaves the default library location unchanged.
+
+The equivalent commands work in scripts.
+
 ```sh
 cargo run -q --frozen -- --data-dir "$work" backup "$work/snapshot"
 cargo run -q --frozen -- --data-dir "$work/recovered" recover "$work/snapshot"

@@ -255,6 +255,14 @@ fn outcome_label(outcome: Outcome) -> (&'static str, Color) {
     }
 }
 
+fn brand(app: &App) -> Span<'static> {
+    if app.recovered {
+        " Copy ".fg(PAPER).bg(GOLD).bold()
+    } else {
+        " ◈ BRN ".fg(PAPER).bg(SKY).bold()
+    }
+}
+
 fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     let running = app.pending.is_some();
     let elapsed = app.started.elapsed();
@@ -319,11 +327,7 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     );
     frame.render_widget(Block::default().bg(RAIL), area);
     frame.render_widget(
-        Line::from(vec![
-            " ◈ BRN ".fg(PAPER).bg(SKY).bold(),
-            "  /  ".fg(EDGE),
-            name.fg(INK).bold(),
-        ]),
+        Line::from(vec![brand(app), "  /  ".fg(EDGE), name.fg(INK).bold()]),
         left,
     );
     frame.render_widget(

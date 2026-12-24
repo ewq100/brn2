@@ -15,6 +15,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 - Open **Setup** from your question. Check which clients and PDF tools
   BRN found, switch clients and pick an effort without sending your draft.
+  Back up the library, recover to a separate folder and open the copy
+  without leaving the session.
 
 - Editing a passage preserves cited historical evidence for later reading
   and fact-checking. Applied suggestions also record the original BRN

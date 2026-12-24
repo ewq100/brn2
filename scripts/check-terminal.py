@@ -131,6 +131,23 @@ def exercise(binary, sample, root, package=None):
         show(b"\x13", b"Recorded")
         assert brn("work")["outstanding"] == 0
         show(b"\x1b", b"Next?")
+        # Inspect a separate, verified copy without abandoning the question.
+        show(b"\x1bOP", b"Reset")
+        show(b"\x1b[17~", b"Suggested folder")
+        show(b"\r", b"Verified")
+        [snapshot] = (root / "BRN Backups").iterdir()
+        show(b"\r", b"Recover")
+        show(b"\x1b[18~", b"brn2.sqlite3")
+        show(b"\x1b[200~" + os.fsencode(snapshot) + b"\x1b[201~\r", b"BRN Recovered")
+        show(b"\r", b"Verified")
+        [copy] = (root / "BRN Recovered").iterdir()
+        assert brn("--data-dir", copy, "read", "email-Order-pdf-1")["revision"] == 2
+        assert brn("--data-dir", copy, "work", "show", job["key"])["status"] == "done"
+        show(b"\r", b"Copy")
+        show(b"\x03", b"original")
+        show(b"\x1b", b"Reset")
+        show(b"\x1b", b"Next?")
+        print("Recovered the email, PDF and task and returned to the unsent draft.")
         # A save in a second process must remain new after marking a frozen
         # list. The still-unsent question must survive the round trip.
         show(b"\x1bOR", b"Mark reviewed")  # F3

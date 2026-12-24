@@ -18,10 +18,13 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     .areas(area);
     let narrow = area.width < 68;
     frame.render_widget(Block::default().bg(RAIL), header);
-    let brand = if narrow {
-        " ◈ BRN ".to_string()
+    let brand = if narrow || app.recovered {
+        brand(app)
     } else {
         format!(" ◈ BRN  {} ", env!("CARGO_PKG_VERSION"))
+            .fg(PAPER)
+            .bg(SKY)
+            .bold()
     };
     let actions = if narrow { " Actions " } else { " ^P Actions " };
     let mode = if app.chat.history.temporary {
@@ -30,13 +33,13 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         "History on"
     };
     let [left, middle, right, menu] = Layout::horizontal([
-        Length(Span::raw(&brand).width() as u16),
+        Length(brand.width() as u16),
         Min(1),
         Length(11),
         Length(actions.len() as u16),
     ])
     .areas(header);
-    frame.render_widget(Line::from(brand.fg(PAPER).bg(SKY).bold()), left);
+    frame.render_widget(Line::from(brand), left);
     let folder = app.dir.file_name().unwrap_or_default().to_string_lossy();
     let scope = key_label(&app.chat.scope(), middle.width, 4);
     let shown = format!(" {scope} ▾ ");

@@ -132,6 +132,14 @@ impl Notes {
         Ok(Self(brn2::storage::initialize(db)?))
     }
 
+    pub fn local_timestamp(&self) -> Result<String, Error> {
+        Ok(self.0.query_row(
+            "SELECT strftime('%Y-%m-%d %H.%M.%S','now','localtime')",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn agent_settings(&self, name: &str) -> Result<Option<(String, String)>, Error> {
         Ok(self
             .0

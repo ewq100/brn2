@@ -348,7 +348,7 @@ impl App<'_> {
 
     pub(super) fn finish(&mut self) -> bool {
         let Some(turn) = self.pending.take_if(|job| job.is_finished()) else {
-            return false;
+            return self.finish_copy();
         };
         let result = turn
             .join()
