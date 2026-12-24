@@ -402,6 +402,55 @@ fn check_the_original_article_and_evidence_without_editing_anything() {
 }
 
 #[test]
+fn trace_checks_the_saved_originals_behind_summaries_only_when_requested() {
+    let w = Workspace::new();
+    w.run(
+        &["save", "ledger", "0"],
+        "Booked room Birch. See [[private]].",
+        0,
+    );
+    w.run(&["save", "private", "0"], "Never for review", 0);
+    for key in ["report", "minutes"] {
+        w.run(
+            &["save", key, "0", "--if-current", "ledger", "1"],
+            "Booked room Aspen",
+            0,
+        );
+    }
+    from_sources(
+        &w,
+        &["report", "minutes"],
+        "# Trip\n\nBooked room Aspen [[report@1]] [[minutes@1]].",
+        0,
+        None,
+    );
+    w.run(&["save", "ledger", "1"], "New room Maple", 0);
+    let args = ["fact-check", "codex", "delivery", "1", "--trace"];
+    let direct = ["report", "minutes"];
+    let (result, turn, evidence) = simulate(&w, &args[..4], &direct, "OK", 0, None);
+    assert_eq!(result["checked"]["status"], "no_issues");
+    assert!(!turn.contains("ledger") && !evidence.contains("Birch"));
+    let (incomplete, _, _) = simulate(&w, &args, &direct, "OK", 0, None);
+    assert_eq!(incomplete["checked"]["status"], "incomplete");
+    assert!(incomplete["warnings"].to_string().contains("ledger@1"));
+    let (result, turn, evidence) = simulate(
+        &w,
+        &args,
+        &["ledger", "report", "minutes"],
+        "The original says Birch [[ledger@1]].",
+        0,
+        None,
+    );
+    assert!(turn.contains("summaries"));
+    assert_eq!(result["checked"]["status"], "findings");
+    assert_eq!(result["checked"]["current"], false);
+    assert_eq!(result["checked"]["traced"], 3);
+    assert!(evidence.contains("Booked room Birch") && !evidence.contains("Maple"));
+    assert!(!turn.contains("private") && !evidence.contains("Never for review"));
+    assert_eq!(w.run(&["read", "delivery"], "", 0)["revision"], 1);
+}
+
+#[test]
 fn checking_one_part_of_a_large_note_is_not_a_complete_review() {
     let w = Workspace::new();
     let long = format!(

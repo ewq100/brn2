@@ -1005,9 +1005,17 @@ reviewer and the original source list. **Tab** switches reviewers.
 Each check uses the chosen account and may consume quota. Nothing runs
 automatically when you save.
 
+Two summaries can repeat the same mistake. When BRN knows about evidence
+behind a summary, click **Include originals** (**t**) to review the longer
+list before sending. **Direct only** switches back. Each new check starts
+with direct sources. A deeper check uses the saved versions all the way
+back, including the PDF pages used by the summaries. This may give the
+reviewer access to additional private material. Check the names first.
+
 ```sh
 brn2 fact-check kiro Status
 brn2 fact-check codex --effort high Status 1
+brn2 fact-check codex Status --trace
 brn2 sources Status 1
 ```
 
@@ -1015,6 +1023,8 @@ The reviewer receives the displayed article and can open the exact source
 revisions used to write it, including PDF page images. Current marks and
 other links cannot expand the selection. BRN asks the reviewer to recompute
 figures and cite evidence for contradictions and unsupported claims.
+With `--trace`, `checked.traced` counts all distinct source revisions
+included in the check. Skipping one makes the check incomplete.
 **l** opens the actual evidence list and **v** cycles inspected images.
 
 `checked.status` is `no_issues` when the reviewer reports no discrepancies,

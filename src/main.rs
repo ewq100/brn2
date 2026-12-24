@@ -58,7 +58,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 apply ID TURN  (accept one reviewed edit or open task, turns start at 1)
   brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
   brn2 article AGENT [OPTIONS] KEY SOURCE...  (macOS, instructions from stdin)
-  brn2 fact-check AGENT [OPTIONS] KEY [REV]  (macOS, read only)
+  brn2 fact-check AGENT [OPTIONS] KEY [REV] [--trace]  (macOS, read only)
   brn2 inbox [CAPTURE_DIR]
   brn2 import KEY FILE  (text, EML or PDF)
   brn2 process [KEY]  (retry unfinished documents or one stored original)
@@ -253,12 +253,14 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 return Err(usage());
             };
             if command == "fact-check" {
+                let trace = sources.last().is_some_and(|s| s == "--trace");
+                let sources = &sources[..sources.len() - usize::from(trace)];
                 let at = match sources {
                     [] => None,
                     [rev] => Some(revision(rev)?),
                     _ => return Err(usage()),
                 };
-                return knowledge::fact_check(dir, &agent, key, at, &Default::default());
+                return knowledge::fact_check(dir, &agent, key, at, trace, &Default::default());
             }
             if command == "article" && sources.is_empty() {
                 return Err(usage());

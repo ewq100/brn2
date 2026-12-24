@@ -130,6 +130,7 @@ struct App<'a> {
     picker: Option<Picker>,
     history: Option<notes::Note>,
     comparison: Option<catchup::Comparison>,
+    check: agents::Check,
     trail: Vec<links::Visit>,
     sidebar: bool,
     markdown: bool,
@@ -192,6 +193,7 @@ impl<'a> App<'a> {
             picker: None,
             history: None,
             comparison: None,
+            check: Default::default(),
             trail: vec![],
             sidebar: true,
             markdown: true,
@@ -863,8 +865,7 @@ impl<'a> App<'a> {
             Char('U') if self.can_refresh() => self.refresh_article()?,
             Char('U') => self.notice = "Open the current article to update it.".into(),
             Char('F') if cfg!(target_os = "macos") && self.visible_article().is_some() => {
-                self.agent = Agent::load(&self.db, self.agent.name)?;
-                self.prompt(Prompt::Check);
+                self.preview_check()?
             }
             Char('d' | 'F') => self.notice = "Open a saved article or its history first.".into(),
             Char('a' | 'w') if self.selection().next().is_some() => {

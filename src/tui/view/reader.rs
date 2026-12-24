@@ -758,12 +758,18 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
         }
         return format!("Update article  /  {title}");
     }
+    let (heading, sources) = if app.check.trace {
+        ("Including originals", &app.check.chain)
+    } else {
+        ("Direct sources", &note.inputs)
+    };
     lines.push_line(
-        "Sends this article and gives access to its original sources. No edits.".fg(INK),
+        format!("{heading} · {} · Read only", sources.len())
+            .fg(SKY)
+            .bold(),
     );
-    lines.push_line("");
-    lines.push_line("Original evidence".fg(SKY).bold());
-    for input in &note.inputs {
+    lines.push_line("Sends the article and gives access to these versions.".fg(INK));
+    for input in sources {
         let mut line = format!("{}@{}", label(&input.key), input.used);
         if !input.pages.is_empty() {
             line.push_str(&format!("  ·  PDF pages {:?}", input.pages));

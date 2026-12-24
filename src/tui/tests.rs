@@ -378,6 +378,60 @@ fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn an_expanded_review_previews_source_versions_and_collects_shared_page_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    save(&mut app.db, "Log", 0, "Room A", &[]);
+    for (name, page) in [("Guide", 4), ("Memo", 7)] {
+        app.db
+            .save_article(
+                name,
+                0,
+                "See [[Log@1]]".into(),
+                &[("Log", 1)],
+                vec![("Log".into(), 1), ("Log".into(), page)],
+                &serde_json::json!({}),
+            )
+            .unwrap();
+    }
+    app.db
+        .save_article(
+            "Plan",
+            0,
+            "Room B".into(),
+            &[("Guide", 1), ("Memo", 1)],
+            vec![],
+            &serde_json::json!({}),
+        )
+        .unwrap();
+    save(&mut app.db, "Log", 1, "Room C", &[]);
+    app.reload(Some("Plan")).unwrap();
+    press(&mut app, &[Char('F')]);
+    let small = draw(&mut app, 42, 10);
+    assert!(small.contains("Include originals"), "{small}");
+    assert!(!draw(&mut app, 88, 23).contains("Log@"));
+    click_text(&mut app, "Include originals");
+    let preview = draw(&mut app, 88, 23);
+    for text in [
+        "Guide@1",
+        "Memo@1",
+        "Log@1",
+        "PDF pages [1, 4, 7]",
+        "now v2",
+        "Direct only",
+    ] {
+        assert!(preview.contains(text), "{text} missing: {preview}");
+    }
+    assert_eq!(preview.matches("Log@1").count(), 1);
+    assert!(app.pending.is_none());
+    click_text(&mut app, "Direct only");
+    assert!(!draw(&mut app, 88, 23).contains("Log@"));
+    press(&mut app, &[Char('t'), Esc, Char('F')]);
+    assert!(!draw(&mut app, 88, 23).contains("Log@"));
+}
+
+#[test]
 fn sources_compare_the_corrected_original_behind_two_summaries_only_once() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

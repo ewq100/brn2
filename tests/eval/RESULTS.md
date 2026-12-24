@@ -414,3 +414,17 @@ version that implied an October schedule was current in December. Both
 questioned whether an unchanged heading in v3 also applied in v1.
 The old excerpt alone could not show that. Open the earlier revision to
 check details outside the quoted lines.
+
+### A shared mistake
+
+On 24 December we gave Codex and Kiro a fictional article and two
+summaries that agreed on a booking in Aspen. Both direct reviews reported
+no discrepancies. Both summaries came from the same signed booking in
+Birch. All versions were current.
+
+With `fact-check … --trace` both reviewers opened all three records,
+identified the mistake and cited the receipt. Both accepted a control
+article whose two summaries correctly said Birch. A link from the receipt
+to an unrelated booking stayed outside the selection. The result covers
+one explicit error. Agreement between several current summaries can still
+come from a single mistaken interpretation.

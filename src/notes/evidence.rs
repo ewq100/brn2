@@ -12,6 +12,44 @@ pub struct Dependent {
 }
 
 impl Notes {
+    // Visit the saved edges, including any inspected pages on parallel
+    // paths to the same revision. A later correction must stay out of scope.
+    pub fn evidence_chain(&self, key: &str, revision: i64) -> Result<Vec<Input>, Error> {
+        let mut stmt = self.0.prepare_cached(
+            "WITH RECURSIVE tree(k,v) AS (
+                SELECT ?1,?2 UNION
+                SELECT i.input_key,i.input_revision FROM tree
+                JOIN revision_inputs i ON i.key=k AND i.revision=v
+             )
+             SELECT DISTINCT i.input_key,i.input_revision,
+                    (SELECT max(revision) FROM revisions WHERE key=i.input_key),
+                    p.page
+             FROM tree JOIN revision_inputs i ON i.key=k AND i.revision=v
+             LEFT JOIN inspected_pages p USING(key,revision,input_key)
+             ORDER BY 1,2,4",
+        )?;
+        let mut rows = stmt.query(params![key, revision])?;
+        let mut chain: Vec<Input> = vec![];
+        while let Some(row) = rows.next()? {
+            let key: String = row.get(0)?;
+            let used = row.get(1)?;
+            let current = row.get(2)?;
+            if chain.last().is_none_or(|i| i.key != key || i.used != used) {
+                chain.push(Input {
+                    key,
+                    used,
+                    current,
+                    stale: used != current,
+                    pages: vec![],
+                });
+            }
+            if let Some(page) = row.get(3)? {
+                chain.last_mut().unwrap().pages.push(page);
+            }
+        }
+        Ok(chain)
+    }
+
     pub fn used_by(&self, key: &str) -> Result<(i64, Vec<Dependent>), Error> {
         let _snapshot = self.0.unchecked_transaction()?;
         let revision = self.latest(key)?;

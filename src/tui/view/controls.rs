@@ -203,6 +203,24 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                         ],
                     );
                 }
+                if mode == Prompt::Check && !app.check.chain.is_empty() {
+                    let label = if app.check.trace {
+                        "Direct only"
+                    } else {
+                        "Include originals"
+                    };
+                    shortcuts(
+                        frame,
+                        app,
+                        footer,
+                        &[
+                            (Char('t'), "t", label),
+                            (Esc, "Esc", "Back"),
+                            (Down, "↓", "Scroll"),
+                        ],
+                    );
+                    return;
+                }
                 let hint = if mode == Prompt::Refresh {
                     "Esc Cancel   ·   Review before saving"
                 } else if mode == Prompt::Check {

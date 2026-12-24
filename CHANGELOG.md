@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Include originals** in Check facts follows summaries to the exact
+  records and pages they used. Inspect the longer list before sending.
+  The command line offers the same check with `fact-check … --trace`.
+
 - Compare versions directly from a citation, note or History. An intact
   comparison quoted in a question gives the agent the changed lines on
   read. Both endpoints open from the answer, even after a restart. Keep

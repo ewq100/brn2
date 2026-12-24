@@ -1,5 +1,11 @@
 use super::*;
 
+#[derive(Default)]
+pub(super) struct Check {
+    pub chain: Vec<notes::Input>,
+    pub trace: bool,
+}
+
 impl Prompt {
     pub(super) fn panel(self) -> bool {
         matches!(
@@ -102,19 +108,40 @@ impl App<'_> {
         Ok(())
     }
 
+    pub(super) fn preview_check(&mut self) -> Result<(), Failure> {
+        let Some((key, note)) = self.visible_article() else {
+            return Ok(());
+        };
+        let mut chain = self.db.evidence_chain(key, note.revision)?;
+        if chain.len() == note.inputs.len()
+            && chain
+                .iter()
+                .zip(&note.inputs)
+                .all(|(a, b)| a.pages == b.pages)
+        {
+            chain.clear();
+        }
+        self.check = Check {
+            chain,
+            trace: false,
+        };
+        self.agent = Agent::load(&self.db, self.agent.name)?;
+        self.prompt(Prompt::Check);
+        Ok(())
+    }
+
     pub(super) fn review_key(&mut self, mode: Prompt, key: KeyCode) -> Result<(), Failure> {
         match key {
             Esc | Backspace => {
                 self.prompt = None;
                 self.scroll = self.before_panel;
             }
-            Up | Char('k') => self.scroll = self.scroll.saturating_sub(1),
-            Down | Char('j') => self.scroll = self.scroll.saturating_add(1),
-            PageUp => self.scroll = self.scroll.saturating_sub(self.page_size.into()),
-            PageDown => self.scroll = self.scroll.saturating_add(self.page_size.into()),
-            Home => self.scroll = 0,
-            End => self.scroll = usize::MAX,
+            _ if scroll_key(&mut self.scroll, key, self.page_size) => {}
             Tab if mode != Prompt::Details => self.switch_agent()?,
+            Char('t') if mode == Prompt::Check && !self.check.chain.is_empty() => {
+                self.check.trace = !self.check.trace;
+                self.scroll = 0;
+            }
             #[cfg(target_os = "macos")]
             Enter if mode == Prompt::Refresh => {
                 let Some((key, note)) = self.visible_article() else {
@@ -133,6 +160,7 @@ impl App<'_> {
             }
             #[cfg(target_os = "macos")]
             Enter if mode == Prompt::Check => {
+                let trace = self.check.trace;
                 let Some((key, note)) = self.visible_article() else {
                     return Ok(());
                 };
@@ -146,7 +174,7 @@ impl App<'_> {
                     agent.name
                 );
                 self.begin_response(std::thread::spawn(move || {
-                    crate::knowledge::fact_check(&dir, &agent, &key, Some(rev), &progress)
+                    crate::knowledge::fact_check(&dir, &agent, &key, Some(rev), trace, &progress)
                 }));
             }
             _ => {}
