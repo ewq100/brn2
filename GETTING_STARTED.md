@@ -48,6 +48,10 @@ The installer replaces the command and leaves the library alone.
    sources. Here **v** shows the pages from the revisions used for the article.
    Treat model output as a draft and verify decisions and totals.
 
+If a request fails, check `brn2 doctor`. Keep the same notes selected
+and press **a** again, or **w** and enter the same article name. Edit the
+prompt or switch clients with **Tab**. Press **Enter** to try again.
+
 Press **c** to capture your own note and **Ctrl+S** to save. **:** lists
 commands, **?** shows shortcuts, and **q** quits. A paused capture lives
 in memory until you save or quit.

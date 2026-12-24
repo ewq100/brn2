@@ -38,6 +38,16 @@ pub fn ask_cancellable(
         Some(notes) => notes,
         None => db.snapshot(keys).map_err(storage)?,
     };
+    let binary = if agent == "kiro" { "kiro-cli" } else { "codex" };
+    if crate::setup::executable(binary).is_none() {
+        return Err((
+            5,
+            "agent",
+            format!(
+                "Cannot find {binary} on PATH. Install the CLI or check your PATH with brn2 doctor."
+            ),
+        ));
+    }
     let mut tools = scope::tools().to_vec();
     let mut prompt = String::new();
     if keys.len() > scope::READ_LIMIT {

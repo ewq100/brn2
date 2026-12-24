@@ -276,6 +276,19 @@ fn a_turn_keeps_its_original_evidence_during_an_edit() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn missing_client_points_to_the_executable_and_local_diagnostics() {
+    let lib = Library::new();
+    for (agent, binary) in [("codex", "codex"), ("kiro", "kiro-cli")] {
+        let error = lib.w.run(&["ask", agent, "report"], "Find the date", 5);
+        assert_eq!(error["error"], "agent");
+        let message = error["message"].as_str().unwrap();
+        assert!(message.contains(binary) && message.contains("PATH"));
+        assert!(message.contains("brn2 doctor"));
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn missing_sign_in_stops_before_the_turn() {
     use std::{
         io::Write,

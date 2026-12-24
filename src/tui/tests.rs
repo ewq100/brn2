@@ -693,6 +693,80 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
 
 #[test]
 #[cfg(target_os = "macos")]
+fn failed_question_reopens_for_the_original_notes_without_replacing_a_paused_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "Friday", &[]);
+    save(&mut app.db, "Other", 0, "Monday", &[]);
+    app.reload(Some("Other")).unwrap();
+    press(&mut app, &[Char('a')]);
+    app.paste("Paused elsewhere");
+    press(&mut app, &[Esc, Down, Char('a')]);
+    app.paste("Which day?\nCheck twice.");
+    app.start_turn(std::thread::spawn(|| Err((5, "agent", "Timed out".into()))));
+    app.reload(Some("Other")).unwrap();
+    while app.pending.is_some() {
+        std::thread::yield_now();
+        app.finish();
+    }
+    assert!(app.answer.contains("Timed out"));
+    assert!(app.answer.contains("a  Edit question"));
+    assert_eq!(app.scope(), ["Other"]);
+    press(&mut app, &[Char('a')]);
+    assert_eq!(app.input.text, "Paused elsewhere");
+    press(&mut app, &[Esc, Down, Char('a'), Tab]);
+    assert_eq!(app.input.text, "Which day?\nCheck twice.");
+    assert_eq!(app.agent, "kiro");
+    assert!(app.pending.is_none());
+    press(&mut app, &[Char('!'), Esc, Char('a')]);
+    assert_eq!(app.input.text, "Which day?\nCheck twice.!");
+    app.start_turn(std::thread::spawn(|| {
+        Ok(serde_json::json!({"answer":"Friday"}))
+    }));
+    while app.pending.is_some() {
+        std::thread::yield_now();
+        app.finish();
+    }
+    press(&mut app, &[Char('a')]);
+    assert!(app.input.text.is_empty());
+    press(&mut app, &[Esc, Esc, Up, Char('a')]);
+    assert_eq!(app.input.text, "Paused elsewhere");
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn failed_article_reopens_only_the_owners_instruction_for_the_same_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "Friday", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char(' '), Char('w'), Char('A'), Enter]);
+    app.paste("Summarize dates");
+    app.article = Some(
+        crate::knowledge::Article::prepare(&mut app.db, "A", &["Order".into()], "Summarize dates")
+            .unwrap(),
+    );
+    app.start_turn(std::thread::spawn(|| Err((5, "agent", "Timed out".into()))));
+    while app.pending.is_some() {
+        std::thread::yield_now();
+        app.finish();
+    }
+    assert!(draw(&mut app, 110, 22).contains("w  Enter “A”"));
+    press(&mut app, &[Char('a')]);
+    assert!(app.input.text.is_empty());
+    press(&mut app, &[Esc, Char('w'), Char('B'), Enter]);
+    assert!(app.input.text.is_empty());
+    press(&mut app, &[Esc, Char('w'), Char('A'), Enter]);
+    assert_eq!(app.input.text, "Summarize dates");
+    assert!(app.pending.is_none());
+    save(&mut app.db, "Order", 1, "Monday", &[]);
+    assert_eq!(app.handle(KeyEvent::from(Enter), 80).unwrap_err().0, 3);
+    assert!(app.pending.is_none() && app.prompt == Some(Prompt::Ask));
+    assert_eq!(app.input.text, "Summarize dates");
+}
+
+#[test]
+#[cfg(target_os = "macos")]
 fn a_rejected_article_keeps_the_request_and_previous_answer() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

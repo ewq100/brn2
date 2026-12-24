@@ -101,6 +101,7 @@ struct App<'a> {
     input: Input,
     draft: Input,
     question: Option<Question>,
+    retry: Option<Question>,
     warning: Option<Warning>,
     hit: usize,
     hits: usize,
@@ -154,6 +155,7 @@ impl<'a> App<'a> {
             input: Input::default(),
             draft: Input::default(),
             question: None,
+            retry: None,
             warning: None,
             hit: 0,
             hits: 0,
@@ -269,6 +271,29 @@ impl<'a> App<'a> {
         self.selected().into_keys().collect()
     }
 
+    fn take_question(&mut self) -> Question {
+        Question {
+            scope: self.scope(),
+            article: self.article_key.take(),
+            input: std::mem::take(&mut self.input),
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn start_turn(&mut self, job: JoinHandle<Turn>) {
+        // Keep the owner's editor contents, never the expanded article prompt.
+        let request = self.take_question();
+        // Ctrl+O may have changed the selection since the editor opened.
+        self.question
+            .take_if(|q| q.scope == request.scope && q.article == request.article);
+        self.retry = Some(request);
+        self.pending = Some(job);
+        self.prompt = None;
+        self.page = Page::Answer;
+        self.reading = true;
+        self.scroll = 0;
+    }
+
     fn ask(&mut self, question: String) -> Result<(), Failure> {
         #[cfg(target_os = "macos")]
         {
@@ -289,7 +314,6 @@ impl<'a> App<'a> {
                 .as_deref()
                 .map(|key| crate::knowledge::Article::prepare(&mut self.db, key, &keys, &question))
                 .transpose()?;
-            self.article_key = None;
             let agent = self.agent;
             let dir = self.dir.to_owned();
             self.preview.answer.clear();
@@ -300,13 +324,10 @@ impl<'a> App<'a> {
                 .as_ref()
                 .map(|article| article.prompt.clone())
                 .unwrap_or(question);
-            self.page = Page::Answer;
-            self.reading = true;
-            self.scroll = 0;
             self.cancel.store(false, Ordering::Relaxed);
             let stop = Arc::clone(&self.cancel);
             self.started = Instant::now();
-            self.pending = Some(std::thread::spawn(move || {
+            self.start_turn(std::thread::spawn(move || {
                 crate::investigation::ask_cancellable(
                     &dir,
                     agent,
@@ -320,6 +341,7 @@ impl<'a> App<'a> {
         #[cfg(not(target_os = "macos"))]
         {
             let _ = question;
+            self.prompt = None;
             self.notice = "Agents require macOS.".into();
         }
         Ok(())
@@ -327,6 +349,7 @@ impl<'a> App<'a> {
 
     fn finish(&mut self) {
         if let Some(turn) = self.pending.take_if(|job| job.is_finished()) {
+            let request = self.retry.take();
             let result = turn
                 .join()
                 .unwrap_or_else(|_| Err((5, "agent", "Agent stopped unexpectedly.".into())));
@@ -408,7 +431,18 @@ impl<'a> App<'a> {
                         self.answer
                             .push_str(reply["answer"].as_str().unwrap_or("No answer."));
                     }
-                    Err((_, _, message)) => self.answer.push_str(&message),
+                    Err((_, _, message)) => {
+                        self.answer.push_str(&message);
+                        if let Some(request) = request {
+                            let hint = match &request.article {
+                                Some(key) => format!("w  Enter “{key}” to edit the instruction"),
+                                None => "a  Edit question".into(),
+                            };
+                            self.answer
+                                .push_str(&format!("\n\nWith the same notes selected · {hint}"));
+                            self.retry = Some(request);
+                        }
+                    }
                 }
             }
             if self.page != Page::Answer {
@@ -422,10 +456,16 @@ impl<'a> App<'a> {
             Prompt::Capture => std::mem::take(&mut self.draft),
             Prompt::Ask => {
                 let scope = self.scope();
-                self.question
-                    .take_if(|q| q.scope == scope && q.article == self.article_key)
-                    .map(|q| q.input)
-                    .unwrap_or_default()
+                let matches = |q: &Question| q.scope == scope && q.article == self.article_key;
+                if let Some(q) = self.retry.as_mut().filter(|q| matches(q)) {
+                    // Keep the retry's identity so Esc can pause it in its own slot.
+                    std::mem::take(&mut q.input)
+                } else {
+                    self.question
+                        .take_if(|q| matches(q))
+                        .map(|q| q.input)
+                        .unwrap_or_default()
+                }
             }
             _ => Input::default(),
         };
@@ -635,11 +675,14 @@ impl<'a> App<'a> {
                             self.notice = "c  Resume unsaved capture".into();
                         }
                     } else if prompt == Prompt::Ask && !self.input.text.is_empty() {
-                        self.question = Some(Question {
-                            scope: self.scope(),
-                            article: self.article_key.clone(),
-                            input: std::mem::take(&mut self.input),
-                        });
+                        let question = self.take_question();
+                        if self.retry.as_ref().is_some_and(|q| {
+                            q.scope == question.scope && q.article == question.article
+                        }) {
+                            self.retry = Some(question);
+                        } else {
+                            self.question = Some(question);
+                        }
                         self.notice = "Paused for this selection".into();
                     }
                     self.prompt = None;
@@ -716,10 +759,7 @@ impl<'a> App<'a> {
                             self.article_key = Some(text);
                             self.prompt(Prompt::Ask);
                         }
-                        Prompt::Ask => {
-                            self.ask(text)?;
-                            self.prompt = None;
-                        }
+                        Prompt::Ask => self.ask(text)?,
                         Prompt::Capture => unreachable!(),
                     }
                 }

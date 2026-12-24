@@ -96,6 +96,10 @@ If an inbox update or another edit changes it before you send, BRN keeps your
 prompt and stops the request. Press **Esc** to pause, **R** to reload the
 marked revisions, then reopen the prompt and check the evidence.
 
+After a failed request, keep the same notes selected. Press **a** to
+edit the question or **w** and enter the same article name to edit its
+instructions. **Tab** changes the client. Only **Enter** sends the retry.
+
 Agent requests are independent. To try
 a handoff, mark Request and Delivery, press **w**, name the article Status
 and ask for a short account of the dates. See [agent access](#agent-access)
