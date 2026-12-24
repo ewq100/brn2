@@ -6,6 +6,18 @@ also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
 
+## Fourth full run
+
+We ran `./check-knowledge --live both full` in a clean archive of
+[`ddecd22`](https://github.com/ewq100/brn2/commit/ddecd22e018821e35ceeb2c178aebf9e86739a8f).
+The 100 tasks took 944 seconds. Codex gpt-6.3-astra (persistent) passed
+50/50. Kiro claude-opus-5.5 (medium) passed 48/50, including both article
+handoffs and both Dune cabin questions. The command failed on the two
+Cedar variants. Kiro opened all three notes each time, answered “unknown”
+and cited only the first two. The register identifies the pilot by its
+new name but leaves the link to Cedar implicit. We kept both misses and
+the original scoring rule. A cautious answer can be useful here.
+
 ## Can an agent find a single message from two common clues?
 
 Among 830 fictional messages, only one combined Ada Rask with Caldera.
