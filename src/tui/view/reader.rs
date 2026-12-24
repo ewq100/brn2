@@ -739,9 +739,11 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
         return;
     };
     if p["origin"] == "passage" {
-        lines.push_line(
-            format!("Quoted change retained from v{}", p["previous_revision"]).fg(MUTED),
-        );
+        if note.comparison.is_some() {
+            lines.push_line(
+                format!("Quoted change retained from v{}", p["previous_revision"]).fg(MUTED),
+            );
+        }
         return;
     }
     if p["origin"] == "owner_review" {

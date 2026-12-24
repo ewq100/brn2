@@ -658,6 +658,10 @@ fn a_later_reply_can_be_inspected_then_added_to_an_article_explicitly() {
     }
     app.reload(Some("Guide")).unwrap();
     assert!(draw(&mut app, 42, 10).contains("Later reply"));
+    press(&mut app, &[Char('e'), Home]);
+    app.paste("Use ");
+    control(&mut app, 's');
+    assert!(draw(&mut app, 42, 10).contains("Later reply"));
     click_at_size(&mut app, "Replies", 42, 10);
     click_at_size(&mut app, "Update", 42, 10);
     assert_eq!(app.reader_revision(), Some(("Update".into(), 1)));

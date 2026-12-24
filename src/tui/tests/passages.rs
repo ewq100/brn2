@@ -268,7 +268,7 @@ fn a_local_passage_edit_keeps_the_article_sources_and_undo_restores_the_original
     press(&mut app, &[Enter, Char('a')]);
     let mut other = Notes::open(dir.path()).unwrap();
     let note = other.read("Plan", None).unwrap();
-    assert!(note.is_article && note.provenance.is_none());
+    assert!(note.is_article && note.provenance.unwrap().get("model").is_none());
     assert_eq!(note.text, "Last Ferry 22:40 [[Port@1]]");
     assert_eq!(note.inputs[0].pages, [2]);
     assert!(note.change.unwrap().writer.is_none());

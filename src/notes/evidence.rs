@@ -1,7 +1,7 @@
 //! Follow recorded inputs, never Markdown links. The same changed original
 //! can sit behind several summaries. UNION visits each exact revision once.
 use super::{Attention, Error, Input, Notes, input};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 #[derive(serde::Serialize)]
 pub struct Dependent {
@@ -181,6 +181,24 @@ impl Notes {
         Self::newer_sources(&self.0, key, revision)
     }
 
+    // Editing the wording or restoring an article doesn't bring its
+    // evidence up to date. Older articles have only the original save.
+    pub(super) fn article_through(
+        db: &Connection,
+        key: &str,
+        revision: i64,
+    ) -> rusqlite::Result<Option<i64>> {
+        db.prepare_cached(
+            "SELECT coalesce(json_extract(p.details,'$.evidence_through'),l.id,0)
+             FROM articles a LEFT JOIN article_provenance p USING(key,revision)
+             LEFT JOIN revision_log l ON l.key=a.key AND
+                l.revision=coalesce(json_extract(p.details,'$.written_revision'),a.revision)
+             WHERE a.key=?1 AND a.revision=?2",
+        )?
+        .query_row((key, revision), |r| r.get(0))
+        .optional()
+    }
+
     // Unlike a revision, a reply is a separate note. A later one may
     // be worth reading without making a single claim in the answer false.
     pub(super) fn replies_since(
@@ -189,6 +207,10 @@ impl Notes {
         revision: i64,
         through: Option<i64>,
     ) -> Result<Vec<super::Source>, Error> {
+        let through = match through {
+            Some(id) => Some(id),
+            None => Self::article_through(db, key, revision)?,
+        };
         Self::reply_thread(db, key, revision, through, None)
     }
 
@@ -216,7 +238,7 @@ impl Notes {
              )
              SELECT k,v FROM thread t LEFT JOIN revision_log l ON l.key=k AND l.revision=v
              WHERE (k,v) NOT IN tree AND CASE WHEN ?4 IS NULL THEN
-               l.id>coalesce(?3,(SELECT id FROM revision_log WHERE key=?1 AND revision=?2))
+               l.id>?3
              ELSE NOT EXISTS (
                SELECT 1 FROM mail_replies m JOIN thread c ON m.reply=c.k AND m.reply_revision=c.v
                WHERE m.key=t.k AND m.revision=t.v
@@ -433,13 +455,17 @@ impl Notes {
         }
     }
 
+    pub fn last_save(&self) -> Result<i64, Error> {
+        Ok(self
+            .0
+            .query_row("SELECT coalesce(max(id),0) FROM revision_log", [], |r| {
+                r.get(0)
+            })?)
+    }
+
     pub fn library_evidence(&self, scope: &mut Scope) -> Result<Value, Error> {
         let _snapshot = self.0.unchecked_transaction()?;
-        scope.through = Some(self.0.query_row(
-            "SELECT coalesce(max(id),0) FROM revision_log",
-            [],
-            |r| r.get(0),
-        )?);
+        scope.through = Some(self.last_save()?);
         let tasks = self.work_list()?;
         let statuses: std::collections::BTreeMap<_, _> = tasks
             .iter()

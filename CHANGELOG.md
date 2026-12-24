@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- An email correction stays visible after editing or restoring an article
+  and when keeping a Library answer written before the correction arrived.
+
 - **Other draft** brings back an unanswered question if you started
   typing a follow-up while the client was working. Each keeps its quote.
 

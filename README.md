@@ -556,6 +556,11 @@ replies appear first and are unchecked until you select them. A later
 reply might just say thanks. The saved article and its dependencies stay
 untouched until you apply a revision.
 
+Editing a sentence or restoring an earlier guide keeps the reply notice tied
+to the original evidence. **Keep** on a saved Library answer also checks
+for replies since you asked the question, including ones received before
+you clicked **Keep**.
+
 Compare the removed and added lines and read the complete proposal below
 them. **Opened** shows what the writer read. **Apply** saves a revision
 after checking the article and its sources again. **Discard** leaves the
@@ -912,8 +917,10 @@ Open **Sources** to compare a changed original with the version behind a
 summary. **Browse evidence** (or **l**) opens either version. Esc returns
 to the comparison. Two summaries citing the same version share one diff.
 The CLI returns these changes in `sources KEY` under `newer_sources`.
-For an article, `later_replies` lists messages saved after that revision
-in reply threads connected to its evidence.
+For an article, `later_replies` lists messages in the source email threads
+saved after the evidence was selected. Where available, `evidence_through`
+records that position in the local save log. Older articles use the
+original writing revision's save time when known.
 
 ## Verify a change
 

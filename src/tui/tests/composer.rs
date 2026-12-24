@@ -85,7 +85,7 @@ fn an_owner_correction_keeps_article_evidence_but_never_claims_an_unseen_page() 
     control(&mut app, 's');
     let mut reader = Notes::open(dir.path()).unwrap();
     let edited = reader.read("Plan", None).unwrap();
-    assert!(edited.is_article && edited.provenance.is_none());
+    assert!(edited.is_article && edited.provenance.unwrap().get("model").is_none());
     assert!(edited.change.unwrap().writer.is_none());
     assert_eq!(edited.inputs[0].pages, [3]);
     assert_eq!(edited.inputs[0].used, 1);

@@ -1604,6 +1604,44 @@ fn a_correction_after_an_acknowledgement_reaches_the_article_and_library_read() 
 }
 
 #[test]
+fn keeping_or_restoring_old_evidence_cannot_dismiss_a_later_email() {
+    let w = Workspace::new();
+    pickup_mail(&w, "report", "Subject: Pickup", "Confirmed for 22 November");
+    write_article(&w, FIRST, 0);
+    simulate(&w, &["chat", "codex"], &["report"], FIRST, 0, None);
+    pickup_mail(
+        &w,
+        "reply",
+        "In-Reply-To: <report@test.invalid>",
+        "Correction. 30 November.",
+    );
+    w.run(&["keep", "1", "1", "Old answer"], "", 0);
+    let expected = json!([{"key":"reply","revision":1}]);
+    assert_eq!(
+        w.run(&["sources", "Old answer"], "", 0)["later_replies"],
+        expected
+    );
+    let revised = "# Delivery\nMoved from 22 November [[report@1]] to 30 November [[reply@1]].";
+    from_sources(&w, &["report", "reply"], revised, 0, None);
+    assert!(w.run(&["sources", "delivery"], "", 0)["later_replies"].is_null());
+    w.run(&["restore", "delivery", "1", "2"], "", 0);
+    assert_eq!(
+        w.run(&["sources", "delivery"], "", 0)["later_replies"],
+        expected
+    );
+    let (review, _, evidence) = simulate(
+        &w,
+        &["fact-check", "codex", "delivery"],
+        &["report"],
+        "OK",
+        0,
+        None,
+    );
+    assert!(!evidence.contains("30 November"));
+    assert_eq!(review["checked"]["later_replies"], 1);
+}
+
+#[test]
 fn checking_a_saved_article_points_out_later_replies_without_sending_them() {
     let w = Workspace::new();
     pickup_mail(&w, "report", "Subject: Pickup", "Confirmed for 22 November");

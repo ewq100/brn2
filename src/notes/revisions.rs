@@ -206,9 +206,12 @@ impl Kind<'_> {
                 // Preserve the inspected pages but keep the earlier writer's
                 // instructions with the revision they actually wrote.
                 copy_metadata(tx, key, base, next, false)?;
-                if let Some(quote) = comparison {
-                    let details = serde_json::json!({"origin":"passage","previous_revision":base,
-                                "app_version":env!("CARGO_PKG_VERSION"),"comparison":quote});
+                if let Some(through) = Notes::article_through(tx, key, base)? {
+                    let mut details = serde_json::json!({"origin":"passage","previous_revision":base,
+                                "app_version":env!("CARGO_PKG_VERSION"),"evidence_through":through});
+                    if let Some(quote) = comparison {
+                        details["comparison"] = serde_json::json!(quote);
+                    }
                     tx.execute(
                         "INSERT INTO article_provenance VALUES (?1,?2,?3)",
                         params![key, next, details.to_string()],

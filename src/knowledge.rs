@@ -243,6 +243,7 @@ pub fn keep(
     };
     let article = Article {
         key: key.to_owned(),
+        through: turn.through,
         base: 0,
         previous: String::new(),
         sources: keys.into_iter().map(str::to_owned).collect(),
@@ -272,6 +273,7 @@ pub fn keep(
 // result after checking for Stop, with the same guarded save as the CLI.
 pub struct Article {
     key: String,
+    through: Option<i64>,
     base: i64,
     previous: String,
     sources: Vec<String>,
@@ -327,7 +329,10 @@ impl Update {
             body,
             sources: inputs.into_iter().map(|(k, r)| (k.to_owned(), r)).collect(),
             pages,
-            details: json!({"origin":"owner_review","app_version":env!("CARGO_PKG_VERSION"),"previous_revision":article.revision}),
+            details: json!({
+                "origin":"owner_review", "app_version":env!("CARGO_PKG_VERSION"),
+                "previous_revision":article.revision, "evidence_through":db.last_save()?
+            }),
         })
     }
 
@@ -410,6 +415,7 @@ impl Article {
             return Err(notes::Error::Stale(key.to_owned()).into());
         }
         // Avoid spending a turn on a source that already needs review.
+        let through = db.last_save()?;
         let mut evidence = db.snapshot(sources)?;
         evidence.comparison =
             comparison.filter(|q| q.key().is_some_and(|k| evidence.revision(k).is_some()));
@@ -432,6 +438,7 @@ impl Article {
         Ok((
             Self {
                 key: key.to_owned(),
+                through: Some(through),
                 base,
                 previous,
                 sources: sources.to_vec(),
@@ -452,6 +459,7 @@ impl Article {
     pub fn review(self, db: &mut Notes, result: &mut Value) -> Result<Option<Update>, Failure> {
         let Self {
             key,
+            through,
             base,
             previous,
             sources,
@@ -501,6 +509,9 @@ impl Article {
                     .filter(|p| p.is_object())
                     .ok_or_else(|| invalid("Missing writing details."))?;
                 details["written_revision"] = json!(base.saturating_add(1));
+                if let Some(through) = through {
+                    details["evidence_through"] = json!(through);
+                }
                 if uses_quote {
                     details["comparison"] = json!(quote);
                 }
