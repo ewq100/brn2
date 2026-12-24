@@ -110,7 +110,7 @@ impl Scope {
         match tool {
             "search" => {
                 let Some(query) = args["query"].as_str().filter(|s| !s.trim().is_empty()) else {
-                    return denied;
+                    return json!({"error":"Retry search with a nonempty query string. Use one literal word or phrase."});
                 };
                 let query = query.to_lowercase();
                 let hits: Vec<_> = self
@@ -192,8 +192,8 @@ fn page_tools_follow_the_selected_documents() {
 #[cfg(target_os = "macos")]
 pub fn tools() -> [Value; 2] {
     [
-        json!({"name":"search","description":"Find selected notes by case-insensitive substring in key or text. PDF hits include matching page numbers.",
-            "inputSchema":{"type":"object","properties":{"query":{"type":"string"}},
+        json!({"name":"search","description":"Find selected notes by one nonempty, case-insensitive substring in key or text. PDF hits include matching page numbers.",
+            "inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1}},
                 "required":["query"],"additionalProperties":false}}),
         json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long PDFs return a partial first page. For specific PDF text, use search then read with one key and the 1-based page number.",
             "inputSchema":{"type":"object","properties":{"keys":{

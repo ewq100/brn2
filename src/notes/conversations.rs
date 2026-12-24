@@ -108,7 +108,10 @@ impl Notes {
 // import paths, original bytes and article-generation records out of the tools.
 #[cfg(target_os = "macos")]
 impl Notes {
-    pub fn library_evidence(&self, scope: &mut crate::scope::Scope) -> Result<Value, Error> {
+    pub fn library_evidence(
+        &self,
+        scope: &mut crate::scope::Scope,
+    ) -> Result<(Vec<String>, Vec<String>), Error> {
         use serde_json::json;
         let mut stmt = self.0.prepare(
             "SELECT r.key, r.revision, r.body, p.pages,
@@ -120,7 +123,6 @@ impl Notes {
         let mut rows = stmt.query([])?;
         let mut recent = Vec::new();
         let mut stale = Vec::new();
-        let mut count = 0;
         while let Some(row) = rows.next()? {
             let key: String = row.get(0)?;
             let revision: i64 = row.get(1)?;
@@ -142,9 +144,8 @@ impl Notes {
                 recent.push(key);
             }
             scope.add(item);
-            count += 1;
         }
-        Ok(json!({"count":count, "recent_and_brief":recent, "stale_examples":stale}))
+        Ok((recent, stale))
     }
 }
 

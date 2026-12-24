@@ -33,7 +33,10 @@ pub fn prompt(chat: &Conversation, question: &str) -> String {
         Show arithmetic and assumptions when comparing options. State gaps that matter. \
         For overviews lead with changes, risks and decisions needing the owner. \
         Keep an overview to a few sentences unless detail is requested. Omit routine tool activity. \
-        Do not infer completion or the absence of other work from a limited review.\n\
+        For status questions, say whether the evidence confirms, rules out or leaves an action unconfirmed. \
+        When unconfirmed, lead with that and say what record is missing. An open task or missing receipt alone cannot establish that an action did not happen. \
+        Attribute responsibility only where records assign it. \
+        Do not infer the absence of other work from a limited review.\n\
         Prior exchanges ({omitted} earlier omitted): {}\nCurrent question: {question}",
         Value::Array(previous)
     )

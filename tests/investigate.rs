@@ -131,6 +131,12 @@ impl Library {
 #[test]
 fn scope_covers_search_and_direct_reads() {
     let mut lib = Library::new();
+    for args in [json!({}), json!({"query":"  "})] {
+        let error = lib.scope.call("search", &args);
+        assert!(error["error"].as_str().unwrap().contains("query"));
+        assert!(error.get("matches").is_none());
+    }
+    assert!(lib.scope.opened.is_empty());
     let hits = lib.scope.call("search", &json!({"query":"Larch"}));
     assert_eq!(hits["matches"].as_array().unwrap().len(), 4);
     assert!(!hits.to_string().contains("private"));

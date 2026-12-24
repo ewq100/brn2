@@ -210,3 +210,20 @@ reported seven minutes late and identified 21:00 as still advertised.
 The programme and printer task were unchanged. This tests a specific
 handoff and correction. It does not measure general factual accuracy or
 completeness across a real library.
+
+### Was the programme sent?
+
+In a separate follow-up, Kiro treated an open printing task and a missing
+receipt as proof that nothing had been sent. We reproduced the claim on a
+second run. We also observed an empty search request after all nine records
+had been opened. BRN had described even a complete list of keys as partial.
+It now distinguishes the two and explains how to correct an empty query.
+
+We replayed the same question about 20:30 with the same prior answer and
+instructions to distinguish missing evidence from evidence against a claim.
+Both clients led with unconfirmed delivery. With the full list identified,
+Kiro used a single read and no empty search. After we supplied a fictional
+receipt in `Printer@2`, it confirmed delivery and kept the public listing
+at 21:00. In the earlier answer it still inferred that the printer owed a
+confirmation. The record asked the organiser to save one. Check inferred
+responsibilities against the sources.

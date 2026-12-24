@@ -698,6 +698,8 @@ fn conversations_resume_after_recovery_and_never_become_evidence() {
     );
     assert_eq!(new["conversation"], 2);
     assert!(!prompt.contains("20:45") && !prompt.contains("Updated."));
+    assert!(prompt.contains("Complete list of keys"));
+    assert!(!prompt.contains("Search beyond"));
     assert!(denied.contains("unavailable"));
 }
 
@@ -718,6 +720,8 @@ fn library_discovery_opens_records_outside_recent_without_sending_the_catalogue(
     );
     assert!(!prompt.contains("Old port notice") && !prompt.contains("22:40"));
     assert!(prompt.contains("Filler-14"));
+    assert!(prompt.contains("Search beyond"));
+    assert!(!prompt.contains("Complete list of keys"));
     assert!(evidence.contains("Friday ferry 22:40"));
     assert_eq!(result["opened"][0]["key"], "Old port notice");
     assert_eq!(w.run(&["read", "Old port notice"], "", 0)["revision"], 1);

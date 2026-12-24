@@ -554,7 +554,8 @@ to reopen evidence for factual claims. Conversation history stays out of
 note search, article sources and the attention list.
 
 In library scope, the client gets a count, names of recent notes, the brief
-if present and up to ten names with stale inputs. Search can reach older
+if present and up to ten names with stale inputs. BRN tells the client
+whether it has the complete list of names. Search can reach older
 records. It returns up to 40 matches at a time and indicates truncation.
 Only the text of notes the client opens is returned by read. A source
 changing later cannot redirect an earlier citation. A missed record can

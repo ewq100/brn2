@@ -8,6 +8,7 @@ Run from the repository root after the first `./check`.
 | --- | --- | ---: |
 | `./check-knowledge` | All offline tests, plus PDF extraction and rendering when Poppler is available | 0 |
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
+| `./check-knowledge --north-pier` | Follow a question across both clients and a corrected source | 4 |
 | `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
 | `./check-knowledge --refresh both` | Refresh the citation for an unchanged decision in both client directions | 4 |
 | `./check-knowledge --case codex review-6` | Diagnose one read-only question with one client | 1 |
