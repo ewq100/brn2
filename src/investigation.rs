@@ -95,11 +95,31 @@ pub fn ask_cancellable(
             .map_err(|e| (5, "agent", format!("Kiro: {e}")))?,
         _ => unreachable!(),
     };
-    result["opened"] = summary(scope.opened.into_iter().collect());
+    let mut warnings = Vec::new();
     if has_pdf && !images {
-        result["warnings"] =
-            json!(["PDF text only. Install Poppler with pdftoppm on PATH to inspect page images."]);
+        warnings.push(
+            "PDF text only. Install Poppler with pdftoppm on PATH to inspect page images."
+                .to_owned(),
+        );
     }
+    for (key, &opened) in &scope.opened {
+        match db.evidence_status(key, opened) {
+            Ok((current, _)) if current != opened => warnings.push(format!(
+                "Opened {key}@{opened}. The current revision is {key}@{current}."
+            )),
+            Ok((_, true)) => warnings.push(format!(
+                "The evidence for {key}@{opened} is stale. Review its sources."
+            )),
+            Ok((_, false)) => {}
+            Err(_) => warnings.push(format!(
+                "Could not verify whether {key}@{opened} is current."
+            )),
+        }
+    }
+    if !warnings.is_empty() {
+        result["warnings"] = json!(warnings);
+    }
+    result["opened"] = summary(scope.opened.into_iter().collect());
     if !pages.is_empty() {
         result["pages"] = Value::Array(pages);
     }

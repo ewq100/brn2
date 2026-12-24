@@ -286,6 +286,11 @@ fn codex_gets_only_a_read_pdf_and_the_revision_selected_before_a_late_import() {
     run(&w, &["import", "order", "order.eml"]);
     run(&w, &["extract", "order", "1", "unselected"]);
     w.run(
+        &["save", "unread", "0", "--if-current", "order", "1"],
+        "Another summary",
+        0,
+    );
+    w.run(
         &["save", "forged", "0", "--if-current", "order", "1"],
         "PDF text from [[order@1]], attachment 1.",
         0,
@@ -332,6 +337,7 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         page(doc, 3),
         json!({"tool":"page","arguments":{"key":doc,"page":1,"attachment":2}}),
         page(doc, 2),
+        json!({"tool":"read","arguments":{"keys":["unread","unselected"]}}),
     ];
     let mut requests = fs::File::create(home.join("calls")).unwrap();
     for (i, p) in calls.iter().enumerate() {
@@ -347,7 +353,8 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         .env("HOME", home)
         .env("PATH", std::env::join_paths([home, dir]).unwrap())
         .current_dir(dir)
-        .args(["--data-dir", ".", "ask", "codex", doc, "forged", "order"])
+        .args(["--data-dir", ".", "ask", "codex"])
+        .args([doc, "forged", "order", "unread"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -380,7 +387,7 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
             .iter()
             .any(|v| v["name"] == "page")
     );
-    for i in [0, 2, 3, 4, 5, 6, 7] {
+    for i in [0, 2, 3, 4, 5, 6, 7, 9] {
         let reply = read(&format!("reply{i}"));
         assert_eq!(reply["result"]["success"], false, "{reply}");
         assert!(!reply.to_string().contains("imageUrl"));
@@ -398,6 +405,20 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         result["pages"],
         json!([{"key":doc,"revision":1,"page":2,"attachment":1,"email":{"key":"order","revision":1}}])
     );
+    assert_eq!(result["answer"], "Confirmed [[order-pdf-1@1]] page 2.");
+    assert_eq!(
+        result["opened"],
+        json!([{"key":"forged","revision":1},{"key":"order","revision":1},{"key":doc,"revision":1}])
+    );
+    let warnings = result["warnings"].to_string();
+    for key in ["order", doc] {
+        assert!(
+            warnings.contains(&format!("{key}@1")) && warnings.contains(&format!("{key}@2")),
+            "{result}"
+        );
+    }
+    assert!(warnings.contains("forged@1") && warnings.contains("stale"));
+    assert!(!warnings.contains("unread") && !warnings.contains("unselected"));
     assert!(!result.to_string().contains("base64"));
 }
 
@@ -472,6 +493,13 @@ fn a_missing_renderer_is_visible_and_the_agent_only_gets_text() {
     tools(&w);
     fs::write(dir.join("order.eml"), ORDER).unwrap();
     run(&w, &["import", "order", "order.eml"]);
+    w.run(&["save", "hidden", "0"], "Old", 0);
+    w.run(
+        &["save", "summary", "0", "--if-current", "hidden", "1"],
+        "Gate pending",
+        0,
+    );
+    w.run(&["save", "hidden", "1"], "New", 0);
     let client = Workspace::new();
     let home = client.dir.path();
     program(
@@ -487,7 +515,7 @@ read -r thread
 printf '%s\n' "$thread" > "$HOME/thread"
 echo '{"id":3,"result":{"model":"gpt-6.3-astra","modelProvider":"openai","isolatedDynamicTools":true,"thread":{"id":"tmp"}}}'
 read -r turn
-echo '{"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":["order-pdf-1"]}}}'
+echo '{"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":["order-pdf-1","summary"]}}}'
 read -r reply
 echo '{"method":"item/completed","params":{"item":{"phase":"final_answer","text":"Gate unknown"}}}'
 echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
@@ -498,7 +526,7 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         .env("HOME", home)
         .env("PATH", home)
         .current_dir(dir)
-        .args(["--data-dir", ".", "ask", "codex", "order-pdf-1"])
+        .args(["--data-dir", ".", "ask", "codex", "order-pdf-1", "summary"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -509,6 +537,14 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
     assert!(output.status.success(), "{output:?}");
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(result["opened"][0]["key"], "order-pdf-1");
+    assert!(!result.to_string().contains("hidden"));
+    assert_eq!(result["warnings"].as_array().unwrap().len(), 2);
+    assert!(
+        result["warnings"][1]
+            .as_str()
+            .unwrap()
+            .contains("summary@1")
+    );
     assert!(
         result["warnings"][0]
             .as_str()

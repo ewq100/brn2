@@ -194,6 +194,17 @@ impl Notes {
         Ok(notes)
     }
 
+    // Check an opened revision without loading the report again or exposing input names.
+    #[cfg(target_os = "macos")]
+    pub fn evidence_status(&self, key: &str, opened: i64) -> Result<(i64, bool), Error> {
+        let mut stmt = self.0.prepare_cached(
+            "SELECT max(revision), EXISTS(
+                 SELECT 1 FROM inputs WHERE key = ?1 AND revision = ?2 AND stale
+             ) FROM revisions WHERE key = ?1",
+        )?;
+        Ok(stmt.query_row(params![key, opened], |row| Ok((row.get(0)?, row.get(1)?)))?)
+    }
+
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
         let (revision, text, file, hash, pdf) = tx
             .query_row(
