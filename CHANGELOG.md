@@ -13,6 +13,12 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Chat search uses a small date index to avoid sorting entire transcripts.
+  Large search results and histories use less memory in the CLI. Closing
+  a pipe early no longer ends with a panic.
+- **Recheck** still flags a changed original if the answer cites a stale
+  summary and skips the correction. When an answer quotes an old version
+  in a comparison, later changes to that note stay visible.
 - New chat messages remember where a pasted-in quote from **Recall**
   starts, so **Save my words** leaves it out after you reopen the chat.
   Adding a quote replaces the previous intact quote.

@@ -380,11 +380,7 @@ impl Notes {
     }
 
     pub fn search(&self, query: &str) -> Result<Vec<(String, i64)>, Error> {
-        self.search_all(&[query.to_owned()])
-    }
-
-    pub fn search_all(&self, terms: &[String]) -> Result<Vec<(String, i64)>, Error> {
-        self.search_by(terms, crate::search::Order::Relevance, None)
+        self.search_by(&[query.to_owned()], crate::search::Order::Relevance, None)
     }
 
     pub fn search_by(

@@ -226,15 +226,6 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 .collect::<Vec<_>>();
             return Ok(json!({"conversations":chats}));
         }
-        ("chats", [search, query]) if search == "search" && !query.trim().is_empty() => {
-            return Ok(json!({"matches":open()?.recall(query, None)?}));
-        }
-        ("chats", [id]) => {
-            let chat = open()?.conversation(revision(id)?)?;
-            return Ok(
-                json!({"conversation":chat.id, "selection":chat.scope.keys(), "project":chat.scope.project_name(), "turns":chat.turns, "last_change":chat.last_change}),
-            );
-        }
         #[cfg(target_os = "macos")]
         ("keep", [id, turn, name]) => {
             let mut db = open()?;
@@ -347,35 +338,6 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     }
     let mut inputs = Vec::new();
     let (base, edit) = match (command, rest) {
-        ("search", _) if rest.iter().all(|q| !q.trim().is_empty()) => {
-            if matches!(
-                key.as_str(),
-                "--past" | "--" | "--on" | "--newest" | "--oldest"
-            ) && rest.is_empty()
-            {
-                return Err(usage());
-            }
-            let mut result = json!({});
-            let db = open()?;
-            result["matches"] = match key.as_str() {
-                "--past" => json!(db.past_versions(rest)?),
-                "--newest" => summary(db.search_by(rest, search::Order::Newest, None)?),
-                "--oldest" => summary(db.search_by(rest, search::Order::Oldest, None)?),
-                "--on" => {
-                    let [day, terms @ ..] = rest else {
-                        return Err(usage());
-                    };
-                    if terms.is_empty() {
-                        return Err(usage());
-                    }
-                    db.check_date(day)?;
-                    summary(db.search_by(terms, search::Order::Relevance, Some(day))?)
-                }
-                "--" => summary(db.search_all(rest)?),
-                _ => summary(db.search_all(args)?),
-            };
-            return Ok(result);
-        }
         ("inbox", []) => {
             let batch = inbox::sync(&mut open()?, Path::new(key))?;
             let failed: Vec<_> = batch
@@ -522,15 +484,91 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     Ok(json!({"key":key,"revision":revision}))
 }
 
-fn dispatch(args: &[String]) -> Result<Option<Value>, Failure> {
+// Stream large results straight from their typed records. A short-lived
+// reader such as head may close its pipe as soon as it has enough.
+fn line(write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> Result<ExitCode, Failure> {
+    let mut out = io::BufWriter::new(io::stdout().lock());
+    let result = write(&mut out)
+        .and_then(|_| writeln!(out))
+        .and_then(|_| out.flush());
+    if let Err(e) = result
+        && e.kind() != io::ErrorKind::BrokenPipe
+    {
+        return Err((1, "output", e.to_string()));
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn emit(value: impl serde::Serialize) -> Result<ExitCode, Failure> {
+    line(|out| serde_json::to_writer(out, &value).map_err(Into::into))
+}
+
+#[derive(serde::Serialize)]
+struct Matches<T> {
+    matches: Vec<T>,
+}
+
+fn find(db: &Notes, args: &[String]) -> Result<ExitCode, Failure> {
+    use search::Order::*;
+    let (flag, rest) = args.split_first().ok_or_else(usage)?;
+    if args.iter().any(|q| q.trim().is_empty()) {
+        return Err(usage());
+    }
+    let (terms, order, day) = match flag.as_str() {
+        "--past" if !rest.is_empty() => {
+            return emit(Matches {
+                matches: db.past_versions(rest)?,
+            });
+        }
+        "--past" => return Err(usage()),
+        "--newest" => (rest, Newest, None),
+        "--oldest" => (rest, Oldest, None),
+        "--on" => {
+            let (day, terms) = rest.split_first().ok_or_else(usage)?;
+            (terms, Relevance, Some(day.as_str()))
+        }
+        "--" => (rest, Relevance, None),
+        _ => (args, Relevance, None),
+    };
+    if terms.is_empty() {
+        return Err(usage());
+    }
+    if let Some(day) = day {
+        db.check_date(day)?;
+    }
+    let matches = db
+        .search_by(terms, order, day)?
+        .into_iter()
+        .map(|(key, revision)| notes::Source { key, revision })
+        .collect();
+    emit(Matches { matches })
+}
+
+fn show_chat(chat: notes::Conversation) -> Result<ExitCode, Failure> {
+    #[derive(serde::Serialize)]
+    struct History<'a> {
+        conversation: Option<i64>,
+        last_change: Option<notes::Change>,
+        project: Option<&'a str>,
+        selection: Option<&'a [String]>,
+        turns: Vec<notes::Exchange>,
+    }
+    emit(History {
+        conversation: chat.id,
+        last_change: chat.last_change,
+        project: chat.scope.project_name(),
+        selection: chat.scope.keys(),
+        turns: chat.turns,
+    })
+}
+
+fn dispatch(args: &[String]) -> Result<ExitCode, Failure> {
     let terminal = io::stdin().is_terminal() && io::stdout().is_terminal();
     if args == ["--help"] || (args.is_empty() && !terminal) {
-        println!("{HELP}");
-        return Ok(None);
+        return line(|w| write!(w, "{HELP}"));
     }
     if args == ["--version"] {
-        println!("brn2 {}", env!("CARGO_PKG_VERSION"));
-        return Ok(None);
+        return line(|w| write!(w, "brn2 {}", env!("CARGO_PKG_VERSION")));
     }
     let (dir, args, explicit) = match args {
         [flag, dir, rest @ ..] if flag == "--data-dir" && !dir.trim().is_empty() => {
@@ -543,16 +581,16 @@ fn dispatch(args: &[String]) -> Result<Option<Value>, Failure> {
         .split_first()
         .map_or(("tui", &[][..]), |(c, a)| (c.as_str(), a));
     match (command, args) {
-        ("doctor", []) => return Ok(Some(setup::doctor(&dir))),
-        ("init", []) => return setup::init(&dir).map(Some),
+        ("doctor", []) => return emit(setup::doctor(&dir)),
+        ("init", []) => return emit(setup::init(&dir)?),
         ("tui", [] | [_]) => {
             if terminal {
                 setup::init(&dir)?;
             }
-            return tui::start(&dir, args.first().map(Path::new)).map(|()| None);
+            return tui::start(&dir, args.first().map(Path::new)).map(|()| ExitCode::SUCCESS);
         }
         ("shell", []) if explicit || dir.join("brn2.sqlite3").is_file() => {
-            return shell::start(&dir).map(|()| None);
+            return shell::start(&dir).map(|()| ExitCode::SUCCESS);
         }
         _ => {}
     }
@@ -570,31 +608,35 @@ fn dispatch(args: &[String]) -> Result<Option<Value>, Failure> {
             ),
         ));
     }
-    if command == "inbox" && args.is_empty() {
-        return run(
+    let value = match (command, args) {
+        ("chats", [id]) => return show_chat(Notes::open(&dir)?.conversation(revision(id)?)?),
+        ("chats", [search, query]) if search == "search" && !query.trim().is_empty() => {
+            return emit(Matches {
+                matches: Notes::open(&dir)?.recall(query, None)?,
+            });
+        }
+        ("search", _) => return find(&Notes::open(&dir)?, args),
+        ("inbox", []) => run(
             &dir,
             command,
             &[dir.join("Inbox").to_string_lossy().into_owned()],
-        )
-        .map(Some);
+        )?,
+        _ => run(&dir, command, args)?,
+    };
+    if value["error"] == "inbox" {
+        eprintln!("{value}");
+        return Ok(ExitCode::from(2));
     }
-    run(&dir, command, args).map(Some)
+    emit(value)
 }
 
 fn main() -> ExitCode {
     let args: Result<Vec<_>, _> = env::args_os().skip(1).map(|s| s.into_string()).collect();
-    let result = args.map_err(|_| usage()).and_then(|args| dispatch(&args));
-    match result {
-        Ok(Some(value)) if value["error"] == "inbox" => {
-            eprintln!("{value}");
-            return ExitCode::from(2);
-        }
-        Ok(Some(value)) => println!("{value}"),
-        Ok(None) => (),
+    match args.map_err(|_| usage()).and_then(|args| dispatch(&args)) {
+        Ok(status) => status,
         Err((code, error, message)) => {
             eprintln!("{}", json!({"error":error,"message":message}));
-            return ExitCode::from(code);
+            ExitCode::from(code)
         }
     }
-    ExitCode::SUCCESS
 }

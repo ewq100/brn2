@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     scope TEXT NOT NULL CHECK(json_valid(scope)),
     turns TEXT NOT NULL CHECK(json_type(turns) = 'array')
 ) STRICT;
+-- Traverse chats in recency order without sorting the full transcripts.
+CREATE INDEX IF NOT EXISTS conversations_by_date ON conversations(updated);
 
 CREATE TABLE IF NOT EXISTS document_edits (
     key TEXT NOT NULL, revision INTEGER NOT NULL,

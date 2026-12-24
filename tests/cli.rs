@@ -5,6 +5,27 @@ use serde_json::{Value, json};
 use std::process::Command;
 
 #[test]
+fn closing_a_long_result_early_is_an_ordinary_end_of_output() {
+    use std::process::Stdio;
+    let w = Workspace::new();
+    w.run(&["save", "Log", "0"], &"large record\n".repeat(12_000), 0);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_brn2"))
+        .arg("--data-dir")
+        .arg(w.dir.path())
+        .args(["read", "Log"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let result = child.wait_with_output().unwrap();
+    assert!(
+        result.status.success() && result.stderr.is_empty(),
+        "{result:?}"
+    );
+}
+
+#[test]
 fn current_search_can_follow_save_order_and_local_dates_across_restarts() {
     let w = Workspace::new();
     w.run(&["save", "Ferry", "0"], "Boarding at gate 3", 0);
