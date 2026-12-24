@@ -466,6 +466,9 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 if note.is_article {
                     sources["provenance"] = json!(note.provenance);
                 }
+                if !note.later_replies.is_empty() {
+                    sources["later_replies"] = json!(note.later_replies);
+                }
                 if let Some(change) = note.change {
                     sources["change"] = json!(change);
                 }

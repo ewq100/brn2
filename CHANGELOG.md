@@ -18,6 +18,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
   Existing libraries index their saved email headers once on upgrade.
   New whole-library answers flag a later reply to their evidence, even
   when the email sits behind a summary. You choose whether to recheck.
+  Articles show later replies outside the original fact check. Inspect
+  them and choose which ones to include in a proposed update.
 
 - **Actions** stays visible in the library at 42 columns. Open it by
   mouse to reach writing, imports, settings and the conversation.

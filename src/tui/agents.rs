@@ -187,7 +187,7 @@ impl App {
                 };
                 let (key, rev) = (key.to_owned(), note.revision);
                 let selected = self.source_choice.clone();
-                let question = "Update this article from the selected sources. Keep its purpose, language and the owner's wording where still accurate. Preserve the structure. Remove claims that lost their support. Cite every selected source and omit old citations outside this selection.".to_string();
+                let question = "Correct this article in place. Keep its language, structure and length. Change only unsupported or outdated claims and their citations. Cite every selected source. Omit citations outside this selection.".to_string();
                 let job = self.investigate(selected, Some(key.clone()), Some(rev), question)?;
                 self.answer = format!("Update article  ·  {key}@{rev}  ·  {}\n\n", self.agent.name);
                 self.begin_response(job);
@@ -236,13 +236,22 @@ impl App {
     }
 
     fn choose_sources(&mut self) -> Result<(), Failure> {
-        let Some(name) = self.key() else {
+        let Some((name, article)) = self.visible_article() else {
             return Ok(());
         };
+        let replies = article
+            .later_replies
+            .iter()
+            .map(|m| (m.key.clone(), m.revision))
+            .collect();
         let keys = self.source_choice.keys().cloned().collect();
         let mut entries = self.db.keys()?;
         entries.retain(|k| k != name);
-        self.picker = Some(Picker::checklist(picker::Selection::Sources, keys, entries));
+        self.picker = Some(Picker::checklist(
+            picker::Selection::Sources(replies),
+            keys,
+            entries,
+        ));
         Ok(())
     }
 

@@ -58,6 +58,7 @@ pub struct Note {
     pub text: String,
     pub inputs: Vec<Input>,
     pub newer_sources: Vec<Input>,
+    pub later_replies: Vec<Source>,
     pub file: Option<String>,
     pub hash: Option<[u8; 32]>,
     pub pdf: Option<Pdf>,
@@ -219,6 +220,12 @@ impl Notes {
         };
         let provenance: Option<serde_json::Value> = optional_json(row, 8)?;
         let inputs = Self::recorded_inputs(tx, key, revision)?;
+        let is_article = row.get(7)?;
+        let later_replies = if is_article {
+            Self::replies_since(tx, key, revision, None)?
+        } else {
+            Vec::new()
+        };
         let stale = inputs.iter().any(|i| i.stale);
         let work_status = optional_json::<work::Work>(row, 9)?.map(|w| w.status(stale));
         let newer_sources = if stale {
@@ -238,10 +245,11 @@ impl Notes {
             text: row.get(1)?,
             inputs,
             newer_sources,
+            later_replies,
             file: row.get(2)?,
             hash: row.get(3)?,
             pdf,
-            is_article: row.get(7)?,
+            is_article,
             work_status,
             provenance,
             change: Self::change(tx, key, revision)?,

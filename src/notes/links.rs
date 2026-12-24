@@ -15,6 +15,15 @@ impl From<&super::Input> for Link {
 }
 
 impl Note {
+    pub fn reply_links(&self) -> impl Iterator<Item = Link> {
+        self.later_replies.iter().map(|message| Link {
+            key: message.key.clone(),
+            revision: message.revision,
+            current: message.revision,
+            relation: Relation::Reply,
+        })
+    }
+
     pub fn is_email(&self) -> bool {
         self.hash.is_some() && self.pdf.is_none()
     }
@@ -44,7 +53,8 @@ impl Notes {
 
     pub fn reader_links(&self, key: &str, note: &Note) -> Result<Vec<Link>, Error> {
         let tx = self.0.unchecked_transaction()?;
-        resolve(&tx, key, note, &note.inputs)
+        let links = resolve(&tx, key, note, &note.inputs)?;
+        Ok(note.reply_links().chain(links).collect())
     }
 }
 

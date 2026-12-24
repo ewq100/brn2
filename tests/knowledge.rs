@@ -1360,3 +1360,49 @@ fn catch_up_is_a_frozen_discovery_hint_only_for_all_library_questions() {
     let text = request["params"]["input"][0]["text"].as_str().unwrap();
     assert!(text.contains("\"items\":[]"));
 }
+
+#[test]
+fn checking_a_saved_article_points_out_later_replies_without_sending_them() {
+    let w = Workspace::new();
+    let mail = |key: &str, headers: &str, body: &str| {
+        let path = w.dir.path().join(format!("{key}.eml"));
+        std::fs::write(&path,format!(
+            "From: Office <a@test.invalid>\r\nMessage-ID: <{key}@test.invalid>\r\n{headers}\r\n\r\n{body}"
+        )).unwrap();
+        w.run(&["import", key, path.to_str().unwrap()], "", 0);
+    };
+    mail("report", "Subject: Pickup", "Confirmed for 22 November");
+    write_article(&w, FIRST, 0);
+    mail(
+        "reply",
+        "In-Reply-To: <report@test.invalid>",
+        "Correction. 30 November.",
+    );
+    let sources = w.run(&["sources", "delivery"], "", 0);
+    assert_eq!(
+        sources["later_replies"],
+        json!([{"key":"reply","revision":1}])
+    );
+    assert_eq!(sources["inputs"].as_array().unwrap().len(), 1);
+    let (review, _, evidence) = simulate(
+        &w,
+        &["fact-check", "codex", "delivery", "--trace"],
+        &["report"],
+        "OK",
+        0,
+        None,
+    );
+    assert!(!evidence.contains("30 November") && !evidence.contains("reply"));
+    assert_eq!(review["checked"]["status"], "no_issues");
+    assert_eq!(review["checked"]["later_replies"], 1);
+    assert!(
+        review["warnings"]
+            .to_string()
+            .contains("outside this check")
+    );
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+    let revised = "# Delivery\n\nMoved from 22 November [[report@1]] to 30 November [[reply@1]].";
+    from_sources(&w, &["report", "reply"], revised, 0, None);
+    assert!(w.run(&["sources", "delivery"], "", 0)["later_replies"].is_null());
+    assert_eq!(w.run(&["sources", "delivery", "1"], "", 0), sources);
+}

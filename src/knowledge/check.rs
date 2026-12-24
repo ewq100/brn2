@@ -109,6 +109,17 @@ pub fn fact_check(
             "Historical check only. The article or its evidence has changed.\n\n{report}"
         ));
     }
+    result["checked"] = json!({"key":key, "revision":revision, "status":status, "current":current});
+    match db.later_reply_count(key, revision) {
+        Ok(0) => (),
+        Ok(n) => {
+            result["checked"]["later_replies"] = json!(n);
+            warnings.push(format!(
+                "Later email replies outside this check ({n}). Open Sources to review them."
+            ));
+        }
+        Err(_) => warnings.push("Could not check for later email replies.".into()),
+    }
     if !warnings.is_empty() {
         let list = result
             .as_object_mut()
@@ -119,7 +130,6 @@ pub fn fact_check(
             .unwrap()
             .extend(warnings.into_iter().map(Value::String));
     }
-    result["checked"] = json!({"key":key, "revision":revision, "status":status, "current":current});
     if trace {
         result["checked"]["traced"] = json!(inputs.len());
     }

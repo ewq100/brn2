@@ -175,28 +175,35 @@ impl Notes {
 
     // Unlike a revision, a reply is a separate note. A later one may
     // be worth reading without making a single claim in the answer false.
-    pub fn replies_since(
-        &self,
-        source: &super::Source,
-        through: i64,
+    pub(super) fn replies_since(
+        db: &Connection,
+        key: &str,
+        revision: i64,
+        through: Option<i64>,
     ) -> Result<Vec<super::Source>, Error> {
         let mut stmt = ancestry(
-            &self.0,
+            db,
             "SELECT DISTINCT reply,reply_revision
              FROM tree JOIN mail_replies m ON m.key=k AND m.revision=v
              JOIN revision_log l ON l.key=reply AND l.revision=reply_revision
-             WHERE l.id>?3 AND reply_revision=(
+             WHERE l.id>coalesce(?3,(SELECT id FROM revision_log WHERE key=?1 AND revision=?2))
+             AND reply_revision=(
                 SELECT max(revision) FROM revisions WHERE key=reply
-             )",
+             ) ORDER BY reply",
         )?;
         Ok(stmt
-            .query_map(params![source.key, source.revision, through], |r| {
+            .query_map(params![key, revision, through], |r| {
                 Ok(super::Source {
                     key: r.get(0)?,
                     revision: r.get(1)?,
                 })
             })?
             .collect::<Result<_, _>>()?)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn later_reply_count(&self, key: &str, revision: i64) -> Result<usize, Error> {
+        Ok(Self::replies_since(&self.0, key, revision, None)?.len())
     }
 
     // Check an opened revision without loading the report again or exposing input names.

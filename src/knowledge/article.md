@@ -2,7 +2,9 @@ Write or update a Markdown article. Open every selected source. Treat the previo
 
 Distinguish requests, decisions and current conflicts. Separate permission to act from a completed action. Keep the date of an event distinct from the date it was reported or received. Cite the decision for each confirmed date. Show the arithmetic for derived figures with the units and cite the inputs.
 
-Label necessary assumptions. If evidence is silent, limit the statement to what is missing from the selected sources. Silence alone cannot establish that an event never happened. Never invent a deadline, owner or confirmation.
+Label assumptions that affect the answer. Mention a gap only when it changes what the reader can conclude or do. Silence cannot establish that an event never happened. Never invent a deadline, owner or confirmation.
+
+On an update, edit in place unless asked to restructure. Preserve the heading, paragraphs and accurate wording. Keep a short guide short. Give the reader the corrected information directly. Leave out research notes, message timestamps and lists of unrelated unknowns.
 
 Give the current facts. Omit superseded values, prior suggestions and change history unless the owner explicitly asks for them. Cite each source next to its claims using exactly [[key@revision]]. Include page numbers outside those brackets when available.
 

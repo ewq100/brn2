@@ -274,6 +274,9 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if let Some(note) = &app.note {
         let key = label(app.key().unwrap());
         subtitle = format!("v{}", note.revision);
+        if !note.later_replies.is_empty() {
+            subtitle.push_str(&format!("  ·  {}", reply_count(note.later_replies.len())));
+        }
         if app.page == Page::Note && app.query.as_ref().is_some_and(|q| q.dated()) {
             saved = note.saved_local.as_ref();
         }
@@ -840,6 +843,15 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
     .bold();
     if mode == Prompt::Refresh {
         let keys = &app.source_choice;
+        let excluded = note
+            .later_replies
+            .iter()
+            .filter(|r| !keys.contains_key(&r.key))
+            .count();
+        if excluded > 0 {
+            lines
+                .push_line(format!("{}  ·  Excluded from preview", reply_count(excluded)).fg(GOLD));
+        }
         let count = keys.len();
         lines.push_line(
             format!(
@@ -882,6 +894,15 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
         lines.push_line(writer);
         return format!("Update article  /  {title}");
     }
+    if !note.later_replies.is_empty() {
+        lines.push_line(
+            format!(
+                "{} outside this check",
+                reply_count(note.later_replies.len())
+            )
+            .fg(GOLD),
+        );
+    }
     lines.push_line(writer);
     let (heading, sources) = if app.check.trace {
         ("Including originals", &app.check.chain)
@@ -909,6 +930,14 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
     lines.push_line("");
     writing_details(note, lines, false);
     format!("Check facts  /  {title}")
+}
+
+fn reply_count(count: usize) -> String {
+    if count == 1 {
+        "Later reply".into()
+    } else {
+        format!("{count} later replies")
+    }
 }
 
 fn saved_at(note: &crate::notes::Note) -> Line<'static> {
@@ -972,6 +1001,15 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
         return lines;
     };
     lines.push_line(saved_at(note));
+    if !note.later_replies.is_empty() {
+        lines.push_line(
+            format!(
+                "{}  ·  Outside saved sources",
+                reply_count(note.later_replies.len())
+            )
+            .fg(GOLD),
+        );
+    }
     if note.is_article || note.change.is_some() {
         writing_details(note, &mut lines, false);
         lines.push_line("");

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 pub(super) enum Selection {
     Project(Option<String>),
-    Sources,
+    Sources(std::collections::BTreeMap<String, i64>),
 }
 
 pub(super) enum Kind {
@@ -385,7 +385,11 @@ impl Picker {
     }
 
     pub fn checklist(goal: Selection, keys: BTreeSet<String>, mut entries: Vec<String>) -> Self {
-        entries.sort_by_key(|k| !keys.contains(k));
+        entries.sort_by_key(|k| match &goal {
+            Selection::Sources(replies) if replies.contains_key(k) => 0,
+            _ if keys.contains(k) => 1,
+            _ => 2,
+        });
         Self::notes(Kind::Checklist(goal, keys), entries)
     }
 
@@ -503,10 +507,16 @@ impl App {
             return Ok(());
         }
         match goal {
-            Selection::Sources => {
+            Selection::Sources(replies) => {
                 self.source_choice = keys
                     .iter()
-                    .map(|k| Ok((k.clone(), self.db.latest(k)?)))
+                    .map(|k| {
+                        let revision = match replies.get(k) {
+                            Some(&pinned) => pinned,
+                            None => self.db.latest(k)?,
+                        };
+                        Ok((k.clone(), revision))
+                    })
                     .collect::<Result<_, notes::Error>>()?;
                 self.picker = None;
                 self.scroll = 0;

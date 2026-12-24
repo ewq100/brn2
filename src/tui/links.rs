@@ -252,7 +252,7 @@ impl App {
                 .iter()
                 .chain(&note.inputs)
                 .map(notes::Link::from);
-            let mut rows = versions(sources);
+            let mut rows: Vec<_> = note.reply_links().chain(versions(sources)).collect();
             for source in note.comparison.iter().flat_map(|q| &q.versions) {
                 if !rows
                     .iter()

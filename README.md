@@ -495,6 +495,12 @@ access to just the checked sources. A removed source stays in your
 library and in earlier versions. Use **o** directly to replace a stale
 summary with the original document.
 
+When a reply arrives about one of the source emails, the article shows
+**Later reply**. Click **Replies** to read it. In **Choose sources**,
+replies appear first and are unchecked until you select them. A later
+reply might just say thanks. The saved article and its dependencies stay
+untouched until you apply a revision.
+
 Compare the removed and added lines and read the complete proposal below
 them. **Opened** shows what the writer read. **Apply** saves a revision
 after checking the article and its sources again. **Discard** leaves the
@@ -847,6 +853,8 @@ Open **Sources** to compare a changed original with the version behind a
 summary. **Browse evidence** (or **l**) opens either version. Esc returns
 to the comparison. Two summaries citing the same version share one diff.
 The CLI returns these changes in `sources KEY` under `newer_sources`.
+For an article it also lists current direct replies to emails in its
+evidence chain saved after that article revision under `later_replies`.
 
 ## Verify a change
 
@@ -1134,6 +1142,11 @@ list before sending. **Direct only** switches back. Each new check starts
 with direct sources. A deeper check uses the saved versions all the way
 back, including the PDF pages used by the summaries. This may give the
 reviewer access to additional private material. Check the names first.
+
+Replies imported after the article was saved sit outside both checks.
+BRN flags those separately in the preview and in the result. A clean
+check means the reviewer found no issues with the recorded evidence.
+Read any later replies before relying on the article today.
 
 ```sh
 brn2 fact-check kiro Status

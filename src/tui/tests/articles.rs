@@ -629,3 +629,56 @@ fn review_updates_starts_with_the_first_usable_source_and_returns_to_the_draft()
     assert_eq!(app.chat.draft.text, "What did we decide?");
     assert!(app.pending.is_none());
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_later_reply_can_be_inspected_then_added_to_an_article_explicitly() {
+    let (dir, mut app) = in_library();
+    let mail = |app: &mut App, key: &str, headers: &str| {
+        let path = dir.path().join(format!("{key}.eml"));
+        std::fs::write(&path,format!(
+            "From: Depot <depot@test.invalid>\r\nMessage-ID: <{key}@x>\r\n{headers}\r\n\r\nDispatch."
+        )).unwrap();
+        crate::inbox::import(&mut app.db, key, &path).unwrap();
+    };
+    mail(&mut app, "Slip", "");
+    app.db
+        .save_article(
+            "Guide",
+            0,
+            "Gate A [[Slip@1]]".into(),
+            &[("Slip", 1)],
+            vec![],
+            &serde_json::json!({}),
+        )
+        .unwrap();
+    mail(&mut app, "Update", "In-Reply-To: <Slip@x>");
+    for n in 0..15 {
+        save(&mut app.db, &format!("A{n}"), 0, "Other", &[]);
+    }
+    app.reload(Some("Guide")).unwrap();
+    assert!(draw(&mut app, 42, 10).contains("Later reply"));
+    click_at_size(&mut app, "Replies", 42, 10);
+    click_at_size(&mut app, "Update", 42, 10);
+    assert_eq!(app.reader_revision(), Some(("Update".into(), 1)));
+    press(&mut app, &[Esc, Char('2'), Char('l')]);
+    assert!(draw(&mut app, 42, 10).contains("Reply  Update"));
+    press(&mut app, &[Esc, Char('F')]);
+    assert!(draw(&mut app, 42, 10).contains("outside this check"));
+    press(&mut app, &[Esc, Char('U')]);
+    let preview = draw(&mut app, 42, 10);
+    assert!(
+        preview.contains("1 source") && preview.contains("Later reply"),
+        "{preview}"
+    );
+    click_at_size(&mut app, "Choose sources", 42, 10);
+    click_at_size(&mut app, "○ Reply · Update", 42, 10);
+    click_at_size(&mut app, "Review", 42, 10);
+    let preview = draw(&mut app, 42, 10);
+    assert!(
+        preview.contains("2 sources") && preview.contains("+ Update@1"),
+        "{preview}"
+    );
+    assert!(app.marked.is_empty() && app.pending.is_none());
+    assert_eq!(app.db.read("Guide", None).unwrap().inputs.len(), 1);
+}

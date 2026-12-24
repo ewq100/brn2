@@ -461,6 +461,14 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
 
 fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut keys = Vec::new();
+    let mail = app
+        .reader_note()
+        .is_some_and(|n| n.is_email() || !n.later_replies.is_empty());
+    let mut links = [(Char('l'), "Links"), (Char('L'), "Used by")].into_iter();
+    if mail {
+        keys.push((Char('l'), "Replies"));
+        links.next();
+    }
     if app.page == Page::History {
         keys.push((Char('/'), "Find here"));
         if app.active_find().hits > 1 {
@@ -482,12 +490,6 @@ fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         keys.push((Char('d'), "Writing details"));
     }
-    let related = if app.reader_note().is_some_and(crate::notes::Note::is_email) {
-        "Replies"
-    } else {
-        "Links"
-    };
-    let links = [(Char('l'), related), (Char('L'), "Used by")];
     let help = [(Char('?'), "Help"), (Char('q'), "Quit")];
     let scroll = (Down, "Scroll");
     let back = (Esc, "Back");
@@ -602,7 +604,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Suggestions(_) => "Review a suggestion",
         Kind::Scope(_) => "Scope · changing starts fresh",
         Kind::Members => "Only these notes · Open to read",
-        Kind::Checklist(Selection::Sources, _) => "Choose sources",
+        Kind::Checklist(Selection::Sources(_), _) => "Choose sources",
         Kind::Checklist(Selection::Project(_), _) => "Choose notes",
         Kind::ProjectName(_) => "Name this project",
         Kind::ForgetProject(_) => "Forget project?",
@@ -652,7 +654,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         if !keys.is_empty() {
             let next = match goal {
-                Selection::Sources => "Review",
+                Selection::Sources(_) => "Review",
                 Selection::Project(Some(_)) => "Save",
                 Selection::Project(None) => "Next",
             };
@@ -769,8 +771,14 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             frame.render_widget(Line::from(status.fg(ink)).right_aligned(), right);
             continue;
         }
-        let icon = if let Kind::Checklist(_, keys) = &picker.kind {
-            if keys.contains(name) { "✓ " } else { "○ " }
+        let icon = if let Kind::Checklist(goal, keys) = &picker.kind {
+            let reply = matches!(goal, Selection::Sources(replies) if replies.contains_key(name));
+            match (keys.contains(name), reply) {
+                (true, true) => "✓ Reply · ",
+                (false, true) => "○ Reply · ",
+                (true, false) => "✓ ",
+                (false, false) => "○ ",
+            }
         } else if matches!(picker.kind, Kind::Evidence)
             && app.selection().any(|(key, _)| key == name)
         {
@@ -788,7 +796,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             {
                 label(name)
             } else {
-                key_label(name, rect.width, 2)
+                key_label(name, rect.width, Span::raw(icon).width())
             };
             frame.render_widget(Line::from(vec![icon.fg(SKY), name.fg(INK)]), rect);
             continue;

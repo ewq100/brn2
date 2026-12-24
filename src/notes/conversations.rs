@@ -72,7 +72,9 @@ impl Exchange {
                 changes.insert(source.key.clone(), (now, Relation::Updated));
             }
             if let Some(through) = self.through {
-                for reply in db.replies_since(source, through)? {
+                for reply in
+                    Notes::replies_since(&db.0, &source.key, source.revision, Some(through))?
+                {
                     changes
                         .entry(reply.key)
                         .or_insert((reply.revision, Relation::Reply));
