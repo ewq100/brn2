@@ -483,18 +483,8 @@ impl Article {
             let quote: Option<notes::Quote> =
                 serde_json::from_value(result["comparison"].clone()).ok();
             let mut cited = inputs.clone();
-            if let Some(q) = &quote
-                && let Some(key) = q.key()
-                && sources.iter().any(|k| k == key)
-            {
-                for s in &q.versions {
-                    if !cited.contains(&(key, s.revision))
-                        && crate::references::in_text(body)
-                            .any(|(k, r)| k == key && r == Some(s.revision))
-                    {
-                        cited.push((key, s.revision));
-                    }
-                }
+            if let Some(q) = &quote {
+                cited.extend(q.historical_citations(body, &inputs));
             }
             validate(db, body, &cited, &pages)?;
             let uses_quote = cited.len() > inputs.len();

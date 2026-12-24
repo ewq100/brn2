@@ -211,6 +211,11 @@ impl Notes {
             guards = &author.opened;
             let mut writer = json!({"agent":author.agent,"model":author.model,"effort":author.effort,
                 "edited_by_owner":original.after!=p.after});
+            if let Some(record) = &author.generation {
+                for field in ["app_version", "instructions_version"] {
+                    writer[field] = record[field].clone();
+                }
+            }
             if !chat.temporary {
                 writer["turn"] = json!(i + 1);
                 writer["pages"] = json!(author.pages);
@@ -245,12 +250,21 @@ impl Notes {
             .map(|i| (i.key.as_str(), i.used))
             .collect();
         let id = chat.id.filter(|_| !chat.temporary);
+        let comparison = note
+            .comparison
+            .as_ref()
+            .filter(|q| !q.historical_citations(&body, &inputs).is_empty());
         let revision = self.commit(
             &p.key,
             p.base,
             Edit::Save { body, file: None },
             &inputs,
-            Kind::Passage(&change, id, guards),
+            Kind::Passage {
+                change: &change,
+                conversation: id,
+                guards,
+                comparison,
+            },
         )?;
         if let Some(i) = turn {
             chat.turns[i].applied = Some(revision);
@@ -283,7 +297,12 @@ impl Notes {
             last.revision,
             Edit::Restore(last.revision - 1),
             &[],
-            Kind::Passage(&change, id, &[]),
+            Kind::Passage {
+                change: &change,
+                conversation: id,
+                guards: &[],
+                comparison: None,
+            },
         )?;
         chat.last_change = Some(change);
         Ok(revision)

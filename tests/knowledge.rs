@@ -1128,6 +1128,11 @@ fn an_agent_can_only_propose_a_passage_it_read_and_an_owner_applies_it_once() {
     assert_eq!(edit["change"]["writer"]["model"], "gpt-6.3-astra");
     assert_eq!(edit["change"]["app_version"], env!("CARGO_PKG_VERSION"));
     let history = w.run(&["chats", "3"], "", 0);
+    let generation = &history["turns"][0]["generation"];
+    assert!(generation["instructions_version"].is_string());
+    for field in ["app_version", "instructions_version"] {
+        assert_eq!(edit["change"]["writer"][field], generation[field]);
+    }
     assert_eq!(history["turns"][0]["applied"], 2);
     assert_eq!(history["last_change"], edit["change"]);
     assert!(

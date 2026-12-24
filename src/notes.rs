@@ -80,7 +80,12 @@ pub struct Pdf {
 enum Kind<'a> {
     Note,
     Work(&'a work::Work, Option<i64>),
-    Passage(&'a Change, Option<i64>, &'a [Source]),
+    Passage {
+        change: &'a Change,
+        conversation: Option<i64>,
+        guards: &'a [Source],
+        comparison: Option<&'a Quote>,
+    },
     #[cfg(target_os = "macos")]
     Article(Vec<(String, u32)>, String),
     Pdf(Pdf),
@@ -421,7 +426,7 @@ impl Notes {
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let guards = match kind {
-            Kind::Passage(_, _, guards) => guards,
+            Kind::Passage { guards, .. } => guards,
             _ => &[],
         };
         // New tasks follow the document going forward. Check the version
@@ -464,7 +469,7 @@ impl Notes {
             // An unchanged brief can still depend on a superseded PDF. Recheck
             // every selected input inside the write lock, including its ancestry.
             let check_sources = match kind {
-                Kind::Passage(change, ..) => !change.undo,
+                Kind::Passage { change, .. } => !change.undo,
                 #[cfg(target_os = "macos")]
                 Kind::Article(..) => note != key,
                 _ => false,
@@ -517,7 +522,7 @@ impl Notes {
                             params![key, next, serde_json::to_string(work).unwrap()],
                         )?;
                     }
-                    Kind::Passage(..) => {
+                    Kind::Passage { comparison, .. } => {
                         // Keep the existing evidence and page links. The original
                         // writing instructions belong only to the earlier article.
                         tx.execute(
@@ -529,6 +534,14 @@ impl Notes {
                              FROM inspected_pages WHERE key=?1 AND revision=?2",
                             params![key, base, next],
                         )?;
+                        if let Some(quote) = comparison {
+                            let details = serde_json::json!({"origin":"passage","previous_revision":base,
+                                "app_version":env!("CARGO_PKG_VERSION"),"comparison":quote});
+                            tx.execute(
+                                "INSERT INTO article_provenance VALUES (?1,?2,?3)",
+                                params![key, next, details.to_string()],
+                            )?;
+                        }
                     }
                     #[cfg(target_os = "macos")]
                     Kind::Article(pages, details) => {
@@ -606,7 +619,12 @@ impl Notes {
                 }
             }
         }
-        if let Kind::Passage(change, conversation, _) = kind {
+        if let Kind::Passage {
+            change,
+            conversation,
+            ..
+        } = kind
+        {
             tx.execute(
                 "INSERT INTO document_edits (key,revision,conversation,details) VALUES (?1,?2,?3,?4)",
                 params![key,next,conversation,serde_json::to_string(change).unwrap()],

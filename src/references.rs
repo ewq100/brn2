@@ -25,6 +25,28 @@ impl Quote {
             _ => None,
         }
     }
+
+    // Keep an old endpoint only while the wording cites it alongside a
+    // real dependency on the same source. Only that dependency can go stale.
+    pub fn historical_citations<'a>(
+        &'a self,
+        body: &str,
+        inputs: &[(&str, i64)],
+    ) -> Vec<(&'a str, i64)> {
+        let Some(key) = self
+            .key()
+            .filter(|k| inputs.iter().any(|(name, _)| name == k))
+        else {
+            return vec![];
+        };
+        self.versions
+            .iter()
+            .map(|s| (key, s.revision))
+            .filter(|pair| {
+                !inputs.contains(pair) && in_text(body).any(|(k, r)| k == key && r == Some(pair.1))
+            })
+            .collect()
+    }
 }
 
 pub fn in_text(text: &str) -> impl Iterator<Item = (&str, Option<i64>)> {

@@ -3106,6 +3106,64 @@ fn edit_the_second_matching_passage_with_unicode_and_windows_line_endings() {
 
 #[cfg(target_os = "macos")]
 #[test]
+fn passage_edits_keep_cited_history_until_the_historical_citation_is_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    save(&mut db, "Ferry", 0, "23:10", &[]);
+    save(&mut db, "Ferry", 1, "22:40", &[]);
+    let history = serde_json::json!({"text":"− 23:10\n+ 22:40","versions":[{"key":"Ferry","revision":1},{"key":"Ferry","revision":2}]});
+    let original =
+        serde_json::json!({"comparison":history,"model":"earlier writer","written_revision":1});
+    let article = "# Timing\nWas 23:10 [[Ferry@1]]. Now 22:40 [[Ferry@2]].";
+    db.save_article(
+        "Plan",
+        0,
+        article.into(),
+        &[("Ferry", 2)],
+        vec![],
+        &original,
+    )
+    .unwrap();
+    let mut chat = notes::Conversation::default();
+    let edit = |db: &mut Notes, chat: &mut notes::Conversation, before: &str, after: &str| {
+        let current = db.read("Plan", None).unwrap();
+        let proposal = notes::Proposal {
+            key: "Plan".into(),
+            base: current.revision,
+            offset: current.text.find(before).unwrap(),
+            before: before.into(),
+            after: after.into(),
+            reason: "Clarify".into(),
+        };
+        db.apply_passage(chat, &proposal, None).unwrap()
+    };
+    assert_eq!(edit(&mut db, &mut chat, "Timing", "Sailing"), 2);
+    let mut reader = Notes::open(dir.path()).unwrap();
+    let updated = reader.read("Plan", None).unwrap();
+    assert_eq!(serde_json::json!(updated.comparison), history);
+    assert!(updated.citations().any(|entry| entry == ("Ferry", 1)));
+    assert!(updated.provenance.unwrap().get("model").is_none());
+    assert!(
+        serde_json::json!(chat.last_change)
+            .get("comparison")
+            .is_none()
+    );
+    let (_, mut scope) =
+        crate::knowledge::Article::prepare(&mut reader, "Plan", &["Ferry".into()], "Recheck")
+            .unwrap();
+    let result = reader.library_tool(&mut scope, "read", &serde_json::json!({"keys":["Ferry"]}));
+    assert_eq!(result["notes"][0]["comparison"], history);
+    assert_eq!(edit(&mut db, &mut chat, "Was 23:10 [[Ferry@1]]. ", ""), 3);
+    assert!(reader.read("Plan", None).unwrap().comparison.is_none());
+    db.undo_passage(&mut chat).unwrap();
+    assert_eq!(
+        serde_json::json!(reader.read("Plan", None).unwrap().comparison),
+        history
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
 fn a_local_passage_edit_keeps_the_article_sources_and_undo_restores_the_original_writer() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

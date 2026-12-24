@@ -604,6 +604,7 @@ pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {
 
 fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: bool) {
     let value = |v: &serde_json::Value| label(v.as_str().unwrap_or("?"));
+    let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
     if let Some(change) = &note.change {
         let action = if change.undo {
             "Undone by you"
@@ -630,6 +631,16 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
                 )
                 .fg(MUTED),
             );
+            if writer["instructions_version"].is_string() {
+                lines.push_line(
+                    format!(
+                        "Suggested in BRN {}  ·  Instructions {}",
+                        value(&writer["app_version"]),
+                        short(&writer["instructions_version"])
+                    )
+                    .fg(MUTED),
+                );
+            }
         }
         if !change.reason.trim().is_empty() {
             lines.extend(Text::raw(body(&change.reason)).fg(INK));
@@ -650,7 +661,12 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
         lines.push_line("Writing details unavailable for this older article.".fg(MUTED));
         return;
     };
-    let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
+    if p["origin"] == "passage" {
+        lines.push_line(
+            format!("Quoted change retained from v{}", p["previous_revision"]).fg(MUTED),
+        );
+        return;
+    }
     if p["origin"] == "owner_review" {
         lines.push_line(
             format!("Reviewed by you  ·  BRN {}", value(&p["app_version"]))

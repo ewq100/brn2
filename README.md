@@ -135,6 +135,11 @@ earlier version. Editing the lines turns them into ordinary draft text.
 Other versions, unchanged paragraphs and notes outside the scope stay
 out of the comparison. For longer changes select a passage to copy.
 
+An article kept from this answer retains the quoted lines if it cites the
+old version. Later passage edits keep that history while the citation
+remains. Removing the historical citation drops the comparison from
+the new version. Earlier versions still have it.
+
 To use several notes, press **Esc**, mark them with **Space**, then
 **Q**, **Ctrl+O** and choose **Marked only**. The allowed names stay fixed,
 and each turn uses their current revisions. A single selected-note question
