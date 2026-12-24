@@ -460,6 +460,7 @@ impl<'a> App<'a> {
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
         text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
         if self.review.is_none()
+            && self.chat.keeping.is_none()
             && !self.chat_editor()
             && !matches!(self.prompt, Some(Prompt::Ask | Prompt::Capture))
         {
@@ -532,6 +533,7 @@ impl<'a> App<'a> {
             file: None,
         };
         match self.db.edit(&name, 0, edit, &[]) {
+            Ok(_) if self.chat.keeping.is_some() => self.kept(&name)?,
             Ok(rev) => {
                 self.prompt = None;
                 self.query = None;
@@ -594,8 +596,8 @@ impl<'a> App<'a> {
             self.review_key_event(key, width, warning)?;
         } else if self.in_work() {
             self.work_key(key, width, warning)?;
-        } else if let Some(index) = self.chat.keeping {
-            self.keep_key(key, width, index)?;
+        } else if let Some(saving) = self.chat.keeping {
+            self.keep_key(key, width, saving)?;
         } else if let Some(prompt) = self.prompt {
             return self.prompt_key(prompt, key, width, warning);
         } else if key.code == F(1) && self.pending.is_none() {

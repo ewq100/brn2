@@ -1,9 +1,10 @@
 use super::*;
+use crate::tui::chat::Keep;
 use std::sync::atomic::Ordering;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
-    if let Some(index) = app.chat.keeping {
-        return keep(frame, app, area, index);
+    if let Some(saving) = app.chat.keeping {
+        return keep(frame, app, area, saving);
     }
     let compact = area.height < 17;
     let size = app.chat.draft.height(area.width, 1, 5) + if compact { 1 } else { 2 };
@@ -152,7 +153,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     let agent = &app.agent;
     let (message, color) = if !app.notice.is_empty() {
-        (label(&app.notice), GOLD)
+        (excerpt(&app.notice, status.width.saturating_sub(4)), GOLD)
     } else if let Some(changes) = &app.chat.catchup {
         if changes.clock != app.work.clock {
             ("Library updated · Refresh to include it".into(), GOLD)
@@ -316,6 +317,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         ),
         ("^C", "Quit", Target::Control('c')),
     ];
+    if !catching && app.pending.is_none() && !app.chat.own_draft().is_empty() {
+        actions.insert(1, ("F9", "Save as note", Target::Key(F(9))));
+    }
     if let Some(c) = &app.chat.catchup
         && !c.report.items.is_empty()
     {
@@ -400,7 +404,7 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
+fn keep(frame: &mut Frame, app: &mut App, area: Rect, saving: Keep) {
     let [header, hint, field, message, footer] = Layout::vertical([
         Length(1),
         Length(1),
@@ -409,18 +413,22 @@ fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
         Length(1),
     ])
     .areas(area);
-    let source = &app.chat.history.turns[index];
-    let title = if app.chat.history.temporary {
+    let title = if matches!(saving, Keep::Words) {
+        "My words · New library note"
+    } else if app.chat.history.temporary {
         "Keep in library · temporary chat"
     } else {
         "Keep answer as an article"
     };
     frame.render_widget(Line::from(format!(" {title}").fg(INK).bold()), header);
     frame.render_widget(
-        Line::from(" Name on line 1 · edit the answer below".fg(SKY)),
+        Line::from(" Name on line 1 · edit the text below".fg(SKY)),
         hint,
     );
-    let description = if app.notice.is_empty() {
+    let description = if !app.notice.is_empty() {
+        label(&app.notice)
+    } else if let Keep::Answer(index) = saving {
+        let source = &app.chat.history.turns[index];
         if source.comparison.is_some() {
             "Citing an earlier version saves the quoted lines too.".to_owned()
         } else if app.chat.history.temporary {
@@ -432,7 +440,7 @@ fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
             )
         }
     } else {
-        label(&app.notice)
+        "Only this note will be saved locally.".into()
     };
     frame.render_widget(
         Paragraph::new(description)
@@ -441,7 +449,11 @@ fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
         inset(message, 1, 0),
     );
     app.page_size = field.height.saturating_sub(2);
-    controls::editor(frame, app, field, "New article name".into(), SKY);
+    let name = match saving {
+        Keep::Answer(_) => "New article name",
+        Keep::Words => "New note name",
+    };
+    controls::editor(frame, app, field, name.into(), SKY);
     let mut button = button_row(frame, &mut app.targets, footer, 1);
     button(" ^S Save ", Target::Control('s'), MINT);
     button("Esc Cancel", Target::Key(Esc), SKY);
@@ -452,7 +464,7 @@ pub(in crate::tui) struct Transcript {
     text: reading::Measured<'static>,
     markdown: bool,
     focused: Option<usize>,
-    answers: Vec<std::ops::Range<usize>>,
+    answers: Vec<(usize, std::ops::Range<usize>)>,
     reviews: Vec<(usize, usize)>,
 }
 
@@ -480,6 +492,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         .enumerate()
         .skip(history.answers.len())
     {
+        let question_at = text.rows;
         let mut header = Text::default();
         header.push_line("");
         header.extend(
@@ -524,7 +537,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
                 text.push(line);
             }
             if is_answer {
-                history.answers.push(start..text.rows);
+                history.answers.push((question_at, start..text.rows));
             }
         }
         let count = turn.opened.len();
@@ -611,14 +624,29 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     // Match the rendered citation against successful reads or an attached comparison.
     // The source picker also covers a citation wrapped across screen lines.
-    let first = history.answers.partition_point(|r| r.end < chat.scroll);
-    for (turn, range) in history
+    let first = history
+        .answers
+        .partition_point(|(_, r)| r.end < chat.scroll);
+    for (turn, (question_at, range)) in history
         .answers
         .iter()
         .enumerate()
         .skip(first)
-        .take_while(|(_, r)| r.start < chat.scroll + usize::from(area.height))
+        .take_while(|(_, (at, _))| *at < chat.scroll + usize::from(area.height))
     {
+        if app.pending.is_none() && *question_at >= chat.scroll {
+            let rect = Rect::new(
+                area.right() - 15,
+                area.y + (*question_at - chat.scroll) as u16,
+                15,
+                1,
+            );
+            frame.render_widget(Line::from(" Save my words ".fg(MUTED)), rect);
+            app.targets.push((rect, Target::Words(turn)));
+        }
+        if range.start >= chat.scroll + usize::from(area.height) {
+            continue;
+        }
         if cfg!(target_os = "macos")
             && app.pending.is_none()
             && !chat.history.turns[turn].opened.is_empty()

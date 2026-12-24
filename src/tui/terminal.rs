@@ -132,6 +132,7 @@ impl App<'_> {
                 }
                 Some(Target::SuggestionReview(index)) => self.review_proposal(Some(index))?,
                 Some(Target::Keep(index)) => self.keep_answer(index),
+                Some(Target::Words(index)) => self.keep_words(Some(index)),
                 Some(Target::Suggestion(text)) => {
                     if self.chat.draft.text.is_empty() {
                         self.chat.draft.insert(text);
@@ -295,6 +296,7 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
                                         | view::Target::Citation(..)
                                         | view::Target::SuggestionReview(_)
                                         | view::Target::Keep(_)
+                                        | view::Target::Words(_)
                                 ))
                             )
                             && let Some((rect, _)) = app.targets.iter().find(|(rect, t)| {

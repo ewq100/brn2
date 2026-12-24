@@ -116,7 +116,11 @@ impl Picker {
         if app.pending.is_some() {
             actions.push(('x', "Stop agent"));
         } else {
+            if app.chat.catchup.is_none() && !app.chat.own_draft().is_empty() {
+                actions.push(('9', "Save draft as a note"));
+            }
             if app.chat.catchup.is_none() && !app.chat.history.turns.is_empty() {
+                actions.push(('8', "Save my words as a note"));
                 actions.push(('6', "Recheck the answer · draft a follow-up"));
             }
             if cfg!(target_os = "macos")

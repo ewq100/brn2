@@ -3,6 +3,12 @@
 use super::*;
 use notes::{Conversation, Quote};
 
+#[derive(Clone, Copy)]
+pub(super) enum Keep {
+    Answer(usize),
+    Words,
+}
+
 struct SourceCheck {
     turn: usize,
     version: (i64, u64),
@@ -20,7 +26,7 @@ pub(super) struct Chat {
     pub recall: Option<(usize, String)>,
     check: Option<SourceCheck>,
     quote: Option<Quote>,
-    pub keeping: Option<usize>,
+    pub keeping: Option<Keep>,
     pub transcript: Option<view::Transcript>,
     #[cfg(target_os = "macos")]
     pub page: usize,
@@ -128,6 +134,15 @@ impl Chat {
             .is_some_and(|q| self.draft.text.ends_with(&q.text))
     }
 
+    pub fn own_draft(&self) -> &str {
+        let text = &self.draft.text;
+        self.quote
+            .as_ref()
+            .and_then(|q| text.strip_suffix(&q.text))
+            .unwrap_or(text)
+            .trim()
+    }
+
     pub fn append_quote(&mut self, quote: Quote) {
         self.draft.text.push_str(&quote.text);
         self.quote = Some(quote);
@@ -184,14 +199,48 @@ impl App<'_> {
         }
         self.input = Input::default();
         self.input.text = format!("\n{}", turn.answer.trim());
-        self.chat.keeping = Some(index);
+        self.chat.keeping = Some(Keep::Answer(index));
+    }
+
+    pub(super) fn keep_words(&mut self, index: Option<usize>) {
+        if self.pending.is_some() {
+            return;
+        }
+        let words = if let Some(i) = index {
+            let turn = &self.chat.history.turns[i];
+            turn.comparison
+                .as_ref()
+                .and_then(|q| turn.question.strip_suffix(q.text.trim_end()))
+                .unwrap_or(&turn.question)
+                .trim()
+        } else {
+            self.chat.own_draft()
+        };
+        if words.is_empty() {
+            self.notice = "Add your own words first.".into();
+            return;
+        }
+        self.notice.clear();
+        self.input = Input::default();
+        self.input.text = format!("\n{words}");
+        self.chat.keeping = Some(Keep::Words);
+    }
+
+    pub(super) fn kept(&mut self, name: &str) -> Result<(), Failure> {
+        self.chat.keeping = None;
+        self.input = Input::default();
+        self.query = None;
+        self.reload(Some(name))?;
+        self.open_chat();
+        self.notice = format!("Saved {name} · Esc to read");
+        Ok(())
     }
 
     pub(super) fn keep_key(
         &mut self,
         key: KeyEvent,
         width: u16,
-        index: usize,
+        saving: Keep,
     ) -> Result<(), Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
@@ -199,8 +248,9 @@ impl App<'_> {
                 self.chat.keeping = None;
                 self.input = Input::default();
             }
+            Char('s') if ctrl && matches!(saving, Keep::Words) => self.capture()?,
             #[cfg(target_os = "macos")]
-            Char('s') if ctrl => {
+            Char('s') if ctrl && let Keep::Answer(index) = saving => {
                 let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
                 let name = name.trim().to_owned();
                 match crate::knowledge::keep(
@@ -209,14 +259,7 @@ impl App<'_> {
                     &self.chat.history.turns[index],
                     body,
                 ) {
-                    Ok(_) => {
-                        self.chat.keeping = None;
-                        self.input = Input::default();
-                        self.query = None;
-                        self.reload(Some(&name))?;
-                        self.open_chat();
-                        self.notice = format!("Saved {name}  ·  Esc to read");
-                    }
+                    Ok(_) => self.kept(&name)?,
                     Err((_, _, message)) => self.notice = message,
                 }
             }
@@ -369,8 +412,9 @@ impl App<'_> {
         match key.code {
             Esc => self.enter_library()?,
             Enter => self.send_chat()?,
-            F(5) => self.chat_command('5')?,
-            F(6) => self.chat_command('6')?,
+            F(n @ (5 | 6 | 8 | 9)) if self.chat.catchup.is_none() => {
+                self.chat_command(char::from(b'0' + n))?
+            }
             Tab if self.pending.is_none() => self.switch_agent()?,
             PageUp | PageDown => self
                 .chat
@@ -394,6 +438,12 @@ impl App<'_> {
             'K' => self.updates()?,
             '3' => self.catch_key(F(3)).map(|_| ())?,
             '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
+            '8' if self.chat.catchup.is_none()
+                && let Some(index) = self.chat.active_index() =>
+            {
+                self.keep_words(Some(index))
+            }
+            '9' if self.chat.catchup.is_none() => self.keep_words(None),
             '6' if self.pending.is_none()
                 && !chat.turns.is_empty()
                 && self.chat.catchup.is_none() =>

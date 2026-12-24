@@ -66,6 +66,7 @@ pub(super) enum Target {
     Citation(Option<usize>, usize, Option<Box<str>>),
     SuggestionReview(usize),
     Keep(usize),
+    Words(usize),
     Control(char),
     Editor(usize, usize),
     Note(usize),

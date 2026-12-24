@@ -171,6 +171,19 @@ printf 'When does the ferry leave?' | brn2 chat codex project "North Pier"
 brn2 project forget "North Pier"
 ```
 
+### Remember something in your own words
+
+Type a decision or preference, for example “For trips to Riga I prefer
+the train.” Click **Save as note** beside **Send** (**F9**) to keep
+it without sending. To keep something you already wrote, click **Save
+my words** above that message. **F8** uses the latest or selected message.
+Name the note on line one, check the text below, then choose **Save**.
+Your draft stays in place. Use **Esc** in the form to cancel.
+
+This saves just the text in the form, even in a temporary chat. You can
+find the note from a new Library conversation. An existing project or
+restricted conversation keeps its original selection.
+
 ### Keep a useful answer
 
 Click **Keep** beside the answer, even halfway up a conversation. Name the

@@ -97,6 +97,17 @@ which BRN keeps only in memory. Provider retention still applies. Recent
 questions and answers go to the client you choose on the next send.
 Asking a question cannot change your notes. **Ctrl+C** quits.
 
+## Save a decision or a preference
+
+Type “I prefer the train to Riga.” Click **Save as note** beside
+**Send**. Name it “Riga travel”, check the wording and click **Save**.
+This works offline. Your draft stays in the question box. You can also
+click **Save my words** above a message you’ve already sent.
+
+In a new **Library** chat, ask “How do I like to get to Riga?”
+The note is searchable there. An existing project keeps its original
+list until you change it.
+
 ## Keep an answer
 
 Click **Keep** beside a useful answer. Type a name on the first line and

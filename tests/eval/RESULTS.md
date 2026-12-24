@@ -45,6 +45,16 @@ cited the code SX72. The same fixture took 10 and 15 seconds respectively.
 filenames. Both again opened one record, with the right answer and citation
 in 8 and 13 seconds. Timings are individual observations on one Mac.
 
+## Can a fresh conversation find a personal preference?
+
+We saved “I personally prefer train Z-81” from a message about Riga and
+a separate aisle seat preference from an unsent draft. An earlier agent
+reply guessed a helicopter. After restarting, normal search found both
+notes and no helicopter. With the changes marked reviewed, fresh Codex
+and Kiro conversations each found and cited both preferences. Kiro also
+pointed out that a generic timetable could not confirm the train number.
+These two turns exercised the terminal and retrieval outside the benchmark.
+
 ## Which handover did I save most recently?
 
 Of 184 similar handovers, one was the last saved and another was saved

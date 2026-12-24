@@ -2540,6 +2540,64 @@ fn chat_exchange() -> notes::Exchange {
 }
 
 #[test]
+fn save_my_words_turns_a_draft_or_an_earlier_message_into_a_note_without_agent_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    app.chat.history.temporary = true;
+    app.draft.insert("Paused capture");
+    let mut first = chat_exchange();
+    first.question = "I prefer the train to Riga.".into();
+    first.answer = "Agent guessed the bus.".into();
+    first.opened.clear();
+    app.chat.history.turns.extend([first, chat_exchange()]);
+    app.paste("Book a quiet coach.");
+    app.chat.append_quote(notes::Quote {
+        text: "\n\nEarlier answer from chat".to_string(),
+        versions: vec![],
+    });
+    click_text(&mut app, "Save my words");
+    assert_eq!(app.input.text, "\nI prefer the train to Riga.");
+    app.paste("Travel");
+    click_at_size(&mut app, "Save", 42, 10);
+    assert!(app.page == Page::Chat && app.chat.history.temporary);
+    assert_eq!(app.chat.history.turns.len(), 2);
+    assert!(app.chat.has_quote());
+    click_at_size(&mut app, "Save as note", 42, 10);
+    app.paste("Scratch");
+    click_at_size(&mut app, "Esc Cancel", 42, 10);
+    press(&mut app, &[F(8)]);
+    assert_eq!(app.input.text, "\nHow late?");
+    press(&mut app, &[Esc]);
+    click_at_size(&mut app, "Actions", 42, 10);
+    app.paste("Save draft");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.input.text, "\nBook a quiet coach.");
+    app.paste("Travel");
+    control(&mut app, 's');
+    assert!(app.notice.contains("Name taken"));
+    app.paste(" booking");
+    press(&mut app, &[Down, End]);
+    app.paste("\nAisle seat.\nNo window.");
+    control(&mut app, 's');
+    assert!(app.chat.has_quote());
+    assert_eq!(app.draft.text, "Paused capture");
+    assert!(app.pending.is_none());
+    assert!(app.chat.draft.text.starts_with("Book a quiet coach."));
+    let mut db = Notes::open(dir.path()).unwrap();
+    assert!(db.recall("", None).unwrap().is_empty());
+    assert_eq!(db.keys().unwrap(), ["Travel", "Travel booking"]);
+    let travel = db.read("Travel", None).unwrap();
+    assert_eq!(travel.text, "I prefer the train to Riga.");
+    assert!(travel.provenance.is_none() && travel.inputs.is_empty());
+    let booking = db.read("Travel booking", None).unwrap();
+    assert_eq!(booking.text, "Book a quiet coach.\nAisle seat.\nNo window.");
+    assert_eq!(
+        db.search("Aisle").unwrap(),
+        [("Travel booking".to_string(), 1)]
+    );
+}
+
+#[test]
 #[cfg(target_os = "macos")]
 fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_draft() {
     let dir = tempfile::tempdir().unwrap();
