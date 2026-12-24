@@ -152,7 +152,7 @@ struct App<'a> {
     warning: Option<Warning>,
     find: view::Find,
     full_sources: bool,
-    sources: ratatui::text::Text<'static>,
+    sources: view::Panel,
     notice: String,
     undo: Option<(String, i64)>,
     marked: BTreeMap<String, i64>,
@@ -166,7 +166,7 @@ struct App<'a> {
     #[cfg(target_os = "macos")]
     article: Option<crate::knowledge::Article>,
     #[cfg(target_os = "macos")]
-    confirmation: Option<(crate::knowledge::Update, ratatui::text::Text<'static>)>,
+    confirmation: Option<(crate::knowledge::Update, view::Panel)>,
 }
 
 impl<'a> App<'a> {
@@ -810,7 +810,7 @@ impl<'a> App<'a> {
             }
             Char('f') if self.page == Page::Sources && self.changed() => {
                 self.full_sources = !self.full_sources;
-                self.sources = view::sources(self);
+                self.sources = view::sources(self).into();
                 self.scroll = 0;
             }
             Char('f') if self.page == Page::Answer && self.pending.is_none() => {
@@ -931,7 +931,7 @@ impl<'a> App<'a> {
         self.show(Page::Sources);
         if self.page == Page::Sources {
             self.full_sources = !self.changed();
-            self.sources = view::sources(self);
+            self.sources = view::sources(self).into();
         }
     }
 

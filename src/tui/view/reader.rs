@@ -154,9 +154,15 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut lines: Text = Text::default();
     let mut warning_rows = 0;
     let mut content = None;
+    let mut measured = None;
     let mut subtitle = String::new();
     let name = if let Some(mode) = app.prompt.filter(|p| p.panel()) {
-        agent_panel(app, mode, &mut lines)
+        let title = agent_panel(app, mode, &mut lines);
+        #[cfg(target_os = "macos")]
+        if let Some((_, review)) = &mut app.confirmation {
+            measured = Some(review);
+        }
+        title
     } else if ask {
         subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.selection().count());
         lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
@@ -309,7 +315,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             ));
         }
         if app.page == Page::Sources {
-            lines = app.sources.clone();
+            measured = Some(&mut app.sources);
             let caption = if app.full_sources {
                 "Sources"
             } else {
@@ -390,6 +396,8 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             subtitle = format!("{info}  ·  {subtitle}");
         }
         page
+    } else if let Some(panel) = measured {
+        panel.page(text, &mut app.scroll)
     } else {
         reading::viewport(lines, text, &mut app.scroll)
     };
@@ -803,8 +811,7 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
     };
     let title = format!("{}  ·  v{}", label(key), note.revision);
     #[cfg(target_os = "macos")]
-    if let Some((_, review)) = &app.confirmation {
-        *lines = review.clone();
+    if app.confirmation.is_some() {
         return format!("Keep wording  /  {title}");
     }
     if mode == Prompt::Details {

@@ -27,7 +27,7 @@ pub(super) struct CatchUp {
 }
 
 pub(super) struct Detail {
-    pub lines: ratatui::text::Text<'static>,
+    pub lines: view::Panel,
     pub quote: Option<notes::Quote>,
 }
 
@@ -136,7 +136,10 @@ impl App<'_> {
             key,
             from,
             to,
-            detail: Detail { lines, quote },
+            detail: Detail {
+                lines: lines.into(),
+                quote,
+            },
             scroll: 0,
         });
         Ok(())

@@ -728,6 +728,40 @@ fn a_phrase_at_the_boundary_of_two_large_reader_chunks_is_one_match() {
 }
 
 #[test]
+fn large_source_changes_wrap_again_after_resize_and_switch_to_full_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    let report = |key| {
+        (0..1600).map(|i|format!("{key}-{i} · Põhja harbour. New schedules and boarding requirements for passengers.\n")).collect::<String>()
+    };
+    save(&mut app.db, "Schedule", 0, &report("Old"), &[]);
+    save(
+        &mut app.db,
+        "Guide",
+        0,
+        "Read the port notice",
+        &[("Schedule", 1)],
+    );
+    save(&mut app.db, "Schedule", 1, &report("New"), &[]);
+    app.reload(Some("Guide")).unwrap();
+    press(&mut app, &[Char('s')]);
+    assert!(draw(&mut app, 109, 23).contains("Old-0"));
+    for (width, height) in [(42, 10), (80, 20), (121, 30), (42, 10)] {
+        draw(&mut app, width, height);
+        press(&mut app, &[End]);
+        let last = draw(&mut app, width, height);
+        assert!(last.contains("New-1599") && last.contains("100%"), "{last}");
+        press(&mut app, &[Home]);
+        assert!(draw(&mut app, width, height).contains("Old-0"));
+    }
+    press(&mut app, &[Char('f')]);
+    let full = draw(&mut app, 100, 24);
+    assert!(full.contains("Used   Schedule") && full.contains("Old-0"));
+    press(&mut app, &[Char('f'), Esc, Char('C')]);
+    assert!(app.comparison.is_none());
+}
+
+#[test]
 fn search_reaches_the_end_of_one_very_long_wrapped_paragraph() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

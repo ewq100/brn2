@@ -108,7 +108,7 @@ pub(in crate::tui) fn change_detail(db: &Notes, row: &Item) -> Result<Detail, Fa
         lines.push_line(format!("Saved {at} · local time").fg(MUTED));
     }
     Ok(Detail {
-        lines,
+        lines: lines.into(),
         quote: quoted,
     })
 }
@@ -158,7 +158,7 @@ pub(super) fn draw_comparison(frame: &mut Frame, app: &mut App, area: Rect) {
         String::new()
     };
     frame.render_widget(Line::from(hint.fg(GOLD)), space);
-    let (text, _) = reading::viewport(panel.detail.lines.clone(), page, &mut panel.scroll);
+    let (text, _) = panel.detail.lines.page(page, &mut panel.scroll);
     frame.render_widget(text, page);
     app.page_size = page.height;
     app.targets.push((page, Target::Reader));
@@ -176,7 +176,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
     let c = app.chat.catchup.as_mut().unwrap();
     let report = &c.report;
     let compact = area.width < 60;
-    if let Some(detail) = &c.detail {
+    if let Some(detail) = &mut c.detail {
         let item = &report.items[c.index];
         {
             let mut action = button_row(frame, &mut app.targets, tools, 1);
@@ -236,7 +236,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
             title,
         );
         app.page_size = page.height;
-        let (text, _) = reading::viewport(detail.lines.clone(), page, &mut c.scroll);
+        let (text, _) = detail.lines.page(page, &mut c.scroll);
         frame.render_widget(text, page);
         app.targets.push((page, Target::Reader));
         return;

@@ -13,6 +13,7 @@ mod controls;
 mod reader;
 mod reading;
 pub(super) use reading::Find;
+pub(super) type Panel = reading::Measured<'static>;
 mod review;
 mod work;
 pub(super) use catchup::{change_detail, comparison};

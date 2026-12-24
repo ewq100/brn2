@@ -166,19 +166,41 @@ pub(super) fn viewport<'a>(
 
 // A completed chat exchange is immutable. Keep its line positions so
 // typing, scrolling and incoming tokens need only redraw visible rows.
-pub(super) struct Measured<'a> {
+#[derive(Default)]
+pub(in crate::tui) struct Measured<'a> {
     pub width: u16,
     pub rows: usize,
     starts: Vec<(usize, Line<'a>)>,
+}
+
+// A frozen comparison or source review doesn't know the pane width until
+// the first draw. Keep the styled lines once, reflowing only on resize.
+impl<'a> From<Text<'a>> for Measured<'a> {
+    fn from(text: Text<'a>) -> Self {
+        Self {
+            starts: text.lines.into_iter().map(|line| (0, line)).collect(),
+            ..Self::default()
+        }
+    }
 }
 
 impl<'a> Measured<'a> {
     pub fn new(width: u16) -> Self {
         Self {
             width,
-            rows: 0,
-            starts: Vec::new(),
+            ..Self::default()
         }
+    }
+
+    pub(super) fn page(&mut self, area: Rect, scroll: &mut usize) -> (Paragraph<'a>, usize) {
+        if self.width != area.width {
+            let previous = std::mem::replace(self, Self::new(area.width));
+            self.starts.reserve(previous.starts.len());
+            for (_, line) in previous.starts {
+                self.push(line);
+            }
+        }
+        self.viewport(area.height, scroll, None)
     }
 
     pub fn center(&self, prefix: &Line, height: u16) -> usize {

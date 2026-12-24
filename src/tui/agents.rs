@@ -167,7 +167,7 @@ impl App<'_> {
                 if let Some((name, note)) = self.visible_article() {
                     let change = crate::knowledge::Update::keep_wording(&self.db, name, note)?;
                     let lines = view::confirmation(&self.db, note, &change)?;
-                    self.confirmation = Some((change, lines));
+                    self.confirmation = Some((change, lines.into()));
                     self.scroll = 0;
                 }
             }
