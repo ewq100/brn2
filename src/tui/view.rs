@@ -10,6 +10,7 @@ use ratatui::{
 mod catchup;
 mod chat;
 mod controls;
+mod evidence;
 mod picker;
 mod reader;
 mod reading;
@@ -22,8 +23,8 @@ pub(super) use catchup::{change_detail, comparison};
 pub(super) use chat::Transcript;
 use controls::{Targets, button, button_row};
 #[cfg(target_os = "macos")]
-pub(super) use reader::confirmation;
-pub(super) use reader::sources;
+pub(super) use evidence::confirmation;
+pub(super) use evidence::sources;
 
 const PAPER: Color = Color::Indexed(233);
 const RAIL: Color = Color::Indexed(235);

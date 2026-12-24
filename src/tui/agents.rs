@@ -199,17 +199,14 @@ impl App {
                     return Ok(());
                 };
                 let (key, rev) = (key.to_owned(), note.revision);
-                let dir = self.dir.to_owned();
-                let agent = self.agent.clone();
-                self.progress = Arc::default();
-                let progress = Arc::clone(&self.progress);
                 self.answer = format!(
                     "Check facts  ·  {key}@{rev}  ·  {}  ·  Read only\n\n",
-                    agent.name
+                    self.agent.name
                 );
-                self.begin_response(std::thread::spawn(move || {
-                    crate::knowledge::fact_check(&dir, &agent, &key, Some(rev), trace, &progress)
-                }));
+                let job = self.spawn_agent(move |dir, agent, progress| {
+                    crate::knowledge::fact_check(dir, agent, &key, Some(rev), trace, progress)
+                });
+                self.begin_response(job);
             }
             _ => {}
         }
@@ -296,6 +293,21 @@ impl App {
         Ok(())
     }
 
+    // Every request gets fresh cancellation and streaming state and the
+    // exact model settings visible when the owner submitted it.
+    #[cfg(target_os = "macos")]
+    pub(super) fn spawn_agent(
+        &mut self,
+        run: impl FnOnce(&Path, &Agent, &crate::agent::Progress) -> Turn + Send + 'static,
+    ) -> JoinHandle<Turn> {
+        let dir = self.dir.clone();
+        let agent = self.agent.clone();
+        self.started = Instant::now();
+        self.progress = Arc::default();
+        let progress = self.progress.clone();
+        std::thread::spawn(move || run(&dir, &agent, &progress))
+    }
+
     #[cfg(target_os = "macos")]
     fn investigate(
         &mut self,
@@ -321,24 +333,20 @@ impl App {
                 ));
             }
         }
-        let agent = self.agent.clone();
-        let dir = self.dir.to_owned();
         let writing = article.is_some();
         let question = article
             .as_ref()
             .map(|a| a.prompt(&question))
             .unwrap_or(question);
         self.article = article;
-        self.progress = Arc::default();
-        let progress = Arc::clone(&self.progress);
-        Ok(std::thread::spawn(move || {
+        Ok(self.spawn_agent(move |dir, agent, progress| {
             use crate::investigation::{Request, run};
             let request = if writing {
                 Request::Article(&keys, notes)
             } else {
                 Request::Ask(&keys, notes)
             };
-            run(&dir, &agent, request, &question, &progress)
+            run(dir, agent, request, &question, progress)
         }))
     }
     #[cfg(target_os = "macos")]
@@ -365,7 +373,6 @@ impl App {
         self.opened.clear();
         self.preview.answer.clear();
         self.preview.index = 0;
-        self.started = Instant::now();
         self.pending = Some(job);
         self.prompt = None;
         self.page = Page::Answer;

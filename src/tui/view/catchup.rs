@@ -153,7 +153,7 @@ pub(in crate::tui) fn comparison(
         lines.push_line("No visible text changes between these versions.".fg(GOLD));
         return Ok(None);
     }
-    reader::diff_lines(lines, &old, &new, false);
+    evidence::diff_lines(lines, &old, &new, false);
     Ok(quote(key, from, to, lines))
 }
 

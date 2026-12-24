@@ -335,27 +335,17 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         {
-            let history = &self.chat.history;
             let prompt = self.chat.turn_prompt(&self.chat.draft.text);
-            let selected = history.scope.clone();
+            let selected = self.chat.history.scope.clone();
             let comparison = self.chat.comparison(&self.chat.draft.text).cloned();
             self.chat.catchup = None;
-            let agent = self.agent.clone();
-            let dir = self.dir.to_owned();
-            self.progress = Arc::default();
-            let progress = self.progress.clone();
             self.chat.sending = Some(self.chat.replace_draft(Draft::default()));
             self.chat.follow = true;
             self.chat.error.clear();
-            self.started = Instant::now();
-            self.pending = Some(std::thread::spawn(move || {
-                crate::investigation::run(
-                    &dir,
-                    &agent,
-                    crate::investigation::Request::Chat(selected.keys(), comparison),
-                    &prompt,
-                    &progress,
-                )
+            self.pending = Some(self.spawn_agent(move |dir, agent, progress| {
+                use crate::investigation::{Request, run};
+                let request = Request::Chat(selected.keys(), comparison);
+                run(dir, agent, request, &prompt, progress)
             }));
         }
         Ok(())

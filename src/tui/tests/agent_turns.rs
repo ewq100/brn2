@@ -214,13 +214,15 @@ fn live_status_stop_edit_and_copy_only_the_reply() {
     click_text(&mut app, "E Edit request");
     assert_eq!(app.input.text, "Which day?");
     assert!(app.pending.is_none());
-    app.progress = Arc::default();
-    app.start_turn(std::thread::spawn(|| {
+    let job = app.spawn_agent(|_, _, progress| {
+        assert!(!progress.cancel.load(Ordering::Acquire));
+        assert_eq!(progress.opened.load(Ordering::Relaxed), 0);
         Ok(serde_json::json!({
             "answer":"**Friday**\n[[Order@2]]", "warnings":["Check date"],
             "opened":[{"key":"Order","revision":2}]
         }))
-    }));
+    });
+    app.start_turn(job);
     press(&mut app, &[Esc]);
     finish_turn(&mut app);
     click_text(&mut app, "g Result");
