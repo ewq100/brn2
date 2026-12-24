@@ -228,15 +228,7 @@ impl Notes {
     }
 
     pub fn check_date(&self, date: &str) -> Result<(), Failure> {
-        let valid: bool = self
-            .0
-            .query_row(
-                "SELECT length(?1)=10 AND date(?1,'+0 days') IS ?1 AND ?1>='0001-01-01'",
-                [date],
-                |r| r.get(0),
-            )
-            .map_err(Error::from)?;
-        if valid {
+        if brn2::storage::valid_date(&self.0, date).map_err(Error::from)? {
             Ok(())
         } else {
             Err(invalid("Use a real date in YYYY-MM-DD format."))

@@ -389,6 +389,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
 | / | Search names and text. Click **All words** or press Tab to match words anywhere in the same note. An empty search lists all notes. |
 | H | Click **Past versions** in search results to find wording that has since changed. Open a match, choose **Compare** and optionally **Quote in chat**. |
+| z | Click **By date** after a search. Choose newest, oldest or the day you last saved the note. **Best match** clears the date filter. |
 | [ and ] | Jump between highlighted matches in the selected note. |
 | c | Capture or resume a note inside BRN. |
 | i, I | Import a file or folder, show watched folder and processing results. |
@@ -522,6 +523,17 @@ Exact names rank highest, followed by other name matches, headings, whole
 words and partial words. BRN combines the ranks and breaks ties by name.
 The Library, CLI and agent tools share this order. A chat always searches
 within its own scope.
+
+For “Which handover did I save most recently?”, choose **By date** and
+**Newest first**. Try `brn2 search --newest handover`, `--oldest` or
+`brn2 search --on 2026-03-19 handover`. Ordering uses the sequence BRN
+saved the current versions in, even within a single import. The day uses
+your Mac’s local time. If you edited the handover later, it appears on
+the day you edited it. Use **Catch up** to look through earlier saves.
+
+A whole-library chat can also search by save order and day. Dates inside
+an email or a document can be different. Ask for the email date if that
+is what matters.
 
 If you remember “Põhja dock” but the route has changed, choose **Past
 versions** even if your search found nothing. Filter the list by name or

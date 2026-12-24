@@ -360,11 +360,7 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
 fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     let active = !app.reading && app.prompt.is_none();
     let border = if active { SKY } else { EDGE };
-    let title = if app.query.is_some() {
-        " Results "
-    } else {
-        " Library "
-    };
+    let title = format!(" {} ", app.query.as_ref().map_or("Library", |q| q.label()));
     let count = if app.keys.is_empty() {
         String::new()
     } else {
@@ -384,10 +380,10 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         rows.push((Line::default(), None));
     }
     if let Some(q) = &app.query {
-        let caption = match q.as_slice() {
+        let caption = match q.terms.as_slice() {
             [] => "ALL NOTES".into(),
             [phrase] => format!("“{}”", label(phrase)),
-            _ => label(&q.join(" + ")),
+            _ => label(&q.terms.join(" + ")),
         };
         rows.push((
             format!(" {caption}  {}", app.keys.len())

@@ -1542,6 +1542,53 @@ fn review_updates_starts_with_the_first_usable_source_and_returns_to_the_draft()
 }
 
 #[test]
+fn narrow_library_can_sort_and_filter_by_last_save_without_losing_the_question() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    for key in ["Bay", "Anchor", "Wharf"] {
+        save(&mut app.db, key, 0, "Tarragon handover", &[]);
+    }
+    let today = app.db.local_timestamp().unwrap()[..10].to_string();
+    app.paste("What did they send?");
+    press(&mut app, &[Esc, Char('/')]);
+    app.paste("Tarragon");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.key(), Some("Anchor"));
+    click_at_size(&mut app, "By date", 42, 10);
+    click_at_size(&mut app, "Newest", 42, 10);
+    assert_eq!(app.key(), Some("Wharf"));
+    let screen = draw(&mut app, 42, 10);
+    assert!(
+        screen.contains("Newest") && screen.contains(&today),
+        "{screen}"
+    );
+    press(&mut app, &[Char('z'), Down, Down, Enter]);
+    assert_eq!(app.key(), Some("Bay"));
+    click_at_size(&mut app, "By date", 42, 10);
+    click_at_size(&mut app, "Saved on", 42, 10);
+    app.paste("2026-02-29");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.input.text, "2026-02-29");
+    assert!(app.prompt.is_some());
+    press(&mut app, &[Esc]);
+    assert_eq!(app.key(), Some("Bay"));
+    press(&mut app, &[Char('z'), End, Enter]);
+    app.paste("2001-01-02");
+    press(&mut app, &[Enter]);
+    assert!(app.keys.is_empty());
+    assert!(draw(&mut app, 42, 10).contains("2001-01-02"));
+    click_at_size(&mut app, "By date", 42, 10);
+    click_at_size(&mut app, "Saved on", 42, 10);
+    app.paste(&today);
+    press(&mut app, &[Enter]);
+    assert_eq!(app.keys.len(), 3);
+    press(&mut app, &[Char('z'), Enter]);
+    assert_eq!(app.key(), Some("Anchor"));
+    press(&mut app, &[Esc, Char('Q')]);
+    assert_eq!(app.chat.draft.text, "What did they send?");
+}
+
+#[test]
 fn find_previous_wording_compare_with_today_and_return_to_current_results() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

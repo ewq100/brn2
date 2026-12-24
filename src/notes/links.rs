@@ -79,7 +79,8 @@ fn resolve(
         tx,
         &[format!("[[{key}")],
         crate::search::Versions::Current,
-        |source, revision, text| {
+        None,
+        |source, revision, text, _| {
             if crate::references::in_text(text)
                 .any(|(target, pin)| target == key && pin.unwrap_or(current) == note.revision)
             {

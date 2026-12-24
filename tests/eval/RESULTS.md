@@ -45,6 +45,22 @@ cited the code SX72. The same fixture took 10 and 15 seconds respectively.
 filenames. Both again opened one record, with the right answer and citation
 in 8 and 13 seconds. Timings are individual observations on one Mac.
 
+## Which handover did I save most recently?
+
+Of 184 similar handovers, one was the last saved and another was saved
+on 19 March. There were 45 newer unrelated notes. Before search could
+order matches, Codex opened 80 notes in 59 seconds and Kiro opened 61
+in 37 seconds. Each found the correct loading bay but could not establish
+it was the last. With date and order filters, both found and cited the
+latest bay in about 8 seconds, opening one or two messages. Each opened
+one for the March question.
+
+`./check-knowledge --saved both` uses fresh names and bays. In this run
+Codex opened one message per question. Kiro opened three for the latest
+and one for March. All four responses cited the right message, in 7–10
+seconds each. These questions test the order and local day BRN saved a
+version. They say nothing about the order the sender wrote the messages.
+
 ## Can an agent trace a claim to its original evidence?
 
 In a 101-note project both clients followed two recorded inputs with no

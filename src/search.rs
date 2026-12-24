@@ -38,13 +38,14 @@ pub fn visit(
     db: &Connection,
     terms: &[String],
     versions: Versions,
-    mut candidate: impl FnMut(&str, i64, &str),
+    saved_on: Option<&str>,
+    mut candidate: impl FnMut(&str, i64, &str, i64),
 ) -> Result<()> {
     let filter = filter(terms);
     let select = if filter.is_empty() {
-        "SELECT key,revision,body FROM revisions r WHERE ?1=''"
+        "FROM revisions r WHERE ?1=''"
     } else {
-        "SELECT key,revision,body FROM terms JOIN revisions r USING(key,revision) WHERE terms MATCH ?1"
+        "FROM terms JOIN revisions r USING(key,revision) WHERE terms MATCH ?1"
     };
     let version = match versions {
         Versions::Current => {
@@ -53,16 +54,77 @@ pub fn visit(
         Versions::Past => " AND r.revision<(SELECT max(revision) FROM revisions WHERE key=r.key)",
         Versions::Snapshot => "",
     };
-    let mut statement = db.prepare_cached(&format!("{select}{version}"))?;
-    let mut rows = statement.query([filter])?;
+    // The rowid is the same save order used by Recent. Clock time alone
+    // cannot distinguish two files captured in the same import.
+    let mut statement = db.prepare_cached(&format!(
+        "SELECT r.key,r.revision,r.body,r.rowid {select}{version}
+         AND (?2 IS NULL OR date(coalesce(
+             (SELECT recorded_at FROM revision_log WHERE key=r.key AND revision=r.revision),
+             (SELECT recorded_at FROM work_records WHERE key=r.key AND revision=r.revision)
+         ),'localtime')=?2)"
+    ))?;
+    let mut rows = statement.query((filter, saved_on))?;
     while let Some(row) = rows.next()? {
         candidate(
             row.get_ref(0)?.as_str()?,
             row.get(1)?,
             row.get_ref(2)?.as_str()?,
+            row.get(3)?,
         );
     }
     Ok(())
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub enum Order {
+    #[default]
+    Relevance,
+    Newest,
+    Oldest,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Hit {
+    score: i64,
+    pub key: String,
+    pub revision: i64,
+    pub bytes: usize,
+}
+
+pub fn ranked(
+    db: &Connection,
+    terms: &[String],
+    versions: Versions,
+    order: Order,
+    saved_on: Option<&str>,
+    allowed: impl Fn(&str, i64) -> bool,
+) -> Result<Vec<Hit>> {
+    let mut hits = Vec::new();
+    visit(
+        db,
+        terms,
+        versions,
+        saved_on,
+        |key, revision, body, save| {
+            if allowed(key, revision)
+                && let Some(rank) = rank(key, body, terms)
+            {
+                let score = match order {
+                    Order::Relevance => rank as i64,
+                    Order::Newest => save.saturating_neg(),
+                    Order::Oldest => save,
+                };
+                hits.push(Hit {
+                    score,
+                    key: key.to_owned(),
+                    revision,
+                    bytes: body.len(),
+                });
+            }
+        },
+    )?;
+    hits.sort_unstable();
+    Ok(hits)
 }
 
 #[derive(serde::Serialize)]
@@ -75,20 +137,26 @@ pub struct PastMatch {
 pub fn past(db: &Connection, terms: &[String]) -> Result<Vec<PastMatch>> {
     let query: Vec<_> = terms.iter().map(|t| t.to_lowercase()).collect();
     let mut matches = Vec::new();
-    visit(db, &query, Versions::Past, |key, revision, body| {
-        if rank(key, body, &query).is_none() {
-            return;
-        }
-        let preview = query
-            .iter()
-            .find_map(|q| crate::text::excerpt(body, q, 16, 94))
-            .unwrap_or_else(|| body.chars().take(110).collect());
-        matches.push(PastMatch {
-            key: key.to_owned(),
-            revision,
-            preview: preview.split_whitespace().collect::<Vec<_>>().join(" "),
-        });
-    })?;
+    visit(
+        db,
+        &query,
+        Versions::Past,
+        None,
+        |key, revision, body, _| {
+            if rank(key, body, &query).is_none() {
+                return;
+            }
+            let preview = query
+                .iter()
+                .find_map(|q| crate::text::excerpt(body, q, 16, 94))
+                .unwrap_or_else(|| body.chars().take(110).collect());
+            matches.push(PastMatch {
+                key: key.to_owned(),
+                revision,
+                preview: preview.split_whitespace().collect::<Vec<_>>().join(" "),
+            });
+        },
+    )?;
     matches.sort_unstable_by(|a, b| a.key.cmp(&b.key).then(b.revision.cmp(&a.revision)));
     Ok(matches)
 }
@@ -102,7 +170,7 @@ enum Rank {
     Substring,
 }
 
-pub fn rank(key: &str, body: &str, terms: &[String]) -> Option<usize> {
+fn rank(key: &str, body: &str, terms: &[String]) -> Option<usize> {
     let name = key.to_lowercase();
     let body = std::cell::LazyCell::new(|| body.to_lowercase());
     let mut score = 0;

@@ -16,8 +16,8 @@ mod terminal;
 mod view;
 mod work;
 
-use crate::text as search;
 use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell};
+use crate::{search::Order, text as search};
 use input::Input;
 use picker::{Kind, Picker};
 use ratatui::crossterm::event::{
@@ -58,6 +58,7 @@ enum Prompt {
     Import,
     Search,
     Words,
+    SavedOn,
     Within,
     Create,
     Capture,
@@ -67,6 +68,27 @@ enum Prompt {
     Check,
     Refresh,
     Details,
+}
+
+#[derive(Default)]
+struct Query {
+    terms: Vec<String>,
+    order: Order,
+    day: Option<String>,
+}
+
+impl Query {
+    fn dated(&self) -> bool {
+        self.day.is_some() || self.order != Order::Relevance
+    }
+
+    fn label(&self) -> &str {
+        self.day.as_deref().unwrap_or(match self.order {
+            Order::Relevance => "Results",
+            Order::Newest => "Newest",
+            Order::Oldest => "Oldest",
+        })
+    }
 }
 
 struct Question {
@@ -130,7 +152,7 @@ struct App<'a> {
     attention: usize,
     recent: usize,
     brief: Option<String>,
-    query: Option<Vec<String>>,
+    query: Option<Query>,
     index: usize,
     note: Option<notes::Note>,
     page: Page,
@@ -282,7 +304,7 @@ impl<'a> App<'a> {
         self.work.reload(&self.db, None)?;
         self.inbox_changed = false;
         if let Some(q) = &self.query {
-            let hits = self.db.search_all(q)?;
+            let hits = self.db.search_by(&q.terms, q.order, q.day.as_deref())?;
             let index = prefer.map_or(Some(0), |key| hits.iter().position(|(k, _)| k == key));
             if let Some(index) = index {
                 self.keys = hits.into_iter().map(|(key, _)| key).collect();
@@ -326,7 +348,7 @@ impl<'a> App<'a> {
         self.page = Page::Note;
         self.scroll = 0;
         self.reading = false;
-        self.find = view::Find::all(self.query.as_deref().unwrap_or_default());
+        self.find = view::Find::all(self.terms());
         self.sources = Default::default();
         self.history = None;
         self.trail.clear();
@@ -703,11 +725,26 @@ impl<'a> App<'a> {
                         self.reading = true;
                     }
                     Prompt::Search | Prompt::Words => {
-                        self.query = Some(if prompt == Prompt::Words || text.is_empty() {
+                        let terms = if prompt == Prompt::Words || text.is_empty() {
                             text.split_whitespace().map(str::to_owned).collect()
                         } else {
                             vec![text]
+                        };
+                        self.query = Some(Query {
+                            terms,
+                            ..Query::default()
                         });
+                        self.reload(None)?;
+                    }
+                    Prompt::SavedOn => {
+                        if let Err((_, _, message)) = self.db.check_date(&text) {
+                            self.prompt = Some(prompt);
+                            self.notice = message;
+                            return Ok(None);
+                        }
+                        let q = self.query.as_mut().unwrap();
+                        q.day = Some(text);
+                        q.order = Order::Relevance;
                         self.reload(None)?;
                     }
                     Prompt::Create => match self.db.latest(&text) {
@@ -736,13 +773,16 @@ impl<'a> App<'a> {
         Ok(None)
     }
 
+    fn terms(&self) -> &[String] {
+        self.query.as_ref().map_or(&[], |q| &q.terms)
+    }
+
     fn try_words(&self) -> bool {
-        self.keys.is_empty()
-            && matches!(self.query.as_deref(),Some([q]) if q.split_whitespace().nth(1).is_some())
+        self.keys.is_empty() && matches!(self.terms(),[q] if q.split_whitespace().nth(1).is_some())
     }
 
     fn can_search_past(&self) -> bool {
-        self.page == Page::Note && self.query.as_ref().is_some_and(|terms| !terms.is_empty())
+        self.page == Page::Note && !self.terms().is_empty()
     }
 
     fn library_key(&mut self, key: KeyEvent) -> Result<Option<(String, bool)>, Failure> {
@@ -772,8 +812,19 @@ impl<'a> App<'a> {
             Char('l') => self.open_links()?,
             Char('L') => self.used_by()?,
             Char('K') => self.updates()?,
+            Char('z') if self.can_search_past() => {
+                self.picker = Some(Picker::notes(
+                    Kind::Sort,
+                    vec![
+                        "Best match".into(),
+                        "Newest first".into(),
+                        "Oldest first".into(),
+                        "Saved on a day…".into(),
+                    ],
+                ));
+            }
             Char('H') if self.can_search_past() => {
-                let hits = self.db.past_versions(self.query.as_ref().unwrap())?;
+                let hits = self.db.past_versions(self.terms())?;
                 self.picker = Some(Picker::past(hits));
             }
             Char('C') => self.compare()?,
@@ -851,11 +902,11 @@ impl<'a> App<'a> {
             }
             Esc => self.marked.clear(),
             Tab if self.try_words() => {
-                let terms = self.query.as_ref().unwrap()[0]
+                let terms = self.terms()[0]
                     .split_whitespace()
                     .map(str::to_owned)
                     .collect();
-                self.query = Some(terms);
+                self.query.as_mut().unwrap().terms = terms;
                 self.reload(None)?;
             }
             _ if scroll_key(&mut self.index, code, self.page_size) => self.select(self.index)?,

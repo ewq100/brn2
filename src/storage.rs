@@ -41,3 +41,11 @@ pub fn initialize(mut db: Connection) -> Result<Connection> {
     tx.commit()?;
     Ok(db)
 }
+
+pub fn valid_date(db: &Connection, date: &str) -> Result<bool> {
+    db.query_row(
+        "SELECT length(?1)=10 AND date(?1,'+0 days') IS ?1 AND ?1>='0001-01-01'",
+        [date],
+        |r| r.get(0),
+    )
+}

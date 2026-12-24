@@ -36,6 +36,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
   update offline. The earlier wording and writing history remain available.
   Update and fact-check screens now show errors even after scrolling.
 
+- **By date** finds the newest or oldest matching note, or the ones
+  you saved on a particular day. A whole-library chat can do this too.
 - **Past versions** finds old wording even when the current note no longer
   matches. Jump to the passage and compare with today. The search stays
   local and leaves the current note and agent access unchanged.

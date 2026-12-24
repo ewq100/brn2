@@ -219,6 +219,7 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
             ],
         ),
         Prompt::Within => ("Find here  ·  Blank clears", vec![submit("Find"), cancel]),
+        Prompt::SavedOn => ("Last saved on  ·  YYYY-MM-DD", vec![submit("Find"), cancel]),
         Prompt::Search | Prompt::Words => {
             let (title, switch) = if mode == Prompt::Search {
                 ("Exact phrase  ·  Blank lists all notes", "All words")
@@ -387,18 +388,21 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
             &[(PageUp, "Page up"), (PageDown, "Page down"), (Esc, "Back")],
         );
     } else if app.find.hits > 1 && app.page == Page::Note {
-        shortcuts(
-            frame,
-            app,
-            area,
-            &[
-                (Char('['), "Previous match"),
-                (Char(']'), "Next match"),
-                (Enter, "Switch focus"),
-            ],
-        );
+        let mut items = if area.width < 55 {
+            vec![(Char('['), "Previous"), (Char(']'), "Next")]
+        } else {
+            vec![(Char('['), "Previous match"), (Char(']'), "Next match")]
+        };
+        if app.can_search_past() {
+            items.push((Char('z'), "By date"));
+        }
+        items.push((Enter, "Switch focus"));
+        shortcuts(frame, app, area, &items);
     } else {
         let mut items = vec![];
+        if app.can_search_past() {
+            items.push((Char('z'), "By date"));
+        }
         let ask = if app.pending.is_some() {
             "View answer".to_owned()
         } else if app.marked.is_empty() {
@@ -584,6 +588,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Open => "Open note",
         Kind::Effort => "Choose effort",
         Kind::Past(_) => "Past versions · read only",
+        Kind::Sort => "Last saved in BRN",
         Kind::Evidence => "Toggle evidence",
         Kind::Links(_) if app.in_work() => "Documents & evidence",
         Kind::Links(_) if app.page == Page::Sources => "Compared versions",

@@ -157,6 +157,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut content = None;
     let mut measured = None;
     let mut subtitle = String::new();
+    let mut saved = None;
     let name = if let Some(mode) = app.prompt.filter(|p| p.panel()) {
         let title = agent_panel(app, mode, &mut lines);
         #[cfg(target_os = "macos")]
@@ -275,6 +276,9 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if let Some(note) = &app.note {
         let key = label(app.key().unwrap());
         subtitle = format!("v{}", note.revision);
+        if app.page == Page::Note && app.query.as_ref().is_some_and(|q| q.dated()) {
+            saved = note.saved_local.as_ref();
+        }
         if let Some(doc) = note.pdf {
             subtitle.push_str(&format!("  ·  PDF  ·  {} pages", doc.pages));
         }
@@ -386,6 +390,13 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             Rect::new(area.right() - 9, area.y, 8, 1),
             Target::Key(Char('y')),
         ));
+    }
+    if let Some(local) = saved {
+        subtitle = if usize::from(area.width) >= local.len() + subtitle.len() + 10 {
+            format!("{local}  {subtitle}")
+        } else {
+            local.clone()
+        };
     }
     if !subtitle.is_empty() {
         block = block.title_bottom(format!(" {subtitle} ").fg(MUTED));

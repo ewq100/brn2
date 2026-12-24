@@ -532,6 +532,36 @@ mod tests {
     }
 
     #[test]
+    fn save_order_and_day_filter_respect_the_question_snapshot_and_scope() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch("INSERT INTO revisions VALUES ('Dock',1,'x'),('B',1,'Dock'),('Z',1,'Dock');
+             UPDATE revision_log SET recorded_at=datetime('2025-03-19 23:59','utc') WHERE key='B';
+             UPDATE revision_log SET recorded_at=datetime('2025-03-20 00:01','utc') WHERE key!='B';").unwrap();
+        let mut scope = crate::scope::Scope::default();
+        db.library_evidence(&mut scope).unwrap();
+        db.0.execute_batch("INSERT INTO revisions VALUES ('B',2,'Dock'),('A',1,'Dock');")
+            .unwrap();
+        let newest = json!({"query":"Dock","order":"newest"});
+        let saved = json!({"query":"Dock","saved_on":"2025-03-19"});
+        let top = db.library_tool(&mut scope, "search", &newest);
+        assert_eq!(top["matches"][0]["key"], "Z");
+        assert_eq!(top["matches"][1]["revision"], 1);
+        assert_eq!(top["matches"].as_array().unwrap().len(), 3);
+        let day = db.library_tool(&mut scope, "search", &saved);
+        assert_eq!(day["matches"], json!([{"key":"B","revision":1}]));
+        assert!(scope.opened.is_empty());
+        let mut restricted = db.snapshot(&["B".into(), "Z".into()]).unwrap();
+        for ask in [newest, saved] {
+            assert!(
+                db.library_tool(&mut restricted, "search", &ask)
+                    .get("error")
+                    .is_some()
+            );
+        }
+    }
+
+    #[test]
     fn library_search_read_and_backlinks_keep_the_revisions_seen_before_a_late_edit() {
         let home = tempfile::tempdir().unwrap();
         let db = Notes::open(home.path()).unwrap();

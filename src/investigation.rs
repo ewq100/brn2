@@ -141,12 +141,15 @@ pub fn ask_cancellable(
             ),
         ));
     }
-    let mut tools = scope::tools().to_vec();
+    let mut tools = scope::tools(discovery).to_vec();
     if chat {
         tools.push(crate::conversation::proposal_tool());
         tools.push(crate::conversation::task_tool());
     }
     let mut prompt = String::new();
+    if discovery {
+        prompt.push_str("For the latest or earliest saved match, search with order newest or oldest. This orders every match before pagination. Use saved_on for a local BRN save date. These concern the current version's save, independent of event or mail dates. Open the match to check its contents.\n");
+    }
     if chat {
         prompt.push_str("For an explicit request to track a new task use propose_task and say it awaits review. This creates no reminder or delivery. Never create tasks from status questions. For commitments, read relevant records. work_status mine means the owner owes the next step. waiting requires a named person. review means evidence changed: check the latest document and receipt. done records the owner's account for a specific version. Distinguish that from independent confirmation. An older receipt cannot establish delivery of a newer document. Missing confirmation does not by itself mean waiting on someone. Separate follow-up dates from deadlines.\n");
     }

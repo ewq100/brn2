@@ -912,6 +912,54 @@ fn live_lookup() {
 }
 
 #[test]
+#[ignore = "two subscription turns per client, run through ./check-knowledge --saved"]
+fn live_saved() {
+    for &agent in agents() {
+        let db = Library(tempfile::tempdir().unwrap());
+        db.run(&["init"], "");
+        let key = |i: u32| format!("Mail-{:08x}", i.wrapping_mul(2654435761));
+        let bay = |i: u32| format!("B{}", (i * 179) % 823 + 100);
+        let mut connection = rusqlite::Connection::open(db.0.path().join("brn2.sqlite3")).unwrap();
+        let tx = connection.transaction().unwrap();
+        for i in 0..184 {
+            let body = format!(
+                "From: Transport team\nSubject: Tarragon handover\nLoading bay {}.",
+                bay(i)
+            );
+            tx.execute("INSERT INTO revisions VALUES (?1,1,?2)", (key(i), body))
+                .unwrap();
+            tx.execute(
+                "UPDATE revision_log SET recorded_at=datetime('2026-01-01 12:00',?1||' days','utc') WHERE key=?2",
+                (i, key(i)),
+            ).unwrap();
+        }
+        tx.execute_batch(
+            "WITH RECURSIVE log(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM log WHERE i<45)
+             INSERT INTO revisions SELECT 'Other-'||i,1,'Maintenance log' FROM log",
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let report = db.run(&["changes"], "");
+        db.run(&["changes", "mark", report["mark"].as_str().unwrap()], "");
+        for (i, which) in [(183, "most recently"), (77, "on 19 March 2026")] {
+            let reply = turn(
+                &db,
+                &["chat", agent],
+                &format!(
+                    "Which loading bay is on the Tarragon handover I saved to BRN {which}? Please answer in one line and cite the handover."
+                ),
+                which,
+            );
+            let answer = reply["answer"].as_str().unwrap();
+            let opened = reply["opened"].as_array().unwrap();
+            println!("  {answer} ({} opened)", opened.len());
+            assert!(answer.contains(&bay(i)) && answer.contains(&format!("[[{}@1]]", key(i))));
+            assert!(opened.contains(&json!({"key": key(i), "revision": 1})));
+        }
+    }
+}
+
+#[test]
 #[ignore = "three subscription turns per client, run through ./check-knowledge --memory"]
 fn live_memory() {
     for &agent in agents() {

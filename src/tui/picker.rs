@@ -37,6 +37,7 @@ pub(super) enum Kind {
     },
     Suggestions(Vec<usize>),
     Open,
+    Sort,
     Past(Vec<notes::Source>),
     Evidence,
     Links(Vec<Link>),
@@ -204,6 +205,7 @@ impl Picker {
             ));
         }
         if app.can_search_past() {
+            items.push(('z', "Sort results or choose a save date"));
             items.push(('H', "Find this wording in past versions"));
         }
         if app.editable_request().is_some() {
@@ -590,10 +592,18 @@ impl App<'_> {
             Kind::Saves(key, versions) => {
                 self.follow(self.opened_link(&key, versions[i])?)?;
             }
+            Kind::Sort if i == 3 => self.prompt(super::Prompt::SavedOn),
+            Kind::Sort => {
+                use super::Order::*;
+                let query = self.query.as_mut().unwrap();
+                query.order = [Relevance, Newest, Oldest][i];
+                query.day = None;
+                self.reload(None)?;
+            }
             Kind::Past(hits) => {
                 let hit = &hits[i];
                 self.follow(self.opened_link(&hit.key, hit.revision)?)?;
-                self.find = super::view::Find::all(self.query.as_deref().unwrap_or_default());
+                self.find = super::view::Find::all(self.terms());
             }
             Kind::FindWork(keys) => self.select_work(&keys[i])?,
             Kind::Passages {
@@ -621,7 +631,7 @@ impl App<'_> {
             Kind::Open => {
                 if !self.keys.contains(&name) {
                     self.keys = picker.keys();
-                    self.query = Some(vec![]);
+                    self.query = Some(super::Query::default());
                     self.attention = 0;
                 }
                 if let Some(index) = self.keys.iter().position(|k| k == &name) {

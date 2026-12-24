@@ -194,7 +194,7 @@ fn offline_questions_and_evidence() {
 fn follow(scope: &mut Selection, topic: &str) -> Vec<Value> {
     #[cfg(target_os = "macos")]
     assert!(
-        brn2::scope::tools()
+        brn2::scope::tools(false)
             .iter()
             .any(|tool| tool["name"] == "search")
     );

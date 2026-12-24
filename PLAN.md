@@ -95,7 +95,7 @@ We ran the same six offline CLI and [supplier handoff](tests/handoff.rs) tests o
 
 A test-only pause made each interruption repeatable. The file edit race is a property of the prototype. Git could handle it with more coordination. The private checkout avoided the overwrite but gave up direct editing of one live folder and required handling branch conflicts. That cost buys little for one owner.
 
-We also restored a SQLite backup and local Git bundles into fresh directories, recovered earlier revisions and rebuilt disposable FTS5 indexes from current notes. These checks used external test tools. The CLI now searches current notes directly. The [backup and recovery commands](README.md#back-up-and-recover) now use SQLite snapshots. We removed both Git prototypes and kept a [rollback and retry test](tests/cli.rs) that injects a failure after insertion.
+We also restored a SQLite backup and local Git bundles into fresh directories, recovered earlier revisions and rebuilt disposable FTS5 indexes. The CLI, Library and agent now share one search. An FTS5 index narrows candidates, then BRN checks the actual text of each allowed revision. The [backup and recovery commands](README.md#back-up-and-recover) use SQLite snapshots. We removed both Git prototypes and kept a [rollback and retry test](tests/cli.rs) that injects a failure after insertion.
 
 The same transaction now stores the direct inputs named on each save. A read checks the text and its inputs in one SQLite snapshot. Restore copies the original input revisions along with the text.
 

@@ -5,6 +5,52 @@ use serde_json::{Value, json};
 use std::process::Command;
 
 #[test]
+fn current_search_can_follow_save_order_and_local_dates_across_restarts() {
+    let w = Workspace::new();
+    w.run(&["save", "Ferry", "0"], "Boarding at gate 3", 0);
+    w.run(&["save", "Log", "0"], "Latest Ferry schedule --newest", 0);
+    w.run(&["save", "Zulu", "0"], "Earlier Ferry schedule", 0);
+    let find = |args: &[&str]| {
+        w.run(args, "", 0)["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["key"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
+    db.execute_batch("UPDATE revision_log SET recorded_at=datetime('2025-03-19 10:00','utc')")
+        .unwrap();
+    assert_eq!(find(&["search", "Ferry"]), ["Ferry", "Log", "Zulu"]);
+    assert_eq!(
+        find(&["search", "--newest", "Ferry"]),
+        ["Zulu", "Log", "Ferry"]
+    );
+    assert_eq!(
+        find(&["search", "--oldest", "Ferry"]),
+        ["Ferry", "Log", "Zulu"]
+    );
+    w.run(
+        &["save", "Log", "1"],
+        "Ferry schedule, updated at dock 3",
+        0,
+    );
+    db.execute_batch("UPDATE revision_log SET recorded_at=datetime('2025-03-20 00:01','utc') WHERE key='Log' AND revision=2").unwrap();
+    assert_eq!(
+        find(&["search", "--newest", "Ferry", "schedule"]),
+        ["Log", "Zulu"]
+    );
+    assert_eq!(
+        find(&["search", "--on", "2025-03-19", "Ferry"]),
+        ["Ferry", "Zulu"]
+    );
+    assert_eq!(find(&["search", "--on", "2025-03-20", "Ferry"]), ["Log"]);
+    assert!(find(&["search", "--", "--newest"]).is_empty());
+    w.run(&["search", "--on", "2025-02-29", "Ferry"], "", 2);
+    w.run(&["search", "--newest"], "", 2);
+}
+
+#[test]
 fn past_search_keeps_versions_separate_and_finds_retired_wording() {
     let w = Workspace::new();
     w.run(&["save", "Route", "0"], "Friday · Põhja dock 14", 0);

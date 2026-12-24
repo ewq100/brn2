@@ -25,6 +25,7 @@ case "$*" in
     --changes|"--changes codex"|"--changes kiro"|"--changes both"|\
     --trace|"--trace codex"|"--trace kiro"|"--trace both"|\
     --lookup|"--lookup codex"|"--lookup kiro"|"--lookup both"|\
+    --saved|"--saved codex"|"--saved kiro"|"--saved both"|\
     --memory|"--memory codex"|"--memory kiro"|"--memory both")
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         export BRN_EVAL_AGENT="${2:-both}"
@@ -51,5 +52,5 @@ case "$*" in
         [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
         export BRN_EVAL_AGENT="$2" BRN_EVAL_SIZE="${3:-sample}"
         exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture live_questions ;;
-    *) echo "Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit | --work [codex|kiro|both] | --changes [codex|kiro|both] | --memory [codex|kiro|both] | --trace [codex|kiro|both] | --lookup [codex|kiro|both] | --visual codex|kiro|both | --refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]" >&2; exit 2 ;;
+    *) echo "Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit | --work [codex|kiro|both] | --changes [codex|kiro|both] | --memory [codex|kiro|both] | --trace [codex|kiro|both] | --lookup [codex|kiro|both] | --saved [codex|kiro|both] | --visual codex|kiro|both | --refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]" >&2; exit 2 ;;
 esac

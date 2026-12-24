@@ -83,7 +83,7 @@ fn stop() {
         ("gpt-6.3-astra", "persistent"),
         QUESTION,
         &std::sync::atomic::AtomicBool::new(false),
-        crate::scope::tools().to_vec(),
+        crate::scope::tools(false).to_vec(),
         |_, _| None,
         |_| {},
     )

@@ -285,7 +285,7 @@ mod tests {
             client.shutdown(Shutdown::Write).unwrap();
             let result = serve(
                 server,
-                &scope::tools(),
+                &scope::tools(false),
                 &mut |tool, args| db.library_tool(&mut scope, tool, args),
                 &AtomicBool::new(ready),
                 &mut calls,

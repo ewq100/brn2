@@ -1,5 +1,6 @@
 //! A turn sees only the selected snapshots. Neither client requests nor note
 //! contents can add a key, expose a local path, or advance an observed revision.
+use crate::search::{self, Order, Versions};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -141,24 +142,6 @@ impl Scope {
         Some(self.notes.get(key)?.revision)
     }
 
-    fn candidates(
-        &self,
-        db: &Connection,
-        terms: &[String],
-        mut visit: impl FnMut(&str, &str),
-    ) -> rusqlite::Result<()> {
-        crate::search::visit(
-            db,
-            terms,
-            crate::search::Versions::Snapshot,
-            |key, rev, body| {
-                if self.revision(key) == Some(rev) {
-                    visit(key, body);
-                }
-            },
-        )
-    }
-
     fn open(&self, db: &Connection, key: &str, page: Option<(&str, usize)>) -> Option<Value> {
         let mut note = read(self.note(db, key)?, page)?;
         if let Some(q) = &self.comparison
@@ -168,14 +151,21 @@ impl Scope {
         }
         let revision = note["revision"].as_i64()?;
         let mut backlinks = Vec::new();
-        self.candidates(db, &[format!("[[{key}")], |source, text| {
-            if source != key
-                && crate::references::in_text(text)
-                    .any(|(target, pin)| target == key && pin.unwrap_or(revision) == revision)
-            {
-                backlinks.push(source.to_owned());
-            }
-        })
+        search::visit(
+            db,
+            &[format!("[[{key}")],
+            Versions::Snapshot,
+            None,
+            |source, rev, text, _| {
+                if source != key
+                    && self.revision(source) == Some(rev)
+                    && crate::references::in_text(text)
+                        .any(|(target, pin)| target == key && pin.unwrap_or(revision) == revision)
+                {
+                    backlinks.push(source.to_owned());
+                }
+            },
+        )
         .ok()?;
         if !backlinks.is_empty() {
             backlinks.sort_unstable();
@@ -204,17 +194,34 @@ impl Scope {
                 terms.push(phrase.to_lowercase());
             }
         }
-        let mut ranked = Vec::new();
-        self.candidates(db, &terms, |key, body| {
-            if let Some(rank) = crate::search::rank(key, body, &terms) {
-                ranked.push((rank, key.to_owned(), body.len()));
+        let order = match args.get("order") {
+            None => Order::Relevance,
+            Some(value) if self.full_library => match value.as_str()? {
+                "newest" => Order::Newest,
+                "oldest" => Order::Oldest,
+                "relevance" => Order::Relevance,
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let day = match args.get("saved_on") {
+            None => None,
+            Some(value) if self.full_library => {
+                let date = value.as_str()?;
+                if !crate::storage::valid_date(db, date).ok()? {
+                    return Some(json!({"error":"Use the local save date in YYYY-MM-DD format."}));
+                }
+                Some(date)
             }
+            _ => return None,
+        };
+        let ranked = search::ranked(db, &terms, Versions::Snapshot, order, day, |k, r| {
+            self.revision(k) == Some(r)
         })
         .ok()?;
-        ranked.sort_unstable();
         let total = ranked.len();
         let mut hits = Vec::new();
-        for (_, key, bytes) in ranked.into_iter().skip(offset).take(SEARCH_LIMIT) {
+        for search::Hit { key, bytes, .. } in ranked.into_iter().skip(offset).take(SEARCH_LIMIT) {
             let n = &self.notes[&key];
             let mut hit = json!({"key":key, "revision":n.revision});
             if (bytes > PREVIEW_LIMIT || n.data.get("pdf").is_some())
@@ -309,10 +316,15 @@ fn page_tools_follow_the_selected_documents() {
 }
 
 #[cfg(target_os = "macos")]
-pub fn tools() -> [Value; 2] {
+pub fn tools(full_library: bool) -> [Value; 2] {
+    let mut search = json!({"query":{"type":"string","minLength":1},"also":{"type":"array","maxItems":7,"items":{"type":"string","minLength":1}},"offset":{"type":"integer","minimum":0}});
+    if full_library {
+        search["order"] = json!({"type":"string","enum":["relevance","newest","oldest"],"description":"Sort matching current revisions by relevance (default) or BRN save order."});
+        search["saved_on"] = json!({"type":"string","description":"Only current revisions last saved on this local date, YYYY-MM-DD."});
+    }
     [
         json!({"name":"search","description":"Find notes containing query and every phrase in also, anywhere in the same key or text. Case-insensitive literal substrings. Use also for separate clues such as a sender and a project. Names and headings first. For more, repeat with offset set to next_offset. Pages or parts match at least one clue. Open relevant notes with read.",
-            "inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1},"also":{"type":"array","maxItems":7,"items":{"type":"string","minLength":1}},"offset":{"type":"integer","minimum":0}},
+            "inputSchema":{"type":"object","properties":search,
                 "required":["query"],"additionalProperties":false}}),
         json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long sources return just the first page or part. Use search, then read one key with a matching 1-based page (PDF) or part (text). Adjacent text parts overlap slightly. Check relevant parts before answering and flag any coverage gaps.",
             "inputSchema":{"type":"object","properties":{"keys":{

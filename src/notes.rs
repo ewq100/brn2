@@ -324,6 +324,15 @@ impl Notes {
     }
 
     pub fn search_all(&self, terms: &[String]) -> Result<Vec<(String, i64)>, Error> {
+        self.search_by(terms, crate::search::Order::Relevance, None)
+    }
+
+    pub fn search_by(
+        &self,
+        terms: &[String],
+        order: crate::search::Order,
+        day: Option<&str>,
+    ) -> Result<Vec<(String, i64)>, Error> {
         // A blank Library search lists every note. No text is needed.
         if terms.iter().all(String::is_empty) {
             let mut stmt = self
@@ -334,21 +343,17 @@ impl Notes {
                 .collect::<Result<_, _>>()?);
         }
         let query: Vec<_> = terms.iter().map(|t| t.to_lowercase()).collect();
-        let mut matches = Vec::new();
-        crate::search::visit(
+        let matches = crate::search::ranked(
             &self.0,
             &query,
             crate::search::Versions::Current,
-            |key, rev, body| {
-                if let Some(rank) = crate::search::rank(key, body, &query) {
-                    matches.push((rank, key.to_owned(), rev));
-                }
-            },
+            order,
+            day,
+            |_, _| true,
         )?;
-        matches.sort_unstable();
         Ok(matches
             .into_iter()
-            .map(|(_, key, rev)| (key, rev))
+            .map(|hit| (hit.key, hit.revision))
             .collect())
     }
 
