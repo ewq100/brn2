@@ -10,6 +10,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
 | `./check-knowledge --north-pier` | Follow a question across both clients and a corrected source | 4 |
 | `./check-knowledge --edit` | Propose, apply and check delivery with both client orders | 6 |
+| `./check-knowledge --work` | Track a follow-up and verify old, current and withdrawn receipts with each client | 10 |
 | `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
 | `./check-knowledge --refresh both` | Refresh the citation for an unchanged decision in both client directions | 4 |
 | `./check-knowledge --case codex review-6` | Diagnose one read-only question with one client | 1 |
@@ -142,3 +143,22 @@ actual open and citation of `Printer@1`, the word “unconfirmed” and an
 unchanged printer record. Read the answers as well. This wording check
 can miss a contradiction or reject an accurate synonym. Each client uses
 three subscription turns. No original library or real email is involved.
+
+## Commitments and delivery
+
+Run `./check-knowledge --work codex` or `./check-knowledge --work kiro`
+for one client. Omitting the name exercises both in independent libraries.
+Each gets the demo’s three tasks. The first question asks who owes what
+and when. The second explicitly requests a new task. Check that the CLI
+sees it only after Apply. Ask the same question about printer receipt
+three times. Change the records between turns.
+
+| Evidence available | Expected answer | Task |
+| --- | --- | --- |
+| Receipt for the 21:00 programme | The shop received v1 on 21 December. Delivery of v2 is unconfirmed. | Review |
+| Receipt for the 20:30 programme | The shop received v2 on 22 December. | Done |
+| Correction withdrawing both receipts | Neither arrived. The shop requests a resend. | Review |
+
+The test checks actual opens, citations, selected words, task state and
+revision numbers. Read the answers for contradictions as well. This
+journey is separate from the 50-case evaluation.

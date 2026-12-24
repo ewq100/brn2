@@ -1,7 +1,14 @@
 # BRN 2 for Mac
 
-BRN keeps a personal library of notes, email and PDFs on your Mac. Open
-Terminal in this folder to start. Each person uses a separate library.
+BRN keeps your notes, email, PDFs and tasks on your Mac. If you have the
+Mac package, you can start by double-clicking a file in Finder.
+
+- **Try BRN 2 0.5.0.command** starts a fresh, fictional North Pier library.
+- **Open BRN 2.command** opens your own library and watches its Inbox.
+
+Keep the files in the package together. Both open in Terminal. Click
+the controls or type in the prompt. No provider account is needed to
+browse notes, manage tasks or record a delivery.
 
 ## Install
 
@@ -71,8 +78,32 @@ restore the prior text as a new revision. If another edit arrived, BRN
 shows the conflict and leaves the newer version alone. Even in temporary
 chat, applying an edit changes the document.
 
-**Esc** opens the library and its shortcuts. **Q** brings you back to
-the conversation. Press **Esc** before trying the order below.
+## Try My work
+
+1. Click **My work** above the question. **Mine** shows what you owe.
+   **Waiting** shows who owes the next step and when you plan to follow up.
+   In the demo, Lina is handling the two remaining transcripts.
+2. Click **+ Add**. Type a next step. Leave **Waiting on** empty to take
+   it yourself, or enter a name. Click **Tomorrow**, choose a document
+   if you need one and click **Save**.
+3. In the demo select **Open** and click the printer task. Click
+   **Record done**. Check the programme version and describe a fictional
+   handover, or choose an email receipt. You can search by sender or
+   subject. **View evidence** lets you read it before you click **Save**.
+4. Open **Closed** to see completed and cancelled tasks. If a linked
+   document or receipt changes, the task returns to **Review**. Click
+   **Compare** to check both versions, then **Correct** or **Reopen**.
+   **History** keeps earlier records. Click **Back** to return.
+
+You can also ask “Track a task. I’m waiting on Mira to approve the credits.
+Follow up tomorrow.” Click **Review task**, change anything you need and
+click **Save**. In a temporary chat, **Save** still puts the task in
+your library. The conversation remains temporary. BRN never emails anyone
+or schedules a reminder. A record of sending alone cannot establish receipt.
+
+**F2** opens My work and returns. **Esc** opens the library from chat.
+**Q** brings you back to the conversation. Open the library before trying
+the order below.
 
 ## Try one order
 

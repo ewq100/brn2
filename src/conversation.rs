@@ -18,6 +18,55 @@ pub fn proposal_tool() -> Value {
         },"required":["key","before","after","reason"],"additionalProperties":false}})
 }
 
+pub fn task_tool() -> Value {
+    json!({"name":"propose_task",
+        "description":"Suggest a single new, open commitment only when explicitly asked to track one. The owner must save it. Omit unknown fields. waiting_for names the person who owes the next step. Leave it out for the owner's own work. by is the due or follow-up date YYYY-MM-DD. document may name an opened library document.",
+        "inputSchema":{"type":"object","properties":{
+            "step":{"type":"string"},"waiting_for":{"type":"string"},"by":{"type":"string"},"document":{"type":"string"}
+        },"required":["step"],"additionalProperties":false}})
+}
+
+pub fn suggest_task(
+    db: &mut Notes,
+    scope: &crate::scope::Scope,
+    args: &Value,
+) -> Result<crate::notes::work::Draft, String> {
+    let mut task: crate::notes::work::Draft = serde_json::from_value(args.clone())
+        .map_err(|_| "Supply a step and optionally waiting_for, by and document.")?;
+    for field in [&mut task.waiting_for, &mut task.by, &mut task.document] {
+        if field.as_ref().is_some_and(|s| s.trim().is_empty()) {
+            *field = None;
+        }
+    }
+    if task.step.trim().is_empty()
+        || task.step.chars().any(char::is_control)
+        || task
+            .waiting_for
+            .as_ref()
+            .is_some_and(|s| s.chars().any(char::is_control))
+    {
+        return Err("Supply a short next step on one line.".into());
+    }
+    if let Some(date) = &task.by {
+        db.check_date(date).map_err(|e| e.2)?;
+    }
+    if let Some(key) = &task.document {
+        let revision = scope
+            .opened
+            .get(key)
+            .ok_or("Read the related document first, or omit it.")?;
+        if db
+            .read(key, Some(*revision))
+            .map_err(|_| "Document unavailable.")?
+            .work_status
+            .is_some()
+        {
+            return Err("Choose a note or an imported document.".into());
+        }
+    }
+    Ok(task)
+}
+
 pub fn suggest(
     db: &mut Notes,
     scope: &crate::scope::Scope,
@@ -73,6 +122,12 @@ pub fn prompt(chat: &Conversation, question: &str) -> String {
         if let Some(p) = &turn.proposal {
             item["suggestion"] = json!(p);
             item["applied_revision"] = json!(turn.applied);
+        }
+        if let Some(task) = &turn.task {
+            item["task_suggestion"] = json!(task);
+            if chat.selection.is_none() {
+                item["tracked_key"] = json!(turn.tracked);
+            }
         }
         bytes += item.to_string().len() + usize::from(!previous.is_empty());
         if bytes > 24000 {

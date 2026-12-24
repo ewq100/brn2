@@ -26,6 +26,10 @@ pub struct Exchange {
     pub pages: Vec<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<super::Proposal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<super::work::Draft>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub tracked: Option<String>,
     // Derived exclusively from committed document revisions on load.
     #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
     pub applied: Option<i64>,
@@ -33,7 +37,8 @@ pub struct Exchange {
 
 impl Exchange {
     pub fn pending(&self) -> bool {
-        self.proposal.is_some() && self.applied.is_none()
+        (self.proposal.is_some() && self.applied.is_none())
+            || (self.task.is_some() && self.tracked.is_none())
     }
 }
 
@@ -77,6 +82,19 @@ impl Notes {
         };
         let mut turns: Vec<Exchange> = serde_json::from_str(&turns).map_err(invalid)?;
         let last_change = self.conversation_changes(id, &mut turns)?;
+        if turns.iter().any(|t| t.task.is_some()) {
+            let mut query = self.0.prepare(
+                "SELECT key,json_extract(data,'$.suggested_in[1]') FROM work_records
+                 WHERE revision=1 AND json_extract(data,'$.suggested_in[0]')=?1",
+            )?;
+            let mut rows = query.query([id])?;
+            while let Some(row) = rows.next()? {
+                let n = row.get::<_, u32>(1)? as usize;
+                if let Some(t) = n.checked_sub(1).and_then(|i| turns.get_mut(i)) {
+                    t.tracked = Some(row.get(0)?);
+                }
+            }
+        }
         Ok(Conversation {
             id: Some(id),
             selection: serde_json::from_str(&scope).map_err(invalid)?,
@@ -126,18 +144,23 @@ impl Notes {
     pub fn library_evidence(
         &self,
         scope: &mut crate::scope::Scope,
-    ) -> Result<(Vec<String>, Vec<String>), Error> {
+    ) -> Result<(Vec<String>, Vec<String>, Value), Error> {
+        use super::work::Status;
         use serde_json::json;
         let mut stmt = self.0.prepare(
             "SELECT r.key, r.revision, r.body, p.pages,
-               EXISTS(SELECT 1 FROM inputs WHERE key=r.key AND revision=r.revision AND stale)
+               EXISTS(SELECT 1 FROM inputs WHERE key=r.key AND revision=r.revision AND stale),
+               w.data, json_extract(w.data,'$.by')
              FROM revisions r JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
              USING(key, revision) LEFT JOIN pdf_documents p USING(key, revision)
+             LEFT JOIN work_records w USING(key, revision)
              ORDER BY r.rowid DESC",
         )?;
         let mut rows = stmt.query([])?;
         let mut recent = Vec::new();
         let mut stale = Vec::new();
+        let mut outstanding = vec![];
+        let mut waiting = 0;
         while let Some(row) = rows.next()? {
             let key: String = row.get(0)?;
             let revision: i64 = row.get(1)?;
@@ -145,6 +168,15 @@ impl Notes {
             let pages: Option<u32> = row.get(3)?;
             let changed: bool = row.get(4)?;
             let mut item = json!({"key":key, "revision":revision});
+            if let Some(status) = super::work::Work::read_status(row.get(5)?, changed)? {
+                item["work_status"] = json!(status);
+                if !matches!(status, Status::Done | Status::Cancelled) {
+                    if status == Status::Waiting {
+                        waiting += 1;
+                    }
+                    outstanding.push((key.clone(), status, row.get::<_, Option<String>>(6)?));
+                }
+            }
             item["text"] = Value::String(text);
             if let Some(pages) = pages {
                 item["pdf"] = json!({"pages":pages});
@@ -160,7 +192,24 @@ impl Notes {
             }
             scope.add(item);
         }
-        Ok((recent, stale))
+        // Use the same priority as My work so an older overdue commitment
+        // is not displaced by a batch of new undated tasks.
+        outstanding.sort_by(|a, b| {
+            a.1.priority(a.2.as_deref())
+                .cmp(&b.1.priority(b.2.as_deref()))
+        });
+        let count = outstanding.len();
+        let keys: Vec<_> = outstanding
+            .into_iter()
+            .take(30)
+            .map(|(key, status, _)| (key, status))
+            .collect();
+        let mut work = json!({"count":count,"keys_and_status":keys});
+        if count > keys.len() {
+            work["partial"] = json!(true);
+            work["waiting"] = json!(waiting);
+        }
+        Ok((recent, stale, work))
     }
 }
 
@@ -179,6 +228,8 @@ mod tests {
             pages: vec![],
             proposal: None,
             applied: None,
+            task: None,
+            tracked: None,
         }
     }
     #[test]

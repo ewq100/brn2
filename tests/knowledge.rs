@@ -42,7 +42,13 @@ fn simulate(
     let dir = tempfile::tempdir().unwrap();
     let read = json!({"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":keys}}});
     std::fs::write(dir.path().join("read"), format!("{read}\n")).unwrap();
-    if answer == "Review the new time." {
+    if answer == "Track the print run." {
+        let proposal = json!({"id":11,"method":"item/tool/call","params":{
+            "tool":"propose_task","arguments":{"step":"Send the programme","waiting_for":"Lina",
+                "by":"2026-12-28","document":"Programme"}
+        }});
+        std::fs::write(dir.path().join("proposal"), format!("{proposal}\n")).unwrap();
+    } else if answer == "Review the new time." {
         let proposal = json!({"id":11,"method":"item/tool/call","params":{
             "tool":"propose_edit","arguments":{"key":"Programme","before":"21:00",
                 "after":"20:30","reason":"Allow time to walk to the ferry."}
@@ -796,4 +802,121 @@ fn an_agent_can_only_propose_a_passage_it_read_and_an_owner_applies_it_once() {
     );
     assert_eq!(w.run(&["apply", "3", "0"], "", 2)["error"], "usage");
     assert_eq!(w.run(&["apply", "3", "2"], "", 2)["error"], "input");
+}
+
+#[test]
+fn task_proposals_require_review_and_respect_the_approved_scope() {
+    let w = Workspace::new();
+    w.run(&["save", "Programme", "0"], "Friday at 20:30", 0);
+    w.run(&["save", "Other", "0"], "Unrelated", 0);
+    let no_access = simulate(
+        &w,
+        &["chat", "codex", "only", "Other"],
+        &["Other"],
+        "Track the print run.",
+        0,
+        None,
+    )
+    .0;
+    assert!(no_access.get("task").is_none());
+    let reply = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Programme"],
+        "Track the print run.",
+        0,
+        None,
+    )
+    .0;
+    assert_eq!(reply["task"]["waiting_for"], "Lina");
+    assert_eq!(w.run(&["work"], "", 0)["outstanding"], 0);
+    let saved = w.run(&["apply", "2", "1"], "", 0);
+    assert_eq!(saved["status"], "waiting");
+    assert_eq!(saved["document_revision"], 1);
+    assert_eq!(w.run(&["apply", "2", "1"], "", 3)["error"], "stale");
+    let chat = w.run(&["chats", "2"], "", 0);
+    assert_eq!(chat["turns"][0]["tracked"], saved["key"]);
+    for i in 0..15 {
+        w.run(&["save", &format!("Background-{i}"), "0"], "Irrelevant", 0);
+    }
+    let (_, prompt, read) = simulate(&w, &["chat", "codex"], &["Work-1"], "Waiting.", 0, None);
+    assert!(prompt.contains("Work-1") && read.contains("work_status") && read.contains("Lina"));
+    let (_, prompt, read) = simulate(
+        &w,
+        &["chat", "codex", "only", "Other"],
+        &["Other"],
+        "Restricted.",
+        0,
+        None,
+    );
+    assert!(!prompt.contains("Work-1") && !read.contains("Lina"));
+    let another = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Programme"],
+        "Track the print run.",
+        0,
+        None,
+    )
+    .0;
+    let chat_id = another["conversation"].to_string();
+    w.run(
+        &["save", "Programme", "1"],
+        "Replaced since the suggestion.",
+        0,
+    );
+    assert_eq!(w.run(&["apply", &chat_id, "1"], "", 3)["error"], "stale");
+    assert_eq!(w.run(&["work"], "", 0)["outstanding"], 1);
+}
+
+#[test]
+fn the_agent_sees_the_same_urgent_work_first_when_more_than_thirty_items_are_open() {
+    let w = Workspace::new();
+    w.run(
+        &[
+            "work",
+            "add",
+            "Early",
+            "Collect the overdue reply",
+            "--waiting",
+            "Ada",
+            "--by",
+            "2020-03-01",
+        ],
+        "",
+        0,
+    );
+    w.run(
+        &[
+            "work",
+            "add",
+            "Later",
+            "Plan next week",
+            "--by",
+            "2020-03-20",
+        ],
+        "",
+        0,
+    );
+    for n in 0..31 {
+        w.run(
+            &["work", "add", &format!("Filler-{n}"), "No date yet"],
+            "",
+            0,
+        );
+    }
+    let (_, prompt, _) = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Early"],
+        "What needs attention?",
+        0,
+        None,
+    );
+    let request: Value = serde_json::from_str(&prompt).unwrap();
+    let prompt = request["params"]["input"][0]["text"].as_str().unwrap();
+    assert!(prompt.contains("Early") && prompt.contains("Later"));
+    assert!(prompt.find("Early") < prompt.find("Later"));
+    assert!(prompt.contains("\"partial\":true") && prompt.contains("\"waiting\":1"));
+    assert!(!prompt.contains("Ada") && !prompt.contains("Collect the overdue reply"));
 }

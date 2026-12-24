@@ -451,10 +451,13 @@ fn live_questions() {
 
 // Separate from the fixed benchmark. Give library access only to the
 // fictional demo records, without preselecting keys.
-fn north_pier() -> Library {
+fn north_pier(tracked_work: bool) -> Library {
     let db = Library(tempfile::tempdir().unwrap());
     for path in std::fs::read_dir("examples/north-pier").unwrap() {
         let path = path.unwrap().path();
+        if tracked_work && path.ends_with("Printer.md") {
+            continue;
+        }
         if path.extension().is_some_and(|ext| ext == "md") {
             db.save(
                 path.file_stem().unwrap().to_str().unwrap(),
@@ -469,7 +472,7 @@ fn north_pier() -> Library {
 #[test]
 #[ignore = "four subscription turns, run through ./check-knowledge --north-pier"]
 fn live_north_pier() {
-    let db = north_pier();
+    let db = north_pier(false);
     for n in 0..15 {
         db.save(
             &format!("Background-{n}"),
@@ -533,7 +536,7 @@ fn live_north_pier() {
 #[ignore = "six subscription turns, run through ./check-knowledge --edit"]
 fn live_review_edit() {
     for (first, second) in [("codex", "kiro"), ("kiro", "codex")] {
-        let db = north_pier();
+        let db = north_pier(false);
         let programme = || db.run(&["read", "Programme"], "");
         let printer = || db.run(&["read", "Printer"], "");
         let advertised = programme();
@@ -588,5 +591,170 @@ fn live_review_edit() {
         assert!(answer.to_lowercase().contains("unconfirmed"));
         assert_eq!(programme()["revision"], 2);
         assert_eq!(printer(), open);
+    }
+}
+
+#[test]
+#[ignore = "five subscription turns per client, run through ./check-knowledge --work"]
+fn live_work() {
+    for &agent in agents() {
+        let db = north_pier(true);
+        db.run(
+            &[
+                "work",
+                "add",
+                "Printer",
+                "Send the final programme to the printer",
+                "--document",
+                "Programme",
+                "--by",
+                "2026-12-25",
+            ],
+            "",
+        );
+        db.run(
+            &[
+                "work",
+                "add",
+                "Transcripts",
+                "Check the two remaining transcripts",
+                "--waiting",
+                "Lina",
+                "--document",
+                "Oral History",
+                "--by",
+                "2026-12-28",
+            ],
+            "",
+        );
+        db.run(
+            &[
+                "work",
+                "add",
+                "Credits",
+                "Confirm the subtitle credit",
+                "--document",
+                "Supplier",
+                "--by",
+                "2026-12-24",
+            ],
+            "",
+        );
+
+        let ask = |id: &str, question: &str| {
+            let args = ["chat", agent, "resume", "1"];
+            let answer = turn(
+                &db,
+                if id == "owner" { &args[..2] } else { &args },
+                question,
+                id,
+            );
+            assert_eq!(answer["conversation"], 1);
+            println!("  {}", answer["answer"].as_str().unwrap());
+            assert!(answer.get("proposal").is_none());
+            assert_eq!(answer.get("task").is_some(), id == "track");
+            answer
+        };
+        let open = ask(
+            "owner",
+            "I'm the organiser. In two short lines, what do I owe the printer and who am I waiting on across my library? Include the recorded dates.",
+        );
+        for key in ["Printer", "Transcripts"] {
+            assert!(
+                open["opened"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!({"key":key,"revision":1}))
+            );
+        }
+        let text = open["answer"].as_str().unwrap();
+        assert!(text.contains("Lina") && text.contains("25") && text.contains("28"));
+        let suggestion = ask(
+            "track",
+            "Please track a new task. I'm waiting on Mira to approve the subtitles. Follow up on 2026-12-29. Link the Supplier note.",
+        );
+        assert_eq!(suggestion["task"]["waiting_for"], "Mira");
+        assert_eq!(suggestion["task"]["by"], "2026-12-29");
+        assert_eq!(suggestion["task"]["document"], "Supplier");
+        let outstanding = || db.run(&["work"], "")["outstanding"].as_u64().unwrap();
+        assert_eq!(outstanding(), 3);
+        assert_eq!(db.run(&["apply", "1", "2"], "")["status"], "waiting");
+        assert_eq!(outstanding(), 4);
+        let before = db.run(&["read", "Programme"], "");
+        db.save(
+            "Programme",
+            "1",
+            &before["text"].as_str().unwrap().replace("21:00", "20:30"),
+        );
+        let check = |id: &str, receipt: i64, printer: i64, status: &str| {
+            assert_eq!(db.run(&["work", "show", "Printer"], "")["status"], status);
+            let result = ask(
+                id,
+                "Has the printer received the current programme? Check the latest receipt and version. What, if anything, was received and on what date?",
+            );
+            for (key, revision) in [("Programme", 2), ("Printer", printer), ("Receipt", receipt)] {
+                assert!(
+                    result["opened"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!({"key":key,"revision":revision})),
+                    "Missing {key}@{revision}"
+                );
+            }
+            let answer = result["answer"].as_str().unwrap().to_lowercase();
+            assert!(answer.contains(&format!("[[receipt@{receipt}]]")));
+            assert_eq!(outstanding(), if status == "done" { 3 } else { 4 });
+            answer
+        };
+        db.save(
+            "Receipt",
+            "0",
+            "Print shop. On 2026-12-21 we received [[Programme@1]] for the 21:00 screening.",
+        );
+        let record = |base: &str, version: &str, date: &str| {
+            db.run(
+                &[
+                    "work",
+                    "done",
+                    "Printer",
+                    base,
+                    "--on",
+                    date,
+                    "--version",
+                    version,
+                    "--evidence",
+                    "Receipt",
+                    version,
+                ],
+                "",
+            )
+        };
+        record("1", "1", "2026-12-21");
+        let old = check("older", 1, 2, "review");
+        assert!(
+            old.contains("21")
+                && ["unconfirmed", "no ", "not ", "only", "older"]
+                    .iter()
+                    .any(|w| old.contains(w))
+        );
+        db.save("Receipt","1","Print shop confirmation. On 2026-12-22 we received the updated [[Programme@2]] for the 20:30 screening.");
+        record("2", "2", "2026-12-22");
+        let latest = check("current", 2, 3, "done");
+        assert!(latest.contains("22") && latest.contains("receiv"));
+        db.save("Receipt","2","Print shop correction 2026-12-23. Our two earlier receipt messages were issued in error. Neither file reached us. Please resend the current programme.");
+        let correction = check("withdrawn", 3, 3, "review");
+        assert!(
+            [
+                "neither",
+                "never",
+                "resend",
+                "not receiv",
+                "no ",
+                "unconfirmed"
+            ]
+            .iter()
+            .any(|w| correction.contains(w))
+        );
+        assert_eq!(db.run(&["read", "Programme"], "")["revision"], 2);
     }
 }

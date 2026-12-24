@@ -11,6 +11,7 @@ mod chat;
 mod controls;
 mod reader;
 mod review;
+mod work;
 pub(super) use reader::sources;
 
 const PAPER: Color = Color::Indexed(233);
@@ -47,6 +48,8 @@ fn light(color: Color) -> Color {
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
+    Work(super::work::Action),
+    WorkSource { entry: Option<usize>, proof: bool },
     Key(KeyCode),
     Suggestion(&'static str),
     Citation(usize, usize),
@@ -61,6 +64,27 @@ pub(super) enum Target {
 
 fn label(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).collect()
+}
+
+// Keep the start of a sentence intact when only a single row is available.
+fn excerpt(value: &str, width: u16) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    let value = label(value);
+    if Span::raw(&value).width() <= usize::from(width) {
+        return value;
+    }
+    let mut left = usize::from(width.saturating_sub(1));
+    let head: String = value
+        .graphemes(true)
+        .take_while(|g| {
+            let Some(n) = left.checked_sub(Span::raw(*g).width()) else {
+                return false;
+            };
+            left = n;
+            true
+        })
+        .collect();
+    format!("{}…", head.trim_end())
 }
 
 // Attachment numbers often differ only at the end of a key.
@@ -130,7 +154,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
-    if app.review.is_some() {
+    if app.in_work() {
+        work::draw(frame, app, area);
+    } else if app.review.is_some() {
         review::draw(frame, app, area);
     } else if app.page == Page::Chat {
         chat::draw(frame, app, area);
@@ -249,9 +275,13 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if !app.marked.is_empty() {
         (format!("◆ {} marked", app.marked.len()), MINT, None)
     } else {
-        ("● Local".to_owned(), MINT, None)
+        (
+            "● Local".to_owned(),
+            MINT,
+            can_act.then_some(('W', " My work ", SKY)),
+        )
     };
-    let show_menu = area.width >= 62 && app.prompt.is_none();
+    let show_menu = area.width >= 62 && app.prompt.is_none() && app.work.depth.is_none();
     let [left, right, button, menu] = Layout::horizontal([
         Min(1),
         Length(Span::raw(&state).width() as u16 + 2),
@@ -332,7 +362,11 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         let caption = if app.attention > 0 {
             format!(" ATTENTION  {}", app.attention).fg(GOLD).bold()
         } else {
-            " ✓ All clear".fg(MINT)
+            if app.work.items.iter().any(|r| r.outstanding()) {
+                " ✓ Sources current".fg(MINT)
+            } else {
+                " ✓ All clear".fg(MINT)
+            }
         };
         rows.push((caption.into(), None));
     }
@@ -360,7 +394,24 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             " · ".fg(MUTED)
         };
-        let name = key_label(key, area.width, glyph.width());
+        let name = if let Some(task) = app
+            .work
+            .items
+            .iter()
+            .find(|r| &r.key == key && r.key.starts_with("Work-"))
+        {
+            let mark = match task.status {
+                crate::notes::work::Status::Done => "✓",
+                crate::notes::work::Status::Cancelled => "×",
+                _ => "□",
+            };
+            format!(
+                "{mark} {}",
+                excerpt(&task.work.step, area.width.saturating_sub(5))
+            )
+        } else {
+            key_label(key, area.width, glyph.width())
+        };
         let mut line = Line::from(vec![glyph, name.fg(INK)]);
         if current {
             selected = rows.len();

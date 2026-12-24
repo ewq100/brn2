@@ -80,6 +80,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     action("Esc Library", Target::Key(Esc), SKY);
     if !checking {
+        action("My work", Target::Key(F(2)), MINT);
         if app.chat.history.turns.iter().any(|t| t.pending()) {
             action("^Q Review", Target::Control('q'), GOLD);
         }
@@ -236,12 +237,19 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         vec![
             ("Capture a note", Target::Control('s')),
             ("Import a file", Target::Control('f')),
+            ("Track a task", Target::Work(crate::tui::work::Action::Add)),
         ]
     } else {
         [
             "What’s happening?",
             "What needs my attention?",
-            "Which decisions are still open?",
+            if app.chat.history.selection.is_none()
+                && app.work.items.iter().any(|r| r.outstanding())
+            {
+                "What am I waiting for?"
+            } else {
+                "Which decisions are still open?"
+            },
         ]
         .map(|question| (question, Target::Suggestion(question)))
         .to_vec()
@@ -255,6 +263,9 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(Line::from(format!("›  {text}").fg(SKY)), rect);
         app.targets.push((rect, target));
         at += 1;
+    }
+    if super::work::welcome(frame, app, area, at + 1) {
+        return;
     }
     if at + 1 < area.height && !empty && app.chat.history.selection.is_none() {
         let current = app
@@ -315,7 +326,27 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         let line = Line::from(label(&info).fg(MUTED));
         rows += reader::wrapped_height(&line, area.width);
         lines.push_line(line);
-        if let Some(p) = &turn.proposal {
+        if let Some(task) = &turn.task {
+            let line = Line::from(if let Some(key) = &turn.tracked {
+                let info = app
+                    .work
+                    .items
+                    .iter()
+                    .find(|r| &r.key == key)
+                    .map(|r| format!("{}  ·  {}", super::work::owner(r).content, r.work.step))
+                    .unwrap_or_else(|| task.step.clone());
+                excerpt(&format!("▸ View task  ·  {info}"), area.width)
+                    .fg(MINT)
+                    .bold()
+            } else {
+                excerpt(&format!("▸ Review task  ·  {}", task.step), area.width)
+                    .fg(GOLD)
+                    .bold()
+            });
+            reviews.push((index, rows, line.width() as u16));
+            rows += reader::wrapped_height(&line, area.width);
+            lines.push_line(line);
+        } else if let Some(p) = &turn.proposal {
             let key = key_label(&p.key, area.width, 21);
             let line = Line::from(match turn.applied {
                 Some(rev) => format!("✓ Applied  ·  {key} v{rev}").fg(MINT).bold(),

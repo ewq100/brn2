@@ -244,3 +244,29 @@ Kiro reported the saved 20:25, identified the missing cinema clearance
 for that time and distinguished it from unconfirmed printer delivery.
 The test covers a specific schedule and handoff. Other edits still need
 judgment about facts, approvals and downstream consequences.
+
+### Tracking delivery
+
+On 24 December 2026 both clients passed `./check-knowledge --work`.
+Codex used `gpt-6.3-astra` with persistent effort. Kiro used
+`claude-opus-5.5` with medium effort. Each completed five turns from a
+fresh sample library. The earlier unstructured printing note had led
+both clients to infer a wait for a reply from the printer.
+
+| Check | Observation for both clients |
+| --- | --- |
+| Responsibility | The organiser owes the programme by 25 December. Lina has the two remaining transcripts, with follow-up on the 28th. |
+| Task proposal | Mira, 29 December and the Supplier document were present. The outstanding count rose from three to four only after Apply. |
+| Old receipt | Both reported receipt of v1 on the 21st and left v2 unconfirmed. |
+| Current receipt | Both reported receipt of v2 on the 22nd. |
+| Withdrawn receipts | Both opened the correction, reported that neither file arrived and identified the requested resend. |
+
+Each delivery answer opened the programme, printer task and latest
+receipt. A separate question gave each client only an owner's account of
+sending the file. Both kept receipt unconfirmed. In a live terminal check
+the owner changed the follow-up date before saving a Codex suggestion.
+Reopening the conversation led back to the single saved task.
+
+This is one fictional job with explicit version references. BRN cannot
+verify that an arbitrary email proves delivery or discover every
+correction filed under another name. Review the evidence when it matters.

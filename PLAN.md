@@ -324,20 +324,21 @@ Run [the release check](check-release) on a Mac. It exercises setup, automatic c
 
 ## Next change
 
-[0.4.0](CHANGELOG.md) takes a discussion to a passage. Try the
-[North Pier edit](README.md#edit-from-a-conversation) in either direction
-between Codex and Kiro. A question can end with an answer. A suggestion
-can wait. The owner can change the wording, apply it or leave it alone.
-Review and undo both check the revision again. See the [live results](tests/eval/RESULTS.md#editing-the-programme).
+[0.5.0](CHANGELOG.md) connects the [North Pier edit](README.md#edit-from-a-conversation)
+with [My work](README.md#track-work-and-delivery). An open task links to
+the current document. A completion records a particular revision and
+its evidence. An earlier delivery stays visible when a later version
+appears. Both clients handled a new receipt and its withdrawal in the
+[live exercise](tests/eval/RESULTS.md#tracking-delivery). A dated task
+is a local record. BRN does not send anything on the owner's behalf.
 
-Next, make “What am I waiting for?” trustworthy. Start with the open
-printing task. Distinguish the organiser's obligation to send the programme,
-the cinema's clearance and evidence of delivery. Keep the task open when
-the programme changes. Then add a dated receipt and check that both clients
-can explain what was delivered, when and on what evidence. Test a receipt
-for an earlier version and a later correction. Start with the existing
-records and add structure only for questions that cannot be answered
-reliably. Track actual change times before promising a timeline.
+Next, answer “What changed since I last checked?” Start with a programme
+edit, a corrected receipt and a follow-up that became due overnight.
+Store the time of each new revision and distinguish it from the date a
+source reports. Leave unknown times on earlier notes unknown. Establish
+what counts as seen before saving a last-seen position. Test a restart,
+a new change during review and a day with nothing to report. Keep the
+question prompt usable throughout.
 
 Keep distribution verification separate. Rehearse the [first-run guide](GETTING_STARTED.md)
 on another Mac with its own library, Send to BRN, a scanned document, a

@@ -2,13 +2,18 @@
 
 A personal terminal workspace. Ask a question, follow up, open the exact
 records behind an answer and return to what you were typing. Capture notes,
-email and PDFs, write cited articles and inspect earlier decisions. Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
+email and PDFs, write cited articles and [track what you owe or who owes you a reply](#track-work-and-delivery).
+Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
 The separate Mac app remains parked.
 
 Run `brn2 --version` to identify a build. See the [release history](CHANGELOG.md)
 for changes and the corresponding Git tags.
 
 ## Start on macOS
+
+In the Mac package, double-click **Try BRN 2 0.5.0.command** for the
+fictional demo, or **Open BRN 2.command** for your library. The package
+has an ad hoc signature and macOS may block a downloaded copy.
 
 See the [first-run guide](GETTING_STARTED.md) for a complete example and
 backup instructions. From source, install Rustup and the Xcode command line
@@ -61,7 +66,8 @@ to return, then type another question.
 | Ctrl+O | Choose library, a single note or the current marks. |
 | Ctrl+P | Browse conversation actions, including capture and import. |
 | Ctrl+E | Edit a document in this scope. Use End to reach the end of the question line. |
-| Ctrl+Q | Review a suggested edit. Choose one if there are several. |
+| Ctrl+Q | Review a suggested edit or task. Choose one if there are several. |
+| F2 | Open My work. Press again to return to the same draft. |
 | Ctrl+Z | Review undo of the last edit made in this conversation. |
 | Ctrl+L | Show revisions opened across this conversation, newest turn first. Includes wrapped citations. |
 | Ctrl+G / Ctrl+Y | Preview the last reply’s inspected images / copy its Markdown on Mac. |
@@ -115,6 +121,46 @@ edit blocks undo. On a saved conversation, pending suggestions and the last
 edit survive a restart. In a temporary conversation, Apply still saves the
 document and credits the writer. BRN omits the conversation, reason and
 list of opened notes from that record. Undo there lasts for this session.
+
+### Track work and delivery
+
+Open **My work** to see what’s outstanding. In the demo you owe the
+printer a programme. Lina owes you two transcripts. Click **Waiting** to
+group follow-ups by person. Click **Mine** for your next steps. **Open**
+shows changed evidence first, then dated tasks and finally undated ones.
+
+Try “Track a task. I’m waiting on Mira to approve the credits. Follow up
+tomorrow. Link Supplier.” Click **Review task**, change any field and
+click **Save**. **View task** returns to the saved item. You can also use
+**+ Add** offline or open **Tasks** on a document or citation. Leave
+**Waiting on** blank for your own task. Adding a person turns the due date
+into the day to follow up. Dates use the Mac’s calendar. BRN sends no
+reminders, mail or files.
+
+1. Change the Programme to 20:30. Open **My work** and select the printer
+   task. Saving the edit left it open.
+2. Click **Record done**. Choose the exact version you delivered. Describe
+   what happened or choose a receipt from the library. You can find email
+   by subject or sender. Use **View evidence** to check it before saving.
+3. If you choose an earlier version, the task stays open in **Review**.
+   The same happens when the document, receipt or an underlying source
+   changes later. Use **Compare** to open the latest and recorded versions.
+   **Correct** replaces the completion record. **Reopen** puts the next
+   step back on your list. **History** retains both accounts.
+
+Your account of sending something can close your task. Only the recipient
+can confirm receipt. BRN checks version references and changes to the
+linked sources. You decide what the evidence establishes. A separate
+email with a different key needs your review and a new link.
+
+| In My work | Keyboard |
+| --- | --- |
+| Switch lists, select a task, search | Tab, ↑/↓, / |
+| Add, edit, record completion | n, e, d |
+| Choose a field or save the form | Tab to move, Enter to choose, Ctrl+S to save |
+| Open the recorded document or evidence | v or p, Ctrl+O or Ctrl+L in a form |
+| Compare sources, view history | l, h |
+| Reopen, cancel a task, go back | r, x, Esc |
 
 ### Browse the library
 
@@ -366,11 +412,44 @@ Run `./check-knowledge --pdf` for the real extraction and rendering check.
 The [document journeys](tests/documents.rs) also exercise background imports,
 missing tools, late edits and selection boundaries with simulated tools.
 
+## Track a task from the CLI
+
+This example uses a temporary library. The first receipt covers the
+original programme. The second covers the revised copy.
+
+```sh
+library=$(mktemp -d)
+brn_work_example() { cargo run -q --frozen -- --data-dir "$library" "$@"; }
+printf 'Friday at 21:00' | brn_work_example save Programme 0
+brn_work_example work add Printer 'Send the programme' --document Programme --by 2026-12-25
+brn_work_example work add Transcripts 'Check the last two' --waiting Lina --by 2026-12-28
+printf 'Friday at 20:30' | brn_work_example save Programme 1
+printf 'Received [[Programme@1]]' | brn_work_example save Receipt 0
+brn_work_example work done Printer 1 --version 1 --evidence Receipt 1
+brn_work_example work show Printer
+printf 'Received [[Programme@2]]' | brn_work_example save Receipt 1
+brn_work_example work done Printer 2 --version 2 --evidence Receipt 2
+brn_work_example work
+printf 'Correction. Neither upload arrived.' | brn_work_example save Receipt 2
+brn_work_example work reopen Printer 3 'Resend requested'
+brn_work_example work history Printer
+```
+
+`work` lists open and closed items with an outstanding count. Changes
+take the current task revision. `work edit KEY BASE STEP` replaces the
+open fields, including any `--waiting`, `--by` and `--document` values.
+Omitted options clear those fields. `work done` requires `--version` for a
+linked document and at least one of `--note TEXT` or `--evidence KEY REV`.
+Use `--on YYYY-MM-DD` for an earlier completion. History timestamps show
+when BRN recorded each change in UTC. `work cancel KEY BASE [REASON]`
+closes a task without claiming delivery. Use `work reopen` to resume it.
+
 ## Resume work
 
 Use an ordinary note called `brief` for current work. It stays in the
 terminal sidebar even when ten newer notes fill Recent. `resume` returns
-the brief, ten most recently changed notes and an attention list. `attention`
+the brief, ten most recently changed notes, an attention list and a `work`
+summary when you have tracked items. `attention`
 alone lists current notes that depend on changed inputs, once per key. A
 rewrite or restore changes the list automatically.
 
@@ -464,6 +543,8 @@ It alternates between Codex and Kiro and changes the ferry notice before
 the final question. Each client uses two paid turns.
 Use `./check-knowledge --edit` for six paid turns covering a what-if,
 suggestion, explicit application and delivery check in both directions.
+`./check-knowledge --work` uses five turns per client to check ownership,
+follow-up dates, a task suggestion, two receipts and a correction.
 
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
@@ -581,6 +662,11 @@ Use the returned `conversation` number instead of 1 in an existing library.
 conversation, including its scope. A null selection means library access.
 Use `ask` with explicit keys for a question without local chat history.
 
+When a reply includes `task`, check its next step, person, date and
+document. `brn2 apply ID TURN` saves that suggestion once as an open task.
+You can edit it first in the terminal. Saving a task in a temporary chat
+persists the task without the conversation or a link to it.
+
 When a reply includes `proposal`, inspect its `key`, `base`, `before`,
 `after` and `reason`. The client cannot apply it. To accept the proposal
 unchanged, run `brn2 apply ID TURN` with the returned conversation number
@@ -600,7 +686,9 @@ to reopen evidence for factual claims. Conversation history stays out of
 note search, article sources and the attention list.
 
 In library scope, the client gets a count, names of recent notes, the brief
-if present and up to ten names with stale inputs. BRN tells the client
+if present, up to ten names with stale inputs and an outstanding count
+with up to 30 task keys and statuses in My work order. Longer lists include
+the total waiting count and a partial-list warning. BRN tells the client
 whether it has the complete list of names. Search can reach older
 records. It returns up to 40 matches at a time and indicates truncation.
 Only the text of notes the client opens is returned by read. A source

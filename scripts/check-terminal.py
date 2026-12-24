@@ -15,7 +15,7 @@ import termios
 import time
 
 
-def exercise(binary, sample, root):
+def exercise(binary, sample, root, package=None):
     tools = root / "test tools"
     tools.mkdir()
     env = dict(os.environ, HOME=str(root), TERM="xterm-256color")
@@ -31,9 +31,11 @@ def exercise(binary, sample, root):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 28, 99, 0, 0))
-    def launch():
-        return subprocess.Popen([binary], stdin=slave, stdout=slave, stderr=slave,
-                                env=env, cwd=root, start_new_session=True)
+    def launch(command=binary):
+        # Use a separate process group for cleanup. A shell that leads a new
+        # session can claim and detach this shared PTY on exit on macOS.
+        return subprocess.Popen([command], stdin=slave, stdout=slave, stderr=slave,
+                                env=env, cwd=root, preexec_fn=os.setpgrp)
 
     app = launch()
     screen = bytearray()
@@ -115,6 +117,20 @@ def exercise(binary, sample, root):
         restored = brn("read", "Plan one (1)")
         assert restored["revision"] == 3 and restored["text"] == "Emergency stock 41"
         assert note.read_text() == "Emergency stock 41"
+        # F2 opens My work over the still unsent question.
+        show(b"\x1bOQ", b"outstanding")
+        show(b"n", b"Waiting")
+        show(b"\x1b[200~Trackproof\x1b[201~", b"Trackproof")
+        show(b"\x13", b"Added")
+        listing = brn("work")
+        assert listing["outstanding"] == 1
+        job = listing["items"][0]
+        assert job["step"] == "Trackproof" and job["status"] == "mine"
+        show(b"d", b"Evidence")
+        show(b"\x1b[200~Handed over in person\x1b[201~", b"Handed")
+        show(b"\x13", b"Recorded")
+        assert brn("work")["outstanding"] == 0
+        show(b"\x1b", b"Next?")
         show(b"\x15\x1b", b"History")
         print("Edited and undid a passage from chat. Draft and original file survived.")
 
@@ -136,8 +152,11 @@ def exercise(binary, sample, root):
             raise RuntimeError("Extractor is still running after quit")
         tool.unlink()
         stalled.unlink()
-        app = launch()
+        app = launch(package / "Open BRN 2.command" if package else binary)
         show(b"", b"Ask")
+        saved = brn("work", "show", job["key"])
+        assert saved["status"] == "done" and saved["completion"]["note"] == "Handed over in person"
+        print("Tracked and closed a task from chat. Draft and completion survived.")
         show(b"\x1b", b"Library")
         wait_for("Unfinished PDF was not processed", lambda: brn("search", "email-Stall-pdf-1")["matches"])
         restored = brn("read", "email-Stall-pdf-1")
@@ -145,6 +164,19 @@ def exercise(binary, sample, root):
         quit_app()
         assert brn("process") == {}
         print("Quit cancelled extraction and restored the terminal. Relaunch completed the PDF offline.")
+        if package:
+            env["TMPDIR"] = str(root)
+            [demo] = package.glob("Try BRN 2 *.command")
+            app = launch(demo)
+            show(b"", b"Lina")
+            show(b"\x1bOQ", b"Waiting")
+            [example] = root.glob("brn2.*/North Pier")
+            assert brn("--data-dir", example, "work")["outstanding"] == 3
+            assert brn("work")["outstanding"] == 0
+            show(b"\x1b", b"Ask")
+            show(b"\x1b", b"History")
+            quit_app()
+            print("Both Finder launchers opened the expected libraries.")
     finally:
         if app.poll() is None:
             os.killpg(app.pid, signal.SIGKILL)
@@ -155,4 +187,5 @@ def exercise(binary, sample, root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="BRN home ") as home:
-        exercise(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(home))
+        package = Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None
+        exercise(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(), Path(home), package)

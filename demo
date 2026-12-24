@@ -30,8 +30,15 @@ if [ "$sample" = Supplier ]; then
 else
     for note in examples/north-pier/*.md; do
         name=${note##*/}
+        [ "$name" != Printer.md ] || continue
         save_note "${name%.md}" 0 <"$note"
     done
+    add_task() {
+        "$binary" --data-dir "$demo" work add "$@" >/dev/null
+    }
+    add_task Printer 'Send the final programme to the printer' --document Programme --by 2026-12-25
+    add_task Transcripts 'Check the two remaining transcripts' --waiting Lina --document 'Oral History' --by 2026-12-28
+    add_task Credits 'Confirm the subtitle credit' --document Supplier --by 2026-12-24
 fi
 export EDITOR="${EDITOR:-nano}"
 "$binary" --data-dir "$demo" tui

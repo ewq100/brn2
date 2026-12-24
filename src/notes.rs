@@ -6,6 +6,7 @@ use std::{collections::BTreeMap, path::Path};
 mod changes;
 mod conversations;
 mod links;
+pub mod work;
 pub use changes::{Change, Proposal};
 pub use conversations::Conversation;
 #[cfg(any(target_os = "macos", test))]
@@ -15,6 +16,7 @@ pub use conversations::Exchange;
 pub enum Error {
     Missing,
     MissingConversation,
+    ManagedWork,
     CorruptOriginal,
     Stale(String),
     Storage(rusqlite::Error),
@@ -52,6 +54,7 @@ pub struct Note {
     pub hash: Option<[u8; 32]>,
     pub pdf: Option<Pdf>,
     pub is_article: bool,
+    pub work_status: Option<work::Status>,
     pub provenance: Option<serde_json::Value>,
     pub change: Option<Change>,
 }
@@ -67,6 +70,7 @@ pub struct Pdf {
 
 enum Kind<'a> {
     Note,
+    Work(&'a work::Work, Option<i64>),
     Passage(&'a Change, Option<i64>, &'a [conversations::Source]),
     #[cfg(target_os = "macos")]
     Article(Vec<(String, u32)>, String),
@@ -102,6 +106,13 @@ impl Notes {
             revision INTEGER NOT NULL,
             body TEXT NOT NULL,
             PRIMARY KEY (key, revision)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS work_records (
+            key TEXT NOT NULL, revision INTEGER NOT NULL,
+            recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            data TEXT NOT NULL CHECK(json_valid(data)),
+            PRIMARY KEY (key, revision),
+            FOREIGN KEY (key, revision) REFERENCES revisions
         ) STRICT;
         CREATE TABLE IF NOT EXISTS articles (
             key TEXT NOT NULL,
@@ -263,15 +274,16 @@ impl Notes {
     }
 
     fn load(tx: &Connection, key: &str, at: Option<i64>) -> Result<Note, Error> {
-        let (revision, text, file, hash, pdf, is_article, provenance) = tx
+        let (revision, text, file, hash, pdf, is_article, provenance, work_data) = tx
             .query_row(
                 "SELECT revision, body, path, hash, attachment, pages, automatic,
-                        articles.key IS NOT NULL, details
+                        articles.key IS NOT NULL, details, work_records.data
                  FROM revisions LEFT JOIN imports USING (key,revision)
                  LEFT JOIN mail_sources USING (key,revision)
                  LEFT JOIN pdf_documents USING (key,revision)
                  LEFT JOIN articles USING (key,revision)
                  LEFT JOIN article_provenance USING (key,revision)
+                 LEFT JOIN work_records USING (key,revision)
                  WHERE key = ?1 AND (?2 IS NULL OR revision = ?2) ORDER BY revision DESC LIMIT 1",
                 params![key, at],
                 |row| {
@@ -302,6 +314,7 @@ impl Notes {
                         pdf,
                         row.get(7)?,
                         provenance,
+                        row.get(9)?,
                     ))
                 },
             )
@@ -327,6 +340,7 @@ impl Notes {
                 }
             }
         }
+        let work_status = work::Work::read_status(work_data, inputs.iter().any(|i| i.stale))?;
         Ok(Note {
             revision,
             text,
@@ -335,6 +349,7 @@ impl Notes {
             hash,
             pdf,
             is_article,
+            work_status,
             provenance,
             change: Self::change(tx, key, revision)?,
         })
@@ -521,7 +536,26 @@ impl Notes {
             Kind::Passage(_, _, guards) => guards,
             _ => &[],
         };
+        // New tasks follow the document going forward. Check the version
+        // shown in the form without making an open task stale on every edit.
+        let link = match kind {
+            Kind::Work(work, Some(head)) if work.completion.is_none() => {
+                work.document.as_deref().map(|name| (name, head))
+            }
+            _ => None,
+        };
+        // A work record and its readable note share a revision. An ordinary
+        // note write must never silently discard the delivery history.
+        if base > 0
+            && tx
+                .prepare_cached("SELECT 1 FROM work_records WHERE key=?1 AND revision=?2")?
+                .exists(params![key, base])?
+                != matches!(kind, Kind::Work(..))
+        {
+            return Err(Error::ManagedWork);
+        }
         for (note, expected) in std::iter::once((key, base))
+            .chain(link)
             .chain(inputs.iter().copied())
             .chain(guards.iter().map(|s| (s.key.as_str(), s.revision)))
         {
@@ -530,7 +564,13 @@ impl Notes {
                 [note],
                 |row| row.get(0),
             )?;
-            if expected != current {
+            // A receipt may intentionally cover an older document. Guard the
+            // version the owner saw, but pin the version actually delivered.
+            let observed = match kind {
+                Kind::Work(work, Some(head)) if work.document.as_deref() == Some(note) => head,
+                _ => expected,
+            };
+            if observed != current {
                 return Err(Error::Stale(note.to_owned()));
             }
             // An unchanged brief can still depend on a superseded PDF. Recheck
@@ -570,6 +610,24 @@ impl Notes {
                 }
                 match &kind {
                     Kind::Note => (),
+                    Kind::Work(work, _) => {
+                        if base == 0
+                            && let Some((id, turn)) = work.suggested_in
+                        {
+                            let mut saved = tx.prepare_cached(
+                                "SELECT 1 FROM work_records WHERE revision=1
+                                 AND json_extract(data,'$.suggested_in[0]')=?1
+                                 AND json_extract(data,'$.suggested_in[1]')=?2",
+                            )?;
+                            if saved.exists(params![id, turn as i64])? {
+                                return Err(Error::Stale("task suggestion".into()));
+                            }
+                        }
+                        tx.execute(
+                            "INSERT INTO work_records (key,revision,data) VALUES (?1,?2,?3)",
+                            params![key, next, serde_json::to_string(work).unwrap()],
+                        )?;
+                    }
                     Kind::Passage(..) => {
                         // Keep the existing evidence and page links. The original
                         // writing instructions belong only to the earlier article.

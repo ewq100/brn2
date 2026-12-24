@@ -18,7 +18,7 @@ mkdir "$HOME"
 "$pkg/install"
 bin="$HOME/.local/bin/brn2"
 codesign --verify --strict --all-architectures "$bin"
-python3 scripts/check-terminal.py "$bin" "$pkg/examples/order.eml"
+python3 scripts/check-terminal.py "$bin" "$pkg/examples/order.eml" "$pkg"
 "$bin" init
 "$bin" import Sample "$pkg/examples/order.eml"
 "$bin" render Sample-pdf-1 2 "$tmp/scan.png"

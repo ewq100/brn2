@@ -169,6 +169,7 @@ impl App<'_> {
     pub(super) fn chat_command(&mut self, c: char) -> Result<(), Failure> {
         let chat = &self.chat.history;
         match c {
+            'm' => self.open_work(None)?,
             'p' => self.picker = Some(Picker::chat_actions(self)),
             'x' if self.pending.is_some() => self.progress.cancel.store(true, Ordering::Release),
             'l' => self.open_links()?,
@@ -199,6 +200,11 @@ impl App<'_> {
                         t.proposal
                             .as_ref()
                             .map(|p| (i, format!("{} · {}  {}", i + 1, p.key, p.reason)))
+                            .or_else(|| {
+                                t.task
+                                    .as_ref()
+                                    .map(|p| (i, format!("{} · Task  {}", i + 1, p.step)))
+                            })
                     })
                     .unzip();
                 match indices.as_slice() {

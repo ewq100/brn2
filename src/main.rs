@@ -39,10 +39,15 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 tui [CAPTURE_DIR]
   brn2 shell
   brn2 resume
+  brn2 work [list | show KEY | history KEY]
+  brn2 work add KEY STEP [--waiting NAME] [--by YYYY-MM-DD] [--document KEY]
+  brn2 work edit KEY BASE STEP [same options as add]
+  brn2 work done KEY BASE [--on DATE] [--version REV] [--evidence KEY REV] [--note TEXT]
+  brn2 work reopen|cancel KEY BASE [REASON]
   brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
   brn2 chat AGENT [OPTIONS] [only KEY... | resume ID]  (macOS, saved locally, library scope by default)
   brn2 chats [ID]  (list or read saved conversations)
-  brn2 apply ID TURN  (apply one reviewed chat suggestion, turns start at 1)
+  brn2 apply ID TURN  (accept one reviewed edit or open task, turns start at 1)
   brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
   brn2 article AGENT [OPTIONS] KEY SOURCE...  (macOS, instructions from stdin)
   brn2 fact-check AGENT [OPTIONS] KEY [REV]  (macOS, read only)
@@ -94,6 +99,7 @@ fn positive(number: &str) -> Result<usize, Failure> {
 
 fn storage(err: notes::Error) -> Failure {
     match err {
+        notes::Error::ManagedWork => (2, "input", "Use My work to change a tracked item.".into()),
         notes::Error::CorruptOriginal => {
             (1, "storage", "Original file failed its checksum.".into())
         }
@@ -130,6 +136,9 @@ fn attention(db: &Notes) -> Result<Value, Failure> {
 
 fn note_json(key: &str, note: notes::Note) -> Value {
     let mut result = json!({"key":key, "revision":note.revision, "text":note.text});
+    if let Some(status) = note.work_status {
+        result["work_status"] = json!(status);
+    }
     if let Some(pdf) = note.pdf {
         result["pdf"] = json!({"attachment":pdf.attachment,"pages":pdf.pages});
     }
@@ -178,6 +187,18 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let mut db = open()?;
             let mut chat = db.conversation(revision(id)?).map_err(storage)?;
             let index = positive(turn)? - 1;
+            if let Some(draft) = chat.turns.get(index).and_then(|t| t.task.as_ref()) {
+                let work = draft.to_work(chat.id, index);
+                let key = db.next_work_key().map_err(storage)?;
+                let observed = work.document.as_ref().and_then(|name| {
+                    chat.turns[index]
+                        .opened
+                        .iter()
+                        .find(|s| &s.key == name)
+                        .map(|s| s.revision)
+                });
+                return Ok(json!(db.record_work(&key, 0, &work, observed)?));
+            }
             let proposal = chat.proposal(index)?.clone();
             let revision = db.apply_passage(&mut chat, &proposal, Some(index))?;
             return Ok(json!({"key":proposal.key,"revision":revision}));
@@ -215,6 +236,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                     .report(json!({})),
             );
         }
+        ("work", _) => return notes::work::run(&mut open()?, args),
         ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
         ("resume", []) => {
             let mut db = open()?;
@@ -223,9 +245,12 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 Err(notes::Error::Missing) => Value::Null,
                 Err(e) => return Err(storage(e)),
             };
-            return Ok(
-                json!({"brief":brief, "attention": attention(&db)?, "recent":summary(db.recent().map_err(storage)?)}),
-            );
+            let mut result = json!({"brief":brief, "attention": attention(&db)?, "recent":summary(db.recent().map_err(storage)?)});
+            let work = db.work_list().map_err(storage)?;
+            if !work.is_empty() {
+                result["work"] = notes::work::summary(&work);
+            }
+            return Ok(result);
         }
         ("backup" | "recover", [other]) if !other.is_empty() => {
             let other = Path::new(other);
@@ -413,8 +438,10 @@ fn dispatch(args: &[String]) -> Result<Option<Value>, Failure> {
         }
         _ => {}
     }
-    let creating =
-        command == "recover" || (explicit && matches!(command, "import" | "save" | "inbox"));
+    let creating = command == "recover"
+        || (explicit
+            && (matches!(command, "import" | "save" | "inbox")
+                || (command == "work" && args.first().is_some_and(|s| s == "add"))));
     if !creating && !dir.join("brn2.sqlite3").is_file() {
         return Err((
             4,

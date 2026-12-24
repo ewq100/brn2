@@ -224,6 +224,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         );
     } else if app.page == Page::Linked {
         let origin = match app.trail.as_slice() {
+            trail if app.work.depth == Some(trail.len().saturating_sub(1)) => "My work",
             [visit] if visit.from == Page::Chat => "chat",
             [visit] if visit.from == Page::Answer => "answer",
             [.., previous, _] => &previous.link.key,
@@ -236,8 +237,13 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             &back
         };
         let mut actions = vec![(Char('l'), "l", "Links"), (Esc, "Esc", back)];
-        if app.edit_from_link() {
-            actions.push((Char('e'), "e", "Edit"));
+        if app.work.depth.is_none() && app.reader_note().is_some_and(|n| n.work_status.is_some()) {
+            actions.push((Char('e'), "e", "View task"));
+        } else if app.work.depth.is_none() {
+            if app.edit_from_link() {
+                actions.push((Char('e'), "e", "Edit"));
+            }
+            actions.push((Char('T'), "T", "Tasks"));
         }
         shortcuts(frame, app, area, &actions);
     } else if app.page == Page::History {
@@ -337,7 +343,10 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         } else {
             items.push((Char('i'), "i", "Import"));
         }
-        if app.note.is_some() {
+        if app.note.as_ref().is_some_and(|n| n.work_status.is_some()) {
+            items.push((Char('e'), "e", "View task"));
+            items.push((Char(' '), "Space", "Mark"));
+        } else if app.note.is_some() {
             items.extend([
                 (Char(' '), "Space", "Mark"),
                 (Char('w'), "w", "Write article"),
@@ -346,7 +355,18 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         }
         shortcuts(frame, app, area, &items);
     }
-    if app.page == Page::Linked {
+    if app.page == Page::Linked && app.work.depth.is_some() {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[
+                (Down, "↓", "Scroll"),
+                (Char('1'), "1", "My work"),
+                (Char('m'), "m", "Markdown"),
+            ],
+        );
+    } else if app.page == Page::Linked {
         shortcuts(
             frame,
             app,
@@ -422,11 +442,24 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::ChatActions => "Conversation",
         Kind::Chats(_) => "Resume a conversation",
         Kind::Documents => "Edit a document",
+        Kind::WorkNote(_)
+            if app
+                .work
+                .form
+                .as_ref()
+                .is_some_and(|f| f.mode == super::super::work::Mode::Complete) =>
+        {
+            "Choose evidence"
+        }
+        Kind::WorkNote(_) => "Choose document",
+        Kind::WorkVersion(_) => "Version covered",
+        Kind::FindWork(_) => "Find work",
         Kind::Passages { .. } => "Choose a passage",
-        Kind::Suggestions(_) => "Review a suggested edit",
+        Kind::Suggestions(_) => "Review a suggestion",
         Kind::Scope => "Scope · changing starts fresh",
         Kind::Open => "Open note",
         Kind::Evidence => "Toggle evidence",
+        Kind::Links(_) if app.in_work() => "Documents & evidence",
         Kind::Links(_) if app.page == Page::Chat => "Sources · newest first",
         Kind::Links(_) if app.page == Page::Answer => "Opened notes",
         Kind::Links(_) => "Links & backlinks",
@@ -499,7 +532,13 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         app.targets.push((rect, Target::Choice(index)));
         if let Some(link) = picker.link_at(index) {
-            let (direction, color) = if matches!(app.page, Page::Answer | Page::Chat) {
+            let (direction, color) = if app.in_work() {
+                if link.revision == link.current {
+                    ("Latest", MINT)
+                } else {
+                    ("Recorded", GOLD)
+                }
+            } else if matches!(app.page, Page::Answer | Page::Chat) {
                 ("Opened", SKY)
             } else if link.incoming {
                 ("← Backlink", LILAC)

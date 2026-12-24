@@ -42,8 +42,13 @@ def exercise(index):
         assert brn("search", f"Customer {(index + 1):03}")["matches"] == []
         brn("save", "Brief", "0", "--if-current", key, "1", text="Check the date.")
         brn("save", "Reply", "0", "--if-current", "Brief", "1", text="Waiting.")
+        brn("work", "add", "Order check", "Review the order", "--document", key)
+        done = brn("work", "done", "Order check", "1", "--version", "1",
+                   "--note", f"Checked customer {index:03} against the scanned form.")
+        assert done["status"] == "done"
         message.write_bytes(raw.replace(b"15 November", b"19 November"))
         assert brn("inbox")["documents"][0]["revision"] == 2
+        assert brn("work", "show", "Order check")["changed_sources"] == [key]
         assert brn("read", "Reply")["stale_inputs"][0]["stale_source"] is True
         assert brn("save", "Brief", "0", text="Late edit", status=3)["error"] == "stale"
         message.unlink()
@@ -52,6 +57,14 @@ def exercise(index):
         brn("backup", "Backup")
         restored = ["--data-dir", "Recovered"]
         brn(*restored, "recover", "Backup")
+        pending = brn(*restored, "work")
+        assert pending["outstanding"] == 1
+        task = pending["items"][0]
+        assert task["status"] == "review" and task["document_revision"] == 2
+        assert task["completion"] == done["completion"]
+        brn(*restored, "work", "reopen", "Order check", "2", "Replacement order")
+        assert brn(*restored, "work", "show", "Order check")["status"] == "mine"
+        assert brn("work", "show", "Order check")["status"] == "review"
         for directory in ("Backup", "Recovered", "Recovered/Inbox"):
             assert (root / directory).stat().st_mode & 0o077 == 0
         assert brn(*restored, "inbox")["imported"] == []

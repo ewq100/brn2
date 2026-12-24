@@ -11,6 +11,25 @@ Run the release checks, record the changes here and tag the tested commit
 as `vMAJOR.MINOR.PATCH`. Keep published tags fixed. During development
 include the commit from `git rev-parse --short HEAD` in bug reports.
 
+## 0.5.0 · 24 December 2026
+
+- **My work** shows what you owe, who owes the next step, follow-up
+  dates and evidence to review. Click **Tasks** on a document to see
+  related work. **F2** opens and closes the list over your draft.
+- Ask Codex or Kiro to propose a task. Review the person, wording, date
+  and document before saving. A suggestion can be accepted once.
+  `apply ID TURN` now accepts a task as well as a passage edit.
+- Record a completion with your own account, a receipt or both. Pin the
+  version delivered. Changed evidence brings the task back for review.
+  Compare versions, correct the record, reopen it or cancel the task.
+- The Mac package includes double-click launchers for your personal
+  library and a separate demo. Run `brn2 work` to list tasks from the CLI.
+- Back up and reopen an existing library normally. BRN adds a
+  `work_records` table and keeps earlier notes unchanged. Use 0.5.0 or
+  later to edit tracked tasks. Older builds only understand their text.
+  Library-scope chat now includes an outstanding count and up to 30 task
+  keys and statuses. Restricted chats keep their selected scope.
+
 ## 0.4.0 · 24 December 2026
 
 - Edit a passage without leaving the conversation. Start with **Ctrl+E**

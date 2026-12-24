@@ -109,7 +109,16 @@ impl App<'_> {
             && !self.reading
             && self.query.is_none();
         self.inbox_changed |= changed;
-        if self.review.is_some() {
+        if changed
+            && self.in_work()
+            && self.work.form.is_some()
+            && self.picker.is_none()
+            && self.warning.is_none()
+            && self.notice.is_empty()
+        {
+            self.notice = "Inbox updated. New files are available.".into();
+        }
+        if self.review.is_some() || self.work.depth.is_some() {
             return Ok(());
         }
         if self.page == Page::Chat && changed {

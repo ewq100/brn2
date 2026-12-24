@@ -7,6 +7,9 @@ pub(super) enum Kind {
     Scope,
     Chats(Vec<i64>),
     Documents,
+    WorkNote(Vec<super::notes::work::Source>),
+    WorkVersion(Vec<i64>),
+    FindWork(Vec<String>),
     Passages {
         key: String,
         revision: i64,
@@ -28,7 +31,7 @@ pub(super) struct Picker {
 
 impl Picker {
     pub fn chat_actions(app: &App) -> Self {
-        let mut actions = vec![];
+        let mut actions = vec![('m', "My work · tasks and follow-ups")];
         if !app.chat.history.turns.is_empty() {
             actions.extend([
                 ('l', "Inspect opened sources"),
@@ -39,7 +42,7 @@ impl Picker {
             actions.push(('x', "Stop agent"));
         } else {
             if app.chat.history.turns.iter().any(|t| t.pending()) {
-                actions.push(('q', "Review suggested edits"));
+                actions.push(('q', "Review suggestions"));
             }
             if app
                 .chat
@@ -86,6 +89,7 @@ impl Picker {
     pub fn commands(app: &App) -> Self {
         let mut items = vec![
             ('Q', "Ask BRN · return to conversation"),
+            ('W', "My work · tasks and follow-ups"),
             ('@', "Open a note"),
             ('/', "Search all text"),
             ('c', "Capture a note"),
@@ -116,6 +120,7 @@ impl Picker {
         if app.note.is_some() || app.page == Page::Linked {
             if app.reader_note().is_some() {
                 items.push(('l', "Browse links and backlinks"));
+                items.push(('T', "Tasks for this document"));
             }
             if cfg!(target_os = "macos") && app.reader_note().is_some_and(|n| n.pdf.is_some()) {
                 items.push(('v', "View PDF in Preview"));
@@ -142,7 +147,9 @@ impl Picker {
                 ('h', "Revision history"),
                 (' ', "Mark or unmark evidence"),
             ]);
-            if matches!(app.page, Page::Note | Page::Sources) {
+            if app.reader_note().is_some_and(|n| n.work_status.is_some()) {
+                items.push(('e', "View task in My work"));
+            } else if matches!(app.page, Page::Note | Page::Sources) {
                 items.extend([('e', "Edit note"), ('r', "Review evidence and revise")]);
             }
         }
@@ -233,6 +240,8 @@ impl Picker {
     pub fn edit(&mut self, code: KeyCode) {
         let last = self.matches.len().saturating_sub(1);
         match code {
+            Home if self.filter.text.is_empty() => self.selected = 0,
+            End if self.filter.text.is_empty() => self.selected = last,
             Up => self.selected = self.selected.checked_sub(1).unwrap_or(last),
             Down | Tab => {
                 self.selected = if self.selected >= last {

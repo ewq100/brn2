@@ -130,6 +130,7 @@ fn passages(text: &str) -> Vec<Range<usize>> {
 impl App<'_> {
     pub(super) fn edit_from_link(&self) -> bool {
         self.page == Page::Linked
+            && self.work.depth.is_none()
             && self.pending.is_none()
             && self
                 .trail
@@ -229,6 +230,9 @@ impl App<'_> {
         }
         let p = match i {
             Some(i) => {
+                if self.chat.history.turns[i].task.is_some() {
+                    return self.review_task(i);
+                }
                 let p = self.chat.history.proposal(i)?;
                 if let Some(revision) = self.chat.history.turns[i].applied {
                     return self.follow(self.opened_link(&p.key, revision)?);
@@ -370,6 +374,7 @@ impl App<'_> {
                         self.page = Page::Chat;
                         self.trail.clear();
                         self.inbox_changed = true;
+                        self.work.reload(&self.db, None)?;
                         self.notice = format!("{action} {} · v{revision}", p.key);
                     }
                     Err((3, _, _)) => {

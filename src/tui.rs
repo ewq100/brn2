@@ -11,6 +11,7 @@ mod preview;
 mod review;
 mod search;
 mod view;
+mod work;
 use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell, storage};
 use input::Input;
 use picker::{Kind, Picker};
@@ -107,6 +108,7 @@ struct App<'a> {
     note: Option<notes::Note>,
     page: Page,
     chat: chat::Chat,
+    work: work::Desk,
     review: Option<review::Review>,
     reading: bool,
     picker: Option<Picker>,
@@ -169,6 +171,7 @@ impl<'a> App<'a> {
             note: None,
             page: Page::Note,
             chat: chat::Chat::new(Default::default()),
+            work: work::Desk::default(),
             review: None,
             reading: false,
             picker: None,
@@ -221,6 +224,7 @@ impl<'a> App<'a> {
     }
 
     fn reload(&mut self, prefer: Option<&str>) -> Result<(), Failure> {
+        self.work.reload(&self.db, None)?;
         self.inbox_changed = false;
         let (mut keys, count) = if let Some(q) = &self.query {
             (
@@ -620,6 +624,10 @@ impl<'a> App<'a> {
         if let Some(picker) = &mut self.picker {
             picker.filter.insert(&text.replace(['\n', '\t'], " "));
             picker.refilter();
+        } else if self.in_work() {
+            if let Some(form) = self.work.form.as_mut() {
+                form.paste(&text);
+            }
         } else if let Some(review) = &mut self.review {
             if review.editing {
                 review.input_mut().insert(&text);
@@ -637,7 +645,7 @@ impl<'a> App<'a> {
     }
 
     fn can_quit(&mut self) -> bool {
-        let editing = self.review.as_ref().is_some_and(review::Review::dirty);
+        let editing = self.review.as_ref().is_some_and(review::Review::dirty) || self.work.dirty();
         if (!self.unsaved_capture() && self.chat.draft.text.is_empty() && !editing)
             || self.warning == Some(Warning::Quit)
         {
@@ -718,6 +726,13 @@ impl<'a> App<'a> {
             }
             Kind::Scope => self.set_scope(picker.matches[picker.selected], name),
             Kind::Documents => self.choose_passage(name, None)?,
+            Kind::WorkNote(sources) => {
+                self.choose_work_note(sources[picker.matches[picker.selected]].clone(), name)
+            }
+            Kind::WorkVersion(versions) => {
+                self.choose_work_version(versions[picker.matches[picker.selected]])
+            }
+            Kind::FindWork(keys) => self.select_work(&keys[picker.matches[picker.selected]])?,
             Kind::Passages {
                 key,
                 revision,
@@ -786,6 +801,20 @@ impl<'a> App<'a> {
             if self.picker.is_some() {
                 return Ok(Some(KeyEvent::from(if down { Down } else { Up })));
             }
+            if self.in_work() {
+                return Ok(Some(KeyEvent::from(
+                    if self.work.detail
+                        || self.work.history.is_some()
+                        || matches!(target, Some(Target::Reader | Target::WorkSource { .. }))
+                    {
+                        if down { PageDown } else { PageUp }
+                    } else if down {
+                        Down
+                    } else {
+                        Up
+                    },
+                )));
+            }
             if let Some(work) = self.review.as_mut() {
                 work.scroll = if down {
                     work.scroll.saturating_add(3)
@@ -817,8 +846,14 @@ impl<'a> App<'a> {
             }
         } else if event.kind == MouseEventKind::Down(MouseButton::Right)
             && cfg!(target_os = "macos")
-            && matches!(target, Some(Target::Editor(..)))
+            && matches!(
+                target,
+                Some(Target::Editor(..) | Target::Work(work::Action::Focus(..)))
+            )
         {
+            if let Some((rect, Target::Work(action))) = hit {
+                self.work_action(action, event.column - rect.x)?;
+            }
             if let Some(text) = clipboard::paste() {
                 self.paste(&text);
             } else {
@@ -827,6 +862,10 @@ impl<'a> App<'a> {
         } else if event.kind == MouseEventKind::Down(MouseButton::Left) {
             match target {
                 Some(Target::Key(key)) => return Ok(Some(key.into())),
+                Some(Target::Work(action)) => {
+                    self.work_action(action, event.column - hit.unwrap().0.x)?
+                }
+                Some(Target::WorkSource { entry, proof }) => self.inspect_work(proof, entry)?,
                 Some(Target::Control(c)) => {
                     return Ok(Some(KeyEvent::new(Char(c), KeyModifiers::CONTROL)));
                 }
@@ -895,6 +934,14 @@ impl<'a> App<'a> {
         }
         if self.review.is_some() {
             self.review_key_event(key, width, warning)?;
+            return Ok(None);
+        }
+        if self.in_work() {
+            self.work_key(key, width, warning)?;
+            return Ok(None);
+        }
+        if code == F(2) && self.prompt.is_none() {
+            self.open_work(None)?;
             return Ok(None);
         }
         if self.page == Page::Chat {
@@ -1021,7 +1068,16 @@ impl<'a> App<'a> {
             self.follow_hit = false;
         }
         match code {
+            Char('@' | 'Q' | ':' | 'W' | 'T') if self.work.depth.is_some() => {
+                self.notice = "Return to My work with Esc.".into();
+            }
+            Char('p') if ctrl && self.work.depth.is_some() => self.open_links()?,
             Char('Q') => self.open_chat(),
+            Char('T') => self.related_work()?,
+            Char('W') => self.open_work(None)?,
+            Char('e') if self.reader_note().is_some_and(|n| n.work_status.is_some()) => {
+                self.open_work(None)?
+            }
             Char(':') => self.picker = Some(Picker::commands(self)),
             Char('p') if ctrl => self.picker = Some(Picker::commands(self)),
             Char('@') => {
@@ -1030,7 +1086,7 @@ impl<'a> App<'a> {
             Char('l') => self.open_links()?,
             Esc | Backspace if self.page == Page::Linked => self.return_from_link(),
             Char('1') if self.page == Page::Linked => {
-                self.trail.truncate(1);
+                self.trail.truncate(self.work.depth.unwrap_or(0) + 1);
                 self.return_from_link();
             }
             Char('1') if self.note.is_some() => self.show(Page::Note),
@@ -1340,7 +1396,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
                 if app.preview.ready() {
                     break None;
                 }
-                if app.check_inbox() {
+                if app.check_inbox() || app.check_work() {
                     drag = None;
                     break None;
                 }
@@ -1366,7 +1422,9 @@ fn run(app: &mut App) -> std::io::Result<()> {
                                 app.target(mouse),
                                 Some((
                                     _,
-                                    view::Target::Citation(..) | view::Target::SuggestionReview(_)
+                                    view::Target::Citation(..)
+                                        | view::Target::SuggestionReview(_)
+                                        | view::Target::WorkSource { .. }
                                 ))
                             ) {
                                 let click = MouseEvent {
@@ -1396,6 +1454,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
                                 Some((
                                     _,
                                     view::Target::Reader
+                                        | view::Target::WorkSource { .. }
                                         | view::Target::Citation(..)
                                         | view::Target::SuggestionReview(_)
                                 ))
@@ -1431,7 +1490,8 @@ fn run(app: &mut App) -> std::io::Result<()> {
                 if app.prompt.is_some()
                     || app.picker.is_some()
                     || app.page == Page::Chat
-                    || app.review.is_some() =>
+                    || app.review.is_some()
+                    || app.in_work() =>
             {
                 app.paste(&text);
                 continue;
@@ -1441,6 +1501,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
         if (key.code == Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
             || (key.code == Char('q')
                 && app.page != Page::Chat
+                && !app.in_work()
                 && app.review.is_none()
                 && app.prompt.is_none()
                 && app.picker.is_none())

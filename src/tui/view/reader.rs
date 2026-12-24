@@ -3,7 +3,16 @@ use ratatui::widgets::{BorderType, Scrollbar, ScrollbarState};
 use similar::{ChangeTag, DiffTag, TextDiff};
 use unicode_segmentation::UnicodeSegmentation;
 
-const HELP: &str = "NAVIGATE
+const HELP: &str = "MY WORK
+F2              Tasks and follow-ups · F2 again returns
+T               See or add tasks for this document
+n / e / d       Add, edit or record completion
+Tab             Switch filters or move to the next field
+l / h           Compare evidence or see task history
+v / p           View the document or receipt on record
+Ctrl S / Esc    Save a form or go back
+
+NAVIGATE
 :   Ctrl P      Search commands
 @               Open a note by name
 b               Hide or show the sidebar
@@ -112,6 +121,12 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             let rect = Rect::new(x, inner.y, 9, 1);
             frame.render_widget(Line::from(vec![" l ".fg(SKY), "Links ".fg(MUTED)]), rect);
             app.targets.push((rect, Target::Key(Char('l'))));
+            x += 10;
+        }
+        if app.reader_note().is_some() && x + 9 <= inner.right() {
+            let rect = Rect::new(x, inner.y, 9, 1);
+            frame.render_widget(Line::from(" T Tasks ".fg(MINT).bold()), rect);
+            app.targets.push((rect, Target::Key(Char('T'))));
         }
         let pad = if area.height >= 13 { 2 } else { 1 };
         inner.y += pad;

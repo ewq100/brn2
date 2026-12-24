@@ -54,13 +54,16 @@ impl Conversation {
 
 impl Note {
     pub fn editable(&self) -> bool {
-        self.pdf.is_none() && self.hash.is_none()
+        self.pdf.is_none() && self.hash.is_none() && self.work_status.is_none()
     }
 }
 
 impl Proposal {
     pub fn range(&self, note: &Note) -> Result<std::ops::Range<usize>, Failure> {
         if !note.editable() {
+            if note.work_status.is_some() {
+                return Err(crate::storage(super::Error::ManagedWork));
+            }
             return Err(invalid(
                 "Email and PDF originals are read-only. Edit a note instead.",
             ));
@@ -133,7 +136,8 @@ impl Notes {
             "SELECT key FROM (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
              LEFT JOIN mail_sources USING (key,revision)
              LEFT JOIN pdf_documents USING (key,revision)
-             WHERE mail_sources.key IS NULL AND pdf_documents.key IS NULL ORDER BY key",
+             LEFT JOIN work_records USING (key,revision)
+             WHERE mail_sources.key IS NULL AND pdf_documents.key IS NULL AND work_records.key IS NULL ORDER BY key",
         )?;
         Ok(stmt
             .query_map([], |row| row.get(0))?
