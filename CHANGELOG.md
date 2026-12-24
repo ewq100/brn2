@@ -40,6 +40,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
   if a later change prevents saving. Press **E** for an external editor.
 - **Save my words** keeps your own message as a note. **Save draft as
   a note** works before you send anything. Both work offline.
+- Accented names work across Mac filenames, searches and clients that
+  encode the same letters differently. Citations keep the saved name.
 - **By date** finds the newest or oldest matching note, or the ones
   you saved on a particular day. A whole-library chat can do this too.
 - **Past versions** finds old wording even when the current note no longer

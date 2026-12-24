@@ -119,7 +119,7 @@ impl Notes {
         query: &str,
         scope: Option<&super::ChatScope>,
     ) -> Result<Vec<Match>, Error> {
-        let needle = query.trim().to_lowercase();
+        let needle = crate::text::fold(query.trim());
         let scope = scope.map(|scope| serde_json::to_string(scope).unwrap());
         if needle.is_empty() {
             let mut stmt = self.0.prepare(

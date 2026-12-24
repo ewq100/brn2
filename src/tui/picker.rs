@@ -434,7 +434,7 @@ impl Picker {
             };
             return Ok(());
         }
-        let needle = self.filter.text.trim().to_lowercase();
+        let needle = crate::text::fold(self.filter.text.trim());
         if let Kind::Chats {
             locations,
             quote_in,
@@ -458,7 +458,7 @@ impl Picker {
         }
         let mut scored = vec![];
         for (i, (name, _)) in self.entries.iter().enumerate() {
-            let lower = name.to_lowercase();
+            let lower = crate::text::fold(name);
             // Prefer exact names, prefixes and substrings over scattered letters.
             let score = if lower == needle {
                 (0, 0)
@@ -554,7 +554,7 @@ impl App<'_> {
                 quote_in,
             } => {
                 let (id, turn) = locations[i];
-                let needle = picker.filter.text.trim().to_lowercase();
+                let needle = crate::text::fold(picker.filter.text.trim());
                 if quote_in.is_some() {
                     self.quote_chat(id, turn, &needle)?;
                 } else {

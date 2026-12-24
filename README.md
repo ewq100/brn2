@@ -530,7 +530,9 @@ cargo run -q --frozen -- --data-dir "$demo" read delivery
 The last read returns the 22nd at revision 3. Revision 2 remains recoverable.
 The base revision is the one you last saw, with zero for a new note.
 
-Search ignores case. For example, `brn2 search 'Ada Rask' Caldera` finds
+Search ignores case. Accented words such as “Põhja” also match when the
+accent and the letter are stored separately. BRN keeps the original
+spelling of the name and text. For example, `brn2 search 'Ada Rask' Caldera` finds
 current notes that contain both the phrase “Ada Rask” and “Caldera”.
 Each clue can appear in the name or anywhere in the text. In the Library,
 try a phrase first. If nothing matches, click **Try all words** and use

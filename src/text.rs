@@ -1,8 +1,25 @@
 use std::ops::Range;
+use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 use unicode_segmentation::UnicodeSegmentation;
 
-// Search uses the same lowercase substring rule as Notes::search. Lowercasing
-// can change UTF-8 lengths, so map hits back to whole displayed graphemes.
+// Only search text is composed. A key, link, quote or saved body always
+// keeps its original bytes, including decomposed names from macOS.
+pub fn fold(text: &str) -> String {
+    let lower = text.to_lowercase();
+    if lower.is_ascii() || is_nfc_quick(lower.chars()) == IsNormalized::Yes {
+        lower
+    } else {
+        lower.nfc().collect()
+    }
+}
+
+// Keep literal ASCII fragments, even inside a decomposed grapheme.
+pub fn comparison(unicode: bool) -> fn(&str) -> String {
+    if unicode { fold } else { str::to_lowercase }
+}
+
+// Both lowercasing and composition change UTF-8 lengths. Map each hit
+// back to whole displayed graphemes.
 pub fn ranges(line: &str, query: &str) -> Vec<Range<usize>> {
     find(line, query, usize::MAX)
 }
@@ -15,7 +32,8 @@ fn find(line: &str, query: &str, limit: usize) -> Vec<Range<usize>> {
     if query.is_empty() {
         return vec![];
     }
-    let lower = line.to_lowercase();
+    let compare = comparison(!query.is_ascii());
+    let lower = compare(line);
     let mut hits = lower.match_indices(query).peekable();
     if hits.peek().is_none() {
         return vec![];
@@ -27,7 +45,12 @@ fn find(line: &str, query: &str, limit: usize) -> Vec<Range<usize>> {
     let mut offset = 0;
     let mut start = 0;
     for (i, g) in line.grapheme_indices(true) {
-        let next = offset + g.to_lowercase().len();
+        let next = offset
+            + if g.is_ascii() {
+                g.len()
+            } else {
+                compare(g).len()
+            };
         while let Some(&(at, _)) = hits.peek() {
             if at >= next {
                 break;
@@ -55,6 +78,9 @@ fn find(line: &str, query: &str, limit: usize) -> Vec<Range<usize>> {
 // byte offsets. Bound excerpts without cutting a UTF-8 character.
 pub fn excerpt(text: &str, needle: &str, before: usize, after: usize) -> Option<String> {
     let hit = first(text, needle)?;
+    if text.chars().nth(before.saturating_add(after)).is_none() {
+        return Some(text.to_owned());
+    }
     let start = text[..hit.start]
         .char_indices()
         .rev()

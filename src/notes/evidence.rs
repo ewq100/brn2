@@ -532,6 +532,32 @@ mod tests {
     }
 
     #[test]
+    fn equivalent_names_cannot_cross_the_selection_or_resolve_an_ambiguous_request() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        let a = "A\u{30a}";
+        let b = "Å";
+        db.0.execute(
+            "INSERT INTO revisions VALUES (?1,1,'first'),(?2,1,'second')",
+            (a, b),
+        )
+        .unwrap();
+        let mut both = db.snapshot(&[a.into(), b.into()]).unwrap();
+        let read =
+            |s: &mut crate::scope::Scope, k: &str| db.library_tool(s, "read", &json!({"keys":[k]}));
+        assert!(read(&mut both, "Å").get("error").is_some());
+        assert!(both.opened.is_empty());
+        assert_eq!(read(&mut both, b)["notes"][0]["text"], "second");
+        let mut one = db.snapshot(&[a.into()]).unwrap();
+        assert!(read(&mut one, "å").get("error").is_some());
+        assert!(read(&mut one, "A").get("error").is_some());
+        let opened = read(&mut one, b);
+        assert_eq!(opened["notes"][0]["text"], "first");
+        assert_eq!(opened["notes"][0]["key"], a);
+        assert_eq!(one.opened.keys().collect::<Vec<_>>(), [a]);
+    }
+
+    #[test]
     fn save_order_and_day_filter_respect_the_question_snapshot_and_scope() {
         let home = tempfile::tempdir().unwrap();
         let db = Notes::open(home.path()).unwrap();

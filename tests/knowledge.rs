@@ -10,6 +10,33 @@ use std::process::{Command, Stdio};
 const FIRST: &str = "# Delivery\n\nConfirmed for 22 November [[report@1]].";
 const NEXT: &str = "# Delivery\n\nMoved to 30 November [[report@2]].";
 
+#[test]
+fn client_composed_a_name_but_the_read_citation_and_kept_article_use_the_saved_key() {
+    let w = Workspace::new();
+    let key = "Po\u{303}hja cafe\u{301}";
+    w.run(&["save", key, "0"], "Locker Z-518.", 0);
+    w.run(&["save", "Pohja cafe", "0"], "Wrong locker.", 0);
+    let (turn, _, evidence) = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Põhja café"],
+        "Põhja café uses Z-518 [[Põhja café@1]].",
+        0,
+        None,
+    );
+    assert!(evidence.contains("Z-518") && !evidence.contains("Wrong locker"));
+    assert_eq!(
+        turn["answer"],
+        format!("Põhja café uses Z-518 [[{key}@1]].")
+    );
+    assert_eq!(turn["opened"], json!([{"key":key,"revision":1}]));
+    w.run(&["keep", "1", "1", "Locker"], "", 0);
+    assert_eq!(
+        w.run(&["sources", "Locker"], "", 0)["inputs"][0]["key"],
+        key
+    );
+}
+
 fn write_article(w: &Workspace, answer: &str, status: i32) -> Value {
     run(w, answer, status, None)
 }

@@ -45,6 +45,17 @@ cited the code SX72. The same fixture took 10 and 15 seconds respectively.
 filenames. Both again opened one record, with the right answer and citation
 in 8 and 13 seconds. Timings are individual observations on one Mac.
 
+## Can both clients cite an accented name?
+
+We saved “Põhja café” with separate accent marks, alongside a distinct
+“Pohja cafe” with a different locker. The question used composed letters.
+After search found the note, Codex could read it. Kiro returned the name
+in a different encoding and repeatedly got “unavailable”. BRN now accepts
+an equivalent Unicode spelling for a unique match within the selection.
+An exact name takes priority. Fresh runs with each client found Z-518,
+opened only the intended note and cited its stored name. Keeping and
+reopening each answer preserved that exact dependency.
+
 ## Does a correction survive a manual edit and a follow-up?
 
 The supplier reply initially promised 22 November. In BRN we reviewed an

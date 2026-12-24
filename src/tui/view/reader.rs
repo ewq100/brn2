@@ -362,7 +362,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         if !find.terms.is_empty() {
             let info = if find.hits > 0 {
                 format!("Match {}/{}", find.hit + 1, find.hits)
-            } else if find.terms.iter().any(|q| key.to_lowercase().contains(q)) {
+            } else if find.terms.iter().any(|q| search::fold(key).contains(q)) {
                 "Name match".into()
             } else {
                 "No match".into()

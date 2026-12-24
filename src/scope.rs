@@ -4,6 +4,7 @@ use crate::search::{self, Order, Versions};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use unicode_normalization::UnicodeNormalization;
 
 pub const READ_LIMIT: usize = 12;
 const SEARCH_LIMIT: usize = 40;
@@ -142,6 +143,51 @@ impl Scope {
         Some(self.notes.get(key)?.revision)
     }
 
+    // A client may recompose a decomposed name while returning it to us.
+    // Exact bytes win. Compare only the keys in this frozen selection,
+    // with no case folding or accent removal, and reject ambiguous names.
+    fn client_key(&self, requested: &str) -> Option<&str> {
+        if let Some((key, _)) = self.notes.get_key_value(requested) {
+            return Some(key);
+        }
+        let mut matches = self.notes.keys().filter(|key| {
+            !(key.is_ascii() && requested.is_ascii()) && key.nfc().eq(requested.nfc())
+        });
+        let key = matches.next()?;
+        matches.next().is_none().then_some(key)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn opened_key(&self, requested: &str) -> Option<(&str, i64)> {
+        let key = self.client_key(requested)?;
+        Some((key, *self.opened.get(key)?))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn restore_citations(&self, answer: &mut String) {
+        let mut changes = BTreeMap::new();
+        for (requested, revision) in crate::references::in_text(answer) {
+            if let Some(version) = revision
+                && let Some((key, opened)) = self.opened_key(requested)
+                && requested != key
+                && (version == opened
+                    || self.comparison.as_ref().is_some_and(|q| {
+                        q.versions
+                            .iter()
+                            .any(|v| v.key == key && v.revision == version)
+                    }))
+            {
+                changes.insert(
+                    format!("[[{requested}@{version}]]"),
+                    format!("[[{key}@{version}]]"),
+                );
+            }
+        }
+        for (from, to) in changes {
+            *answer = answer.replace(&from, &to);
+        }
+    }
+
     fn open(&self, db: &Connection, key: &str, page: Option<(&str, usize)>) -> Option<Value> {
         let mut note = read(self.note(db, key)?, page)?;
         if let Some(q) = &self.comparison
@@ -184,14 +230,14 @@ impl Scope {
             None => 0,
             Some(value) => usize::try_from(value.as_u64()?).ok()?,
         };
-        let mut terms = vec![query.to_lowercase()];
+        let mut terms = vec![crate::text::fold(query)];
         if let Some(also) = args.get("also") {
             for term in also.as_array()? {
                 let phrase = term.as_str()?;
                 if phrase.trim().is_empty() || terms.len() == 8 {
                     return Some(json!({"error":"Use up to seven nonempty phrases in also."}));
                 }
-                terms.push(phrase.to_lowercase());
+                terms.push(crate::text::fold(phrase));
             }
         }
         let order = match args.get("order") {
@@ -231,7 +277,8 @@ impl Scope {
                     .iter()
                     .enumerate()
                     .filter(|(_, s)| {
-                        let lower = s.to_lowercase();
+                        let compare = crate::text::comparison(terms.iter().any(|q| !q.is_ascii()));
+                        let lower = compare(s);
                         terms.iter().any(|q| lower.contains(q))
                     })
                     .map(|(i, _)| i + 1)
@@ -270,7 +317,7 @@ impl Scope {
                 }
                 let Some(notes) = keys
                     .iter()
-                    .map(|k| self.open(db, k.as_str()?, page))
+                    .map(|k| self.open(db, self.client_key(k.as_str()?)?, page))
                     .collect::<Option<Vec<_>>>()
                 else {
                     return denied;

@@ -317,6 +317,9 @@ pub fn ask_cancellable(
     if !warnings.is_empty() {
         result["warnings"] = json!(warnings);
     }
+    if let Some(Value::String(answer)) = result.get_mut("answer") {
+        scope.restore_citations(answer);
+    }
     if let Some(q) = scope.comparison
         && q.key().is_some_and(|key| scope.opened.contains_key(key))
     {
@@ -351,7 +354,7 @@ fn page(
     if args.as_object().is_none_or(|o| o.len() != 2) || !(1..=i32::MAX as u64).contains(&number) {
         return denied;
     }
-    let Some(&revision) = scope.opened.get(key) else {
+    let Some((key, revision)) = scope.opened_key(key) else {
         return denied;
     };
     let Ok(note) = db.read(key, Some(revision)) else {

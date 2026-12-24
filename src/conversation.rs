@@ -51,18 +51,18 @@ pub fn suggest_task(
         db.check_date(date).map_err(|e| e.2)?;
     }
     if let Some(key) = &task.document {
-        let revision = scope
-            .opened
-            .get(key)
+        let (key, revision) = scope
+            .opened_key(key)
             .ok_or("Read the related document first, or omit it.")?;
         if db
-            .read(key, Some(*revision))
+            .read(key, Some(revision))
             .map_err(|_| "Document unavailable.")?
             .work_status
             .is_some()
         {
             return Err("Choose a note or an imported document.".into());
         }
+        task.document = Some(key.to_owned());
     }
     Ok(task)
 }
@@ -87,12 +87,11 @@ pub fn suggest(
         reason,
     } = serde_json::from_value(args.clone())
         .map_err(|_| "Supply only key, before, after and reason as strings.")?;
-    let base = *scope
-        .opened
-        .get(&key)
+    let (key, base) = scope
+        .opened_key(&key)
         .ok_or("Read the target first. Only opened notes are eligible.")?;
     let note = db
-        .read(&key, Some(base))
+        .read(key, Some(base))
         .map_err(|_| "Cannot read the opened revision.")?;
     if before.trim().is_empty() || reason.trim().is_empty() {
         return Err("Supply the original passage and a reason.".into());
@@ -103,7 +102,7 @@ pub fn suggest(
         .filter(|i| Some(*i) == note.text.rfind(&before))
         .ok_or("Quote a unique passage exactly as written. Include more context if repeated.")?;
     let p = crate::notes::Proposal {
-        key,
+        key: key.to_owned(),
         base,
         offset,
         before,

@@ -1217,6 +1217,36 @@ fn compose_edit_paste_and_resize_without_sending() {
 }
 
 #[test]
+fn canonically_equivalent_clues_point_at_the_original_characters_in_notes_and_chats() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let key = "Po\u{303}hja";
+    let answer = "A\u{30a}lesund · Café · A\u{30a}lesund.";
+    save(&mut app.db, key, 0, answer, &[]);
+    let mut first = chat_exchange();
+    first.answer = answer.into();
+    app.db.remember(&mut app.chat.history, first).unwrap();
+    let results = app.db.recall("ÅLESUND", None).unwrap();
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].preview, answer);
+    press(&mut app, &[Esc, Char('@')]);
+    app.paste("Põhja");
+    press(&mut app, &[Enter, Char('/')]);
+    app.paste("ÅLESUND Cafe\u{301}");
+    press(&mut app, &[Tab, Enter]);
+    assert_eq!(app.key(), Some(key));
+    assert!(draw(&mut app, 90, 22).contains("Match 1/3"));
+    let mut scope = app.db.snapshot(&[key.to_owned()]).unwrap();
+    let result = app.db.library_tool(
+        &mut scope,
+        "search",
+        &serde_json::json!({"query":"PÕHJA","also":["Ålesund","Cafe\u{301}"]}),
+    );
+    assert_eq!(result["matches"][0]["key"], key);
+    assert!(scope.opened.is_empty());
+}
+
+#[test]
 fn unicode_matches_keep_original_byte_boundaries_and_display_style() {
     let text = "İ ÖÖ école e\u{301}";
     let ranges = search::ranges(text, "ö");

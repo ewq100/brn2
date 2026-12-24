@@ -214,7 +214,7 @@ impl App<'_> {
         };
         self.begin_review(p, None, false, note)?;
         if let Some(work) = &mut self.review
-            && let Some(hit) = search::ranges(&work.text.text, &query.trim().to_lowercase()).first()
+            && let Some(hit) = search::first(&work.text.text, &search::fold(query.trim()))
         {
             work.text.place(hit.end..hit.end, 0);
         }

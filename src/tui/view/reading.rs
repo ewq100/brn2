@@ -50,7 +50,7 @@ impl Find {
             terms: terms
                 .iter()
                 .filter(|q| !q.is_empty())
-                .map(|q| q.to_lowercase())
+                .map(|q| search::fold(q))
                 .collect(),
             follow: true,
             ..Self::default()

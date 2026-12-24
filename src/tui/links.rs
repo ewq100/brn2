@@ -112,14 +112,7 @@ impl App<'_> {
             .map(Find::new);
         self.follow(link)?;
         if let Some(find) = words
-            && self
-                .trail
-                .last()
-                .unwrap()
-                .note
-                .text
-                .to_lowercase()
-                .contains(&find.terms[0])
+            && crate::text::fold(&self.trail.last().unwrap().note.text).contains(&find.terms[0])
         {
             self.find = find;
         }

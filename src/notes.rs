@@ -342,7 +342,7 @@ impl Notes {
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<Result<_, _>>()?);
         }
-        let query: Vec<_> = terms.iter().map(|t| t.to_lowercase()).collect();
+        let query: Vec<_> = terms.iter().map(|t| crate::text::fold(t)).collect();
         let matches = crate::search::ranked(
             &self.0,
             &query,

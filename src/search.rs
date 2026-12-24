@@ -135,7 +135,7 @@ pub struct PastMatch {
 }
 
 pub fn past(db: &Connection, terms: &[String]) -> Result<Vec<PastMatch>> {
-    let query: Vec<_> = terms.iter().map(|t| t.to_lowercase()).collect();
+    let query: Vec<_> = terms.iter().map(|t| crate::text::fold(t)).collect();
     let mut matches = Vec::new();
     visit(
         db,
@@ -171,8 +171,9 @@ enum Rank {
 }
 
 fn rank(key: &str, body: &str, terms: &[String]) -> Option<usize> {
-    let name = key.to_lowercase();
-    let body = std::cell::LazyCell::new(|| body.to_lowercase());
+    let compare = crate::text::comparison(terms.iter().any(|q| !q.is_ascii()));
+    let name = compare(key);
+    let body = std::cell::LazyCell::new(|| compare(body));
     let mut score = 0;
     for term in terms {
         score += if name == *term {

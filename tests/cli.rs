@@ -341,6 +341,26 @@ fn failing_to_store_an_input_rolls_back_the_draft() {
 }
 
 #[test]
+fn search_matches_composed_and_decomposed_names_without_changing_originals() {
+    let w = Workspace::new();
+    let dock = "Po\u{303}hja Pier";
+    let text = "Café received the Ålesund order.";
+    w.run(&["save", dock, "0"], text, 0);
+    for query in ["PÕHJA Pier", "Cafe\u{301}", "A\u{30a}lesund"] {
+        assert_eq!(
+            w.run(&["search", query], "", 0)["matches"],
+            json!([{"key":dock,"revision":1}]),
+            "{query}"
+        );
+    }
+    assert_eq!(w.run(&["read", dock], "", 0)["text"], text);
+    assert_eq!(w.run(&["search", "Pohja"], "", 0)["matches"], json!([]));
+    w.run(&["save", dock, "1"], "Café closed.", 0);
+    let hits = w.run(&["search", "--past", "A\u{30a}lesund"], "", 0);
+    assert_eq!(hits["matches"][0]["preview"], text);
+}
+
+#[test]
 fn search_preserves_literal_unicode_and_survives_old_libraries_and_restore() {
     let w = Workspace::new();
     let path = w.dir.path().join("brn2.sqlite3");
