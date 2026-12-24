@@ -344,8 +344,12 @@ impl Notes {
     }
 
     pub fn search(&self, query: &str) -> Result<Vec<(String, i64)>, Error> {
+        self.search_all(&[query.to_owned()])
+    }
+
+    pub fn search_all(&self, terms: &[String]) -> Result<Vec<(String, i64)>, Error> {
         // A blank Library search lists every note. No text is needed.
-        if query.is_empty() {
+        if terms.iter().all(String::is_empty) {
             let mut stmt = self
                 .0
                 .prepare("SELECT key,revision FROM heads ORDER BY key")?;
@@ -353,7 +357,7 @@ impl Notes {
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<Result<_, _>>()?);
         }
-        let query = query.to_lowercase();
+        let query: Vec<_> = terms.iter().map(|t| t.to_lowercase()).collect();
         let mut matches = Vec::new();
         crate::search::visit(&self.0, &query, true, |key, rev, body| {
             if let Some(rank) = crate::search::rank(key, body, &query) {

@@ -70,7 +70,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 render PDF_KEY PAGE NEW_PNG [REV]
   brn2 backup DEST_DIR
   brn2 recover BACKUP_DIR
-  brn2 search TEXT
+  brn2 search TEXT [ALSO...]
   brn2 attention
   brn2 read KEY [REV]
   brn2 sources KEY [REV]
@@ -85,8 +85,8 @@ BASE is the revision you read, or 0 for
 a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
 existing note the text depends on. Read reports stale_inputs if those notes
 change. Restore copies the text and inputs of FROM into a new revision.
-Read changed notes again before retrying. Search matches literal text in
-current note keys and bodies, ignoring case.";
+Read changed notes again before retrying. Search matches all the supplied
+phrases in a current note's key or text, ignoring case.";
 
 type Failure = (u8, &'static str, String);
 
@@ -328,9 +328,9 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     }
     let mut inputs = Vec::new();
     let (base, edit) = match (command, rest) {
-        ("search", []) => {
+        ("search", _) if rest.iter().all(|q| !q.trim().is_empty()) => {
             let mut result = json!({});
-            result["matches"] = summary(open()?.search(key)?);
+            result["matches"] = summary(open()?.search_all(args)?);
             return Ok(result);
         }
         ("inbox", []) => {

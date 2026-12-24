@@ -1203,6 +1203,46 @@ fn review_updates_starts_with_the_first_usable_source_and_returns_to_the_draft()
 }
 
 #[test]
+fn search_for_all_words_then_jump_between_them_and_return_to_an_exact_phrase() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    save(&mut app.db, "First", 0, "Ada Rask\nWest dock", &[]);
+    save(
+        &mut app.db,
+        "Second",
+        0,
+        &format!("Ada Rask\n{}Põhja dock", "Log\n".repeat(75)),
+        &[],
+    );
+    press(&mut app, &[Char('/')]);
+    app.paste("Ada Põhja");
+    let narrow = draw(&mut app, 42, 10);
+    assert!(narrow.contains("All words"), "{narrow}");
+    click_text(&mut app, "All words");
+    assert!(draw(&mut app, 80, 22).contains("Exact phrase"));
+    press(&mut app, &[Enter]);
+    assert_eq!(app.keys, ["Second"]);
+    assert!(draw(&mut app, 85, 22).contains("Match 1/2"));
+    press(&mut app, &[Char(']')]);
+    let tail = draw(&mut app, 85, 22);
+    assert!(
+        tail.contains("Põhja dock") && tail.contains("Match 2/2"),
+        "{tail}"
+    );
+    press(&mut app, &[Char('/')]);
+    app.paste("Ada Põhja");
+    press(&mut app, &[Enter]);
+    assert!(app.keys.is_empty());
+    click_text(&mut app, "Try all words");
+    assert_eq!(app.keys, ["Second"]);
+    press(&mut app, &[Char('/'), Tab]);
+    app.paste("Ada Ada da");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.keys.len(), 2);
+    assert!(draw(&mut app, 85, 22).contains("Match 1/1"));
+}
+
+#[test]
 fn reload_keeps_the_open_note_after_new_arrivals_or_a_changed_search_match() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());
@@ -2441,7 +2481,7 @@ fn two_quotes_of_the_same_source_never_jump_to_the_wrong_one() {
     app.chat.history.turns.push(turn);
     click_text(&mut app, "[[Port@1]]");
     assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
-    assert_eq!(app.find.query, "opening day");
+    assert_eq!(app.find.terms, ["opening day"]);
     press(&mut app, &[Esc]);
     draw(&mut app, 90, 22);
     let target = app
@@ -2458,11 +2498,11 @@ fn two_quotes_of_the_same_source_never_jump_to_the_wrong_one() {
         modifiers: KeyModifiers::NONE,
     })
     .unwrap();
-    assert_eq!(app.find.query, "closing day");
+    assert_eq!(app.find.terms, ["closing day"]);
     press(&mut app, &[Esc]);
     control(&mut app, 'l');
     press(&mut app, &[Enter]);
-    assert!(app.find.query.is_empty());
+    assert!(app.find.terms.is_empty());
 }
 
 #[test]
@@ -2491,7 +2531,7 @@ fn each_visible_piece_of_a_wrapped_citation_opens_the_saved_revision() {
         })
         .unwrap();
         assert_eq!(app.reader_revision(), Some((name.into(), 1)));
-        assert_eq!(app.find.query, "opening day");
+        assert_eq!(app.find.terms, ["opening day"]);
         press(&mut app, &[Esc]);
         assert_eq!(draw(&mut app, 42, 18), snapshot);
     }

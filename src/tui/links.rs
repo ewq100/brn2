@@ -119,7 +119,7 @@ impl App<'_> {
                 .note
                 .text
                 .to_lowercase()
-                .contains(&find.query)
+                .contains(&find.terms[0])
         {
             self.find = find;
         }

@@ -367,10 +367,10 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         rows.push((Line::default(), None));
     }
     if let Some(q) = &app.query {
-        let caption = if q.is_empty() {
-            "ALL NOTES".into()
-        } else {
-            format!("“{}”", label(q))
+        let caption = match q.as_slice() {
+            [] => "ALL NOTES".into(),
+            [phrase] => format!("“{}”", label(phrase)),
+            _ => label(&q.join(" + ")),
         };
         rows.push((
             format!(" {caption}  {}", app.keys.len())

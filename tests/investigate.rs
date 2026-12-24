@@ -131,6 +131,34 @@ impl Library {
 }
 
 #[test]
+fn narrow_a_noisy_inbox_using_separate_clues_without_opening_matches() {
+    let mut scope = Scope::default();
+    for i in 0..620 {
+        let sender = if i % 2 == 0 || i == 537 {
+            "Ada Rask"
+        } else {
+            "Mira Koit"
+        };
+        let project = if i % 2 == 1 { "Caldera" } else { "Ganymede" };
+        scope.add(json!({"key":format!("Mail-{i}"),"revision":1,"text":format!("From: {sender}\nExhibit: {project}")}));
+    }
+    let hits = scope.call(
+        "search",
+        &json!({"query":"caldera","also":["ADA RASK","Mail"]}),
+    );
+    assert_eq!(hits, json!({"matches":[{"key":"Mail-537","revision":1}]}));
+    for invalid in [json!("string"), json!([null]), json!([" "])] {
+        assert!(
+            scope
+                .call("search", &json!({"query":"Caldera","also":invalid}))
+                .get("error")
+                .is_some()
+        );
+    }
+    assert!(scope.opened.is_empty());
+}
+
+#[test]
 fn a_named_decision_survives_a_busy_inbox_and_search_can_continue() {
     let mut scope = Scope::default();
     for i in 0..87 {

@@ -204,7 +204,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             "Link"
         };
         subtitle = format!("v{} of {}", link.revision, link.current);
-        if app.find.query.is_empty() {
+        if app.find.terms.is_empty() {
             subtitle.push_str("  ·  Read only");
         }
         content = Some((&visit.note.text, &link.key));
@@ -378,11 +378,11 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         let page = app
             .find
             .page(lines, raw, app.markdown, text, &mut app.scroll);
-        if !app.find.query.is_empty() {
+        if !app.find.terms.is_empty() {
             let find = &app.find;
             let info = if find.hits > 0 {
                 format!("Match {}/{}", find.hit + 1, find.hits)
-            } else if key.to_lowercase().contains(&find.query) {
+            } else if find.terms.iter().any(|q| key.to_lowercase().contains(q)) {
                 "Name match".into()
             } else {
                 "No match".into()

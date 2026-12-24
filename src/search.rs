@@ -5,11 +5,16 @@ use rusqlite::{Connection, Result};
 // Only use ASCII triples for narrowing. SQLite and Rust use different
 // Unicode tables. Dotted capital I can expand to i plus a combining dot,
 // so a literal match ending in that i must remain possible.
-fn filter(needle: &str) -> String {
-    needle
-        .as_bytes()
-        .windows(3)
-        .filter(|s| s.is_ascii() && !s.contains(&0) && s[2] != b'i')
+fn filter(terms: &[String]) -> String {
+    let per_term = 8usize.div_ceil(terms.len().max(1));
+    terms
+        .iter()
+        .flat_map(|term| {
+            term.as_bytes()
+                .windows(3)
+                .filter(|s| s.is_ascii() && !s.contains(&0) && s[2] != b'i')
+                .take(per_term)
+        })
         .take(8)
         .map(|s| {
             format!(
@@ -25,11 +30,11 @@ fn filter(needle: &str) -> String {
 // Its caller selects from the frozen set instead of the current heads.
 pub fn visit(
     db: &Connection,
-    needle: &str,
+    terms: &[String],
     current: bool,
     mut candidate: impl FnMut(&str, i64, &str),
 ) -> Result<()> {
-    let filter = filter(needle);
+    let filter = filter(terms);
     let select = if filter.is_empty() {
         "SELECT key,revision,body FROM revisions r WHERE ?1=''"
     } else {
@@ -52,8 +57,7 @@ pub fn visit(
     Ok(())
 }
 
-#[derive(PartialEq, Eq, PartialOrd, Ord)]
-pub enum Rank {
+enum Rank {
     Name,
     NamePrefix,
     NamePart,
@@ -62,18 +66,25 @@ pub enum Rank {
     Substring,
 }
 
-pub fn rank(key: &str, body: &str, needle: &str) -> Option<Rank> {
+pub fn rank(key: &str, body: &str, terms: &[String]) -> Option<usize> {
     let name = key.to_lowercase();
-    if name == needle {
-        return Some(Rank::Name);
+    let body = std::cell::LazyCell::new(|| body.to_lowercase());
+    let mut score = 0;
+    for term in terms {
+        score += if name == *term {
+            Rank::Name
+        } else if name.starts_with(term) {
+            Rank::NamePrefix
+        } else if name.contains(term) {
+            Rank::NamePart
+        } else {
+            text_rank(&body, term)?
+        } as usize;
     }
-    if name.starts_with(needle) {
-        return Some(Rank::NamePrefix);
-    }
-    if name.contains(needle) {
-        return Some(Rank::NamePart);
-    }
-    let body = body.to_lowercase();
+    Some(score)
+}
+
+fn text_rank(body: &str, needle: &str) -> Option<Rank> {
     let start = body.len() - body.trim_start().len();
     let mut matched = None;
     for (i, _) in body.match_indices(needle) {

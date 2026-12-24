@@ -165,11 +165,11 @@ impl Scope {
     fn candidates(
         &self,
         db: Option<&Connection>,
-        needle: &str,
+        terms: &[String],
         mut visit: impl FnMut(&str, &str),
     ) -> rusqlite::Result<()> {
         if let Some(db) = db {
-            return crate::search::visit(db, needle, false, |key, rev, body| {
+            return crate::search::visit(db, terms, false, |key, rev, body| {
                 if self.revision(key) == Some(rev) {
                     visit(key, body);
                 }
@@ -195,7 +195,7 @@ impl Scope {
         }
         let revision = note["revision"].as_i64()?;
         let mut backlinks = Vec::new();
-        self.candidates(db, &format!("[[{key}"), |source, text| {
+        self.candidates(db, &[format!("[[{key}")], |source, text| {
             if source != key
                 && crate::references::in_text(text)
                     .any(|(target, pin)| target == key && pin.unwrap_or(revision) == revision)
@@ -221,10 +221,19 @@ impl Scope {
             None => 0,
             Some(value) => usize::try_from(value.as_u64()?).ok()?,
         };
-        let query = query.to_lowercase();
+        let mut terms = vec![query.to_lowercase()];
+        if let Some(also) = args.get("also") {
+            for term in also.as_array()? {
+                let phrase = term.as_str()?;
+                if phrase.trim().is_empty() || terms.len() == 8 {
+                    return Some(json!({"error":"Use up to seven nonempty phrases in also."}));
+                }
+                terms.push(phrase.to_lowercase());
+            }
+        }
         let mut ranked = Vec::new();
-        self.candidates(db, &query, |key, body| {
-            if let Some(rank) = crate::search::rank(key, body, &query) {
+        self.candidates(db, &terms, |key, body| {
+            if let Some(rank) = crate::search::rank(key, body, &terms) {
                 ranked.push((rank, key.to_owned(), body.len()));
             }
         })
@@ -241,7 +250,10 @@ impl Scope {
                 let matching: Vec<_> = pages
                     .iter()
                     .enumerate()
-                    .filter(|(_, s)| s.to_lowercase().contains(&query))
+                    .filter(|(_, s)| {
+                        let lower = s.to_lowercase();
+                        terms.iter().any(|q| lower.contains(q))
+                    })
                     .map(|(i, _)| i + 1)
                     .collect();
                 if !matching.is_empty() {
@@ -328,8 +340,8 @@ fn page_tools_follow_the_selected_documents() {
 #[cfg(target_os = "macos")]
 pub fn tools() -> [Value; 2] {
     [
-        json!({"name":"search","description":"Find selected notes by one nonempty, case-insensitive substring in key or text. Names and headings first. For more results repeat the query with offset set to next_offset. Long sources include matching page or part numbers. Open the relevant ones with read.",
-            "inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1},"offset":{"type":"integer","minimum":0}},
+        json!({"name":"search","description":"Find notes containing query and every phrase in also, anywhere in the same key or text. Case-insensitive literal substrings. Use also for separate clues such as a sender and a project. Names and headings first. For more, repeat with offset set to next_offset. Pages or parts match at least one clue. Open relevant notes with read.",
+            "inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":1},"also":{"type":"array","maxItems":7,"items":{"type":"string","minLength":1}},"offset":{"type":"integer","minimum":0}},
                 "required":["query"],"additionalProperties":false}}),
         json!({"name":"read","description":"Open selected notes by exact key. Backlinks list selected notes referring to this revision. Open relevant ones before relying on them. Long sources return just the first page or part. Use search, then read one key with a matching 1-based page (PDF) or part (text). Adjacent text parts overlap slightly. Check relevant parts before answering and flag any coverage gaps.",
             "inputSchema":{"type":"object","properties":{"keys":{

@@ -381,7 +381,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | Ctrl+F | Find in the open note or linked revision. Use [ and ] to move between matches. A blank search clears the highlights. |
 | N | Compare a linked revision with the newest copy. Esc returns to the older one. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
-| / | Search keys and text. An empty search lists all notes. |
+| / | Search names and text. Click **All words** or press Tab to match words anywhere in the same note. An empty search lists all notes. |
 | [ and ] | Jump between highlighted matches in the selected note. |
 | c | Capture or resume a note inside BRN. |
 | i, I | Import a file or folder, show watched folder and processing results. |
@@ -488,10 +488,16 @@ cargo run -q --frozen -- --data-dir "$demo" read delivery
 The last read returns the 22nd at revision 3. Revision 2 remains recoverable.
 The base revision is the one you last saw, with zero for a new note.
 
-Search looks for a literal substring in current names and text, ignoring
-case. Exact names come first, then other name matches, headings, whole words
-and partial words. Ties use name order. Use `read` to open a result.
-The Library, CLI and agent tools share this order.
+Search ignores case. For example, `brn2 search 'Ada Rask' Caldera` finds
+current notes that contain both the phrase “Ada Rask” and “Caldera”.
+Each clue can appear in the name or anywhere in the text. In the Library,
+try a phrase first. If nothing matches, click **Try all words** and use
+**Next match** to step through the clues in the note.
+
+Exact names rank highest, followed by other name matches, headings, whole
+words and partial words. BRN combines the ranks and breaks ties by name.
+The Library, CLI and agent tools share this order. A chat always searches
+within its own scope.
 
 The first open of an older library builds a SQLite search index. This can
 take a while and adds space to the library and its backups. The index stores

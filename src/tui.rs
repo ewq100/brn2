@@ -50,6 +50,7 @@ enum Prompt {
     PdfPage(usize),
     Import,
     Search,
+    Words,
     Within,
     Create,
     Capture,
@@ -120,7 +121,7 @@ struct App<'a> {
     attention: usize,
     recent: usize,
     brief: Option<String>,
-    query: Option<String>,
+    query: Option<Vec<String>>,
     index: usize,
     note: Option<notes::Note>,
     page: Page,
@@ -261,7 +262,7 @@ impl<'a> App<'a> {
         self.work.reload(&self.db, None)?;
         self.inbox_changed = false;
         if let Some(q) = &self.query {
-            let hits = self.db.search(q)?;
+            let hits = self.db.search_all(q)?;
             let index = prefer.map_or(Some(0), |key| hits.iter().position(|(k, _)| k == key));
             if let Some(index) = index {
                 self.keys = hits.into_iter().map(|(key, _)| key).collect();
@@ -305,7 +306,7 @@ impl<'a> App<'a> {
         self.page = Page::Note;
         self.scroll = 0;
         self.reading = false;
-        self.find = view::Find::new(self.query.as_deref().unwrap_or_default());
+        self.find = view::Find::all(self.query.as_deref().unwrap_or_default());
         self.sources = Default::default();
         self.history = None;
         self.trail.clear();
@@ -595,6 +596,8 @@ impl<'a> App<'a> {
             PageDown if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_add(1),
             PageUp if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_sub(1),
             Tab if prompt == Prompt::Ask => self.switch_agent()?,
+            Tab if prompt == Prompt::Search => self.prompt = Some(Prompt::Words),
+            Tab if prompt == Prompt::Words => self.prompt = Some(Prompt::Search),
             Tab if matches!(prompt, Prompt::Agent(_)) => {
                 if self.input.text != self.agent_input().text {
                     self.notice = "Save or cancel your changes first".into();
@@ -607,7 +610,10 @@ impl<'a> App<'a> {
             Enter => {
                 let text = self.input.text.trim().to_owned();
                 if text.is_empty()
-                    && !matches!(prompt, Prompt::Search | Prompt::Within | Prompt::Import)
+                    && !matches!(
+                        prompt,
+                        Prompt::Search | Prompt::Words | Prompt::Within | Prompt::Import
+                    )
                 {
                     return Ok(None);
                 }
@@ -635,8 +641,12 @@ impl<'a> App<'a> {
                         self.find = view::Find::new(&text);
                         self.reading = true;
                     }
-                    Prompt::Search => {
-                        self.query = Some(text);
+                    Prompt::Search | Prompt::Words => {
+                        self.query = Some(if prompt == Prompt::Words || text.is_empty() {
+                            text.split_whitespace().map(str::to_owned).collect()
+                        } else {
+                            vec![text]
+                        });
                         self.reload(None)?;
                     }
                     Prompt::Create => match self.db.latest(&text) {
@@ -663,6 +673,11 @@ impl<'a> App<'a> {
             }
         }
         Ok(None)
+    }
+
+    fn try_words(&self) -> bool {
+        self.keys.is_empty()
+            && matches!(self.query.as_deref(),Some([q]) if q.split_whitespace().nth(1).is_some())
     }
 
     fn library_key(&mut self, key: KeyEvent) -> Result<Option<(String, bool)>, Failure> {
@@ -758,6 +773,14 @@ impl<'a> App<'a> {
                 self.reload(current.as_deref())?;
             }
             Esc => self.marked.clear(),
+            Tab if self.try_words() => {
+                let terms = self.query.as_ref().unwrap()[0]
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect();
+                self.query = Some(terms);
+                self.reload(None)?;
+            }
             _ if scroll_key(&mut self.index, code, self.page_size) => self.select(self.index)?,
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,
             Enter | Tab => self.reading = !self.reading,

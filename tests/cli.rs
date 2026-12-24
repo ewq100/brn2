@@ -284,6 +284,28 @@ fn search_preserves_literal_unicode_and_survives_old_libraries_and_restore() {
 }
 
 #[test]
+fn find_separate_clues_in_the_same_current_record() {
+    let w = Workspace::new();
+    w.run(&["save", "Mail 1", "0"], "From Ada Rask\nWest dock", 0);
+    w.run(&["save", "Mail 1", "1"], "From Ada Rask\nEast dock", 0);
+    w.run(
+        &["save", "Mail 2", "0"],
+        "West dock\nFrom ADA Rask\nPõhja港",
+        0,
+    );
+    w.run(&["save", "Mail 3", "0"], "Ada\nRask West dock Põhja港", 0);
+    let found = w.run(&["search", "PÕHJA港", "west", "Ada Rask", "Mail"], "", 0);
+    assert_eq!(found["matches"], json!([{"key":"Mail 2","revision":1}]));
+    let found = w.run(&["search", "west", "Ada Rask"], "", 0);
+    assert_eq!(found["matches"], json!([{"key":"Mail 2","revision":1}]));
+    assert_eq!(
+        w.run(&["search", "Ada Rask west"], "", 0)["matches"],
+        json!([])
+    );
+    w.run(&["search", "Ada", " "], "", 2);
+}
+
+#[test]
 fn search_prefers_the_name_and_heading_over_incidental_mentions() {
     let w = Workspace::new();
     for (key, text) in [

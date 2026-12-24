@@ -5,7 +5,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Default)]
 pub(in crate::tui) struct Find {
-    pub query: String,
+    pub terms: Vec<String>,
     pub hit: usize,
     pub hits: usize,
     pub follow: bool,
@@ -19,10 +19,39 @@ struct Document {
     counts: Vec<usize>,
 }
 
+// A repeated word or a shorter clue inside another word is one
+// highlighted passage. Keep the same ranges for jumps and drawing.
+fn matches_in(line: &str, terms: &[String]) -> Vec<std::ops::Range<usize>> {
+    if let [term] = terms {
+        return search::ranges(line, term);
+    }
+    let mut hits: Vec<_> = terms
+        .iter()
+        .flat_map(|term| search::ranges(line, term))
+        .collect();
+    hits.sort_unstable_by_key(|r| r.start);
+    hits.dedup_by(|next, prev| {
+        if next.start >= prev.end {
+            return false;
+        }
+        prev.end = prev.end.max(next.end);
+        true
+    });
+    hits
+}
+
 impl Find {
     pub fn new(query: &str) -> Self {
+        Self::all(&[query.to_owned()])
+    }
+
+    pub fn all(terms: &[String]) -> Self {
         Self {
-            query: query.to_lowercase(),
+            terms: terms
+                .iter()
+                .filter(|q| !q.is_empty())
+                .map(|q| q.to_lowercase())
+                .collect(),
             follow: true,
             ..Self::default()
         }
@@ -52,7 +81,7 @@ impl Find {
             }
             let mut counts = vec![];
             self.hits = 0;
-            if self.query.is_empty() {
+            if self.terms.is_empty() {
                 for line in reader::markdown(&body(raw), markdown).lines {
                     text.push(line);
                 }
@@ -64,10 +93,10 @@ impl Find {
                     } else {
                         line.to_owned().fg(INK)
                     };
-                    text.push_searchable(Line::from(style), &self.query);
+                    text.push_searchable(Line::from(style), &self.terms);
                 }
                 for (_, line) in &text.starts[counts.len()..] {
-                    self.hits += search::ranges(&line.spans[0].content, &self.query).len();
+                    self.hits += matches_in(&line.spans[0].content, &self.terms).len();
                     counts.push(self.hits);
                 }
             }
@@ -87,7 +116,7 @@ impl Find {
             let (start, line) = &layout.text.starts[row];
             let line = &line.spans[0].content;
             let previous = layout.counts[..row].last().copied().unwrap_or(0);
-            let end = search::ranges(line, &self.query)[self.hit - previous].end;
+            let end = matches_in(line, &self.terms)[self.hit - previous].end;
             let through = wrapped_height(&Line::raw(&line[..end]), area.width);
             *scroll = (start + through).saturating_sub(usize::from(area.height).div_ceil(2));
         }
@@ -105,7 +134,7 @@ impl Find {
         let raw = &line.spans[0].content;
         let mut row = Line::default().style(line.spans[0].style);
         let mut pos = 0;
-        for (at, hit) in (at..).zip(search::ranges(raw, &self.query)) {
+        for (at, hit) in (at..).zip(matches_in(raw, &self.terms)) {
             row.push_span(raw[pos..hit.start].to_owned());
             row.push_span(
                 raw[hit.clone()]
@@ -155,7 +184,7 @@ impl<'a> Measured<'a> {
     pub fn center(&self, prefix: &Line, height: u16) -> usize {
         let mut through = wrapped_height(prefix, self.width);
         if through > usize::from(u16::MAX) {
-            through = chunks(prefix, "")
+            through = chunks(prefix, &[])
                 .iter()
                 .map(|p| wrapped_height(p, self.width))
                 .sum();
@@ -164,10 +193,10 @@ impl<'a> Measured<'a> {
     }
 
     pub fn push(&mut self, line: Line<'a>) {
-        self.push_searchable(line, "");
+        self.push_searchable(line, &[]);
     }
 
-    fn push_searchable(&mut self, line: Line<'a>, query: &str) {
+    fn push_searchable(&mut self, line: Line<'a>, query: &[String]) {
         // Adjacent rows of a table or log often differ only in values.
         // For printable ASCII, equal word boundaries mean equal wrapping.
         if let Some((start, previous)) = self.starts.last()
@@ -248,13 +277,13 @@ impl<'a> Measured<'a> {
 
 // Even one logical line can be taller than Ratatui's scroll range. Bound
 // each piece by grapheme count, preferring to break between words.
-fn chunks(line: &Line, query: &str) -> Vec<Line<'static>> {
+fn chunks(line: &Line, query: &[String]) -> Vec<Line<'static>> {
     let mut parts = Vec::new();
     let mut part = Line::default().style(line.style);
     let mut count = 0;
     for span in &line.spans {
         let mut start = 0;
-        let matches = search::ranges(&span.content, query);
+        let matches = matches_in(&span.content, query);
         for (i, g) in span.content.grapheme_indices(true) {
             count += 1;
             if count >= u16::MAX - u16::MAX / 4 || (count > u16::MAX / 2 && g == " ") {

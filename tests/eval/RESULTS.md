@@ -6,6 +6,18 @@ also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
 
+## Can an agent find a single message from two common clues?
+
+Among 830 fictional messages, only one combined Ada Rask with Caldera.
+With a single search phrase per call, Codex opened 14 other messages in
+80 seconds and Kiro opened 12 in 58 seconds. Both declined to guess.
+After adding combined search, each opened just the right message and
+cited the code SX72. The same fixture took 10 and 15 seconds respectively.
+
+`./check-knowledge --lookup both` repeats this test with different opaque
+filenames. Both again opened one record, with the right answer and citation
+in 8 and 13 seconds. Timings are individual observations on one Mac.
+
 ## Can an agent trace a claim to its original evidence?
 
 In a 101-note project both clients followed two recorded inputs with no

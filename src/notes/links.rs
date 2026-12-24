@@ -75,7 +75,7 @@ fn resolve(
     // Filter candidates in SQLite. Parse the actual reference for an exact
     // key and revision match, even for names containing %, @ or _.
     let start = links.len();
-    crate::search::visit(tx, &format!("[[{key}"), true, |source, revision, text| {
+    crate::search::visit(tx, &[format!("[[{key}")], true, |source, revision, text| {
         if crate::references::in_text(text)
             .any(|(target, pin)| target == key && pin.unwrap_or(current) == note.revision)
         {

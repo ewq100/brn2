@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Search by several clues at once. Try **All words** in the Library
+  or pass several phrases to `brn2 search`. Agents can combine clues
+  too, even when each clue alone matches hundreds of records.
+
 - Database setup and upgrade now finish in one transaction. If indexing
   fails, reopen the unchanged library to retry. Long conversations load
   without keeping a second copy of their full JSON text.

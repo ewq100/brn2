@@ -252,8 +252,12 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             ),
             Prompt::Within => ("Find here  ·  Blank clears", "Enter Find   Esc Cancel"),
             Prompt::Search => (
-                "Find  ·  Blank lists all notes",
-                "Enter Search   Esc Cancel",
+                "Exact phrase  ·  Blank lists all notes",
+                "Enter Search   Tab All words   Esc Back",
+            ),
+            Prompt::Words => (
+                "All words  ·  Any order",
+                "Enter Search   Tab Exact phrase   Esc Back",
             ),
             Prompt::Create => ("Name your note", "Enter Open editor   Esc Cancel"),
             Prompt::Article => ("Name the article", "Enter Continue   Esc Cancel"),
@@ -496,6 +500,17 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 (Char('b'), "b", "Sidebar"),
                 (Char('?'), "?", "Help"),
                 (Char('q'), "q", "Quit"),
+            ],
+        );
+    } else if app.try_words() {
+        shortcuts(
+            frame,
+            app,
+            footer,
+            &[
+                (Tab, "Tab", "Try all words"),
+                (Char('/'), "/", "Find"),
+                (Esc, "Esc", "Back"),
             ],
         );
     } else if app.query.is_some() {

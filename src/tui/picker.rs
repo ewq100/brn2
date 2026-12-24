@@ -543,7 +543,7 @@ impl App<'_> {
             Kind::Open => {
                 if !self.keys.contains(&name) {
                     self.keys = picker.keys();
-                    self.query = Some(String::new());
+                    self.query = Some(vec![]);
                     self.attention = 0;
                 }
                 if let Some(index) = self.keys.iter().position(|k| k == &name) {

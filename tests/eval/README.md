@@ -12,6 +12,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --edit` | Propose, apply and check delivery with both client orders | 6 |
 | `./check-knowledge --work` | Track a follow-up and verify old, current and withdrawn receipts with each client | 10 |
 | `./check-knowledge --memory both` | Follow corrected evidence behind two stale summaries, ask again after a change, then try a restricted question | 6 |
+| `./check-knowledge --lookup both` | Find one message among 830 by combining sender and project, verify the locker code, actual read and citation | 2 |
 | `./check-knowledge --trace both` | Follow a deposit to its receipt, first without and then with a matching booking ID | 4 |
 | `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
 | `./check-knowledge --refresh both` | Refresh the citation for an unchanged decision in both client directions | 4 |

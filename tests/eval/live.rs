@@ -876,6 +876,42 @@ fn live_changes() {
 }
 
 #[test]
+#[ignore = "one subscription turn per client, run through ./check-knowledge --lookup"]
+fn live_lookup() {
+    for &agent in agents() {
+        let db = Library(tempfile::tempdir().unwrap());
+        db.run(&["init"], "");
+        // Opaque names. Neither the sender nor the exhibit alone fits on one page.
+        rusqlite::Connection::open(db.0.path().join("brn2.sqlite3"))
+            .unwrap()
+            .execute_batch(
+                "WITH RECURSIVE mail(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM mail WHERE i<829)
+                 INSERT INTO revisions
+                 SELECT printf('Mail-%08x', (i*2654435761)&4294967295),1,
+                     'From: '||CASE WHEN i%2=0 OR i=537 THEN 'Ada Rask' ELSE 'Mira Koit' END||
+                     char(10)||'Day: Friday'||char(10)||'Work order '||(90013+i)||
+                     char(10)||'Exhibit: '||CASE WHEN i%2=1 THEN 'Caldera' ELSE 'Ganymede' END||
+                     char(10)||'The confirmed collection locker code is '||
+                     CASE WHEN i=537 THEN 'SX72' ELSE 'Q'||(100+i) END||'.'
+                 FROM mail",
+            )
+            .unwrap();
+        let reply = turn(
+            &db,
+            &["chat", agent],
+            "What collection locker code did Ada Rask confirm for Caldera? Cite the email and keep it short.",
+            "combined lookup",
+        );
+        let key = format!("Mail-{:08x}", 537u32.wrapping_mul(2654435761));
+        let answer = reply["answer"].as_str().unwrap();
+        let opened = reply["opened"].as_array().unwrap();
+        println!("  {answer} ({} opened)", opened.len());
+        assert!(answer.contains("SX72") && answer.contains(&format!("[[{key}@1]]")));
+        assert!(opened.contains(&json!({"key":key,"revision":1})));
+    }
+}
+
+#[test]
 #[ignore = "three subscription turns per client, run through ./check-knowledge --memory"]
 fn live_memory() {
     for &agent in agents() {
