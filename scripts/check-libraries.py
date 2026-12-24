@@ -57,6 +57,8 @@ def exercise(index):
         assert brn(*restored, "inbox")["imported"] == []
         brn(*restored, "original", "email-Order", "Message.eml", "1")
         assert (root / "Message.eml").read_bytes() == raw
+        brn(*restored, "original", "email-Order", "Recovered/Inbox/Order.eml")
+        assert brn(*restored, "inbox")["unchanged"] == 1
         assert "19 November" in brn(*restored, "read", "email-Order")["text"]
         assert brn(*restored, "links", key, "1")["links"] == [
             {"key": "email-Order", "revision": 1, "current": 2}

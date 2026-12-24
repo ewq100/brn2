@@ -196,9 +196,10 @@ The scan takes visible, top-level EML files, PDFs and Teams Markdown captures.
 It skips symlinks and subfolders. Helper keys use `outlook-ID` or `teams-ID`.
 Other EML files use `email-` followed by the filename without its extension.
 Standalone PDFs use `pdf-` and their stem.
-Scans skip unchanged captures after a local edit or undo. If the file then
-changes, the scan reports a conflict and leaves the owner's note intact. To choose a key
-yourself, use `import KEY FILE` instead. A partial batch returns exit 2 with
+Scans recognize byte-identical copies after a move, local edit or undo.
+Only the original path can update an untouched capture. BRN reports a
+conflict if a moved copy changes or a refresh would replace your edits.
+To choose a new key, use `import KEY FILE`. A partial batch returns exit 2 with
 `imported`, `unchanged` and `failed`. Retry after correcting those files.
 
 Search covers sender, date, subject, body, attachment names and processed

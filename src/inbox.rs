@@ -51,11 +51,9 @@ fn import_file(
             .last_import(key)
             .map_err(storage)?
             .ok_or_else(|| conflict.clone())?;
-        if last.file.as_deref() != Some(source) {
-            return Err(conflict);
-        }
-        if last.revision != note.revision {
-            // A scan must never replace annotations or silently reverse Undo.
+        if last.revision != note.revision || last.file.as_deref() != Some(source) {
+            // Copies can move with a recovered library. Compare the last import
+            // without replacing annotations, reversing Undo or changing the path.
             let bytes = std::fs::read(&path).map_err(input_error)?;
             let unchanged = match last.hash {
                 Some(hash) => <[u8; 32]>::from(sha2::Sha256::digest(&bytes)) == hash,

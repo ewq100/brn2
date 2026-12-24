@@ -224,6 +224,32 @@ fn routine_scans_respect_annotations_and_undo() {
 }
 
 #[test]
+fn a_moved_inbox_recognizes_identical_captures_without_adopting_another_source() {
+    let w = Workspace::new();
+    let old = w.dir.path().join("Old");
+    let new = w.dir.path().join("New");
+    fs::create_dir(&old).unwrap();
+    let mail = "Outlook - Test - ab12.eml";
+    let teams = "Teams - Planning - 9f.md";
+    fs::write(old.join(mail), message("AP8B")).unwrap();
+    fs::write(old.join(teams), "First").unwrap();
+    w.run(&["inbox", "Old"], "", 0);
+    w.run(&["save", "teams-9f", "1"], "Annotation", 0);
+    fs::rename(old, &new).unwrap();
+
+    let scan = ["inbox", "New"];
+    assert_eq!(w.run(&scan, "", 0)["unchanged"], 2);
+    assert_eq!(w.run(&["read", "teams-9f"], "", 0)["text"], "Annotation");
+    assert_eq!(w.run(&["read", "outlook-ab12"], "", 0)["revision"], 1);
+    // The attachment changes, while the visible email text stays the same.
+    fs::write(new.join(mail), message("AP8C")).unwrap();
+    fs::write(new.join(teams), "Second").unwrap();
+    assert_eq!(w.run(&scan, "", 2)["failed"].as_array().unwrap().len(), 2);
+    assert_eq!(w.run(&["read", "teams-9f"], "", 0)["text"], "Annotation");
+    assert_eq!(w.run(&["read", "outlook-ab12"], "", 0)["revision"], 1);
+}
+
+#[test]
 fn a_generic_capture_cannot_become_the_brief_or_shadow_a_helper_key() {
     let w = Workspace::new();
     for file in ["brief.eml", "Outlook - Order - abc.eml", "outlook-abc.eml"] {
