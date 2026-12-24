@@ -849,7 +849,9 @@ impl App {
             Char('/') if matches!(self.page, Page::Linked | Page::History) => {
                 self.prompt(Prompt::Within)
             }
-            Char('f') if ctrl && self.reader_note().is_some() => self.prompt(Prompt::Within),
+            Char('f') if (ctrl || self.page == Page::Note) && self.reader_note().is_some() => {
+                self.prompt(Prompt::Within)
+            }
             Char('N') if self.page == Page::Linked => self.newest()?,
             Esc | Backspace if self.page == Page::Linked => self.return_from_link(),
             Char('1') if self.page == Page::Linked => {

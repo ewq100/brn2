@@ -11,19 +11,21 @@ l / h           Compare evidence or see task history
 v / p           View the document or receipt on record
 Ctrl S / Esc    Save a form or go back
 
+F4 in chat      Find a passage in this scope
 F5 in chat      Keep the selected or latest answer
+F8 / F9 in chat Save my message / save my draft as a note
 
 CATCH UP IN CHAT
 F3              See changes · F3 again returns
 ↑ ↓   Enter     Choose and inspect with an empty prompt
 ← →             Switch day or move between changes
 F4 / F5 / F6    Mark reviewed, refresh or undo a review
-F7 / F8 / F9    Before, open or browse individual saves
+F7 / F8 / F9    Find, jump between groups or browse saves
 F10             Quote changed lines in the draft
 
 NAVIGATE
 :   Ctrl P      Search commands
-Ctrl F          Find here · note, history or linked revision
+f or Ctrl F     Find here in a note · [ and ] move between hits
 / in a source   Find here · [ and ] move between hits
 N in a source   Open the newest revision · Esc returns
 @               Open a note by name
@@ -97,73 +99,7 @@ q               Quit";
 
 pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     let ask = app.prompt == Some(Prompt::Ask) || app.prompt.is_some_and(Prompt::panel);
-    let active = app.reading || !app.sidebar;
-    let accent = if ask || app.page == Page::Answer {
-        LILAC
-    } else if active {
-        SKY
-    } else {
-        EDGE
-    };
-    let compact = area.height < 9;
-    let mut inner = inset(area, 2, 1);
-    if !compact
-        && !ask
-        && app.note.is_some()
-        && matches!(app.page, Page::Note | Page::History | Page::Sources)
-    {
-        let mut x = inner.x;
-        for (page, key, title) in [
-            (Page::Note, '1', "Note"),
-            (Page::Sources, '2', "Sources"),
-            (Page::History, '3', "History"),
-        ] {
-            let width = title.len() as u16 + 4;
-            if x + width > inner.right() {
-                break;
-            }
-            let rect = Rect::new(x, inner.y, width, 1);
-            let mut line = Line::from(vec![
-                format!(" {key} ").fg(SKY),
-                format!("{title} ").fg(MUTED),
-            ]);
-            if app.page == page {
-                line = Line::from(format!(" {key} {title} "))
-                    .bg(FOCUS)
-                    .fg(INK)
-                    .bold();
-            }
-            frame.render_widget(line, rect);
-            app.targets.push((rect, Target::Key(Char(key))));
-            x += width + 1;
-        }
-        if app.reader_note().is_some() && x + 9 <= inner.right() {
-            let rect = Rect::new(x, inner.y, 9, 1);
-            frame.render_widget(Line::from(vec![" l ".fg(SKY), "Links ".fg(MUTED)]), rect);
-            app.targets.push((rect, Target::Key(Char('l'))));
-            x += 10;
-        }
-        if app.page == Page::Note && x + 9 <= inner.right() {
-            let rect = Rect::new(x, inner.y, 9, 1);
-            let action = if app.is_pinned() {
-                " * Unpin "
-            } else {
-                " * Pin   "
-            };
-            frame.render_widget(Line::from(action.fg(GOLD).bold()), rect);
-            app.targets.push((rect, Target::Key(Char('*'))));
-            x += 10;
-        }
-        if app.reader_note().is_some() && x + 9 <= inner.right() {
-            let rect = Rect::new(x, inner.y, 9, 1);
-            frame.render_widget(Line::from(" T Tasks ".fg(MINT).bold()), rect);
-            app.targets.push((rect, Target::Key(Char('T'))));
-        }
-        let pad = if area.height >= 13 { 2 } else { 1 };
-        inner.y += pad;
-        inner.height -= pad;
-    }
-    let text = inner;
+    let text = navigation(frame, app, area, ask);
     app.page_size = text.height.saturating_sub(1).max(1);
     let mut lines: Text = Text::default();
     let mut warning_rows = 0;
@@ -180,33 +116,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         title
     } else if ask {
         subtitle = format!("{} selected  ·  PgUp/Dn scroll", app.selection().count());
-        lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
-        lines.push_line("Evidence    ^O  Change selection".fg(SKY).bold());
-        for (key, revision) in app.selection() {
-            lines.push_line(format!("  ◆  {}  ·  v{revision}", label(key)).fg(INK));
-        }
-        lines.push_line("");
-        if app.marked.is_empty() && app.note.as_ref().is_some_and(|n| n.pdf.is_some()) {
-            if crate::setup::executable("pdftoppm").is_some() {
-                lines.push_line("A selected PDF can share individual page images.".fg(MUTED));
-            } else {
-                lines.push_line("PDF text only · pdftoppm missing · run brn2 doctor".fg(GOLD));
-            }
-        } else if !app.marked.is_empty() {
-            lines.push_line("Selected PDFs may share page images when available.".fg(MUTED));
-        }
-        if let Some(key) = &app.article_key {
-            lines.push_line(
-                "Sends instructions and evidence access. Includes the existing article on update."
-                    .fg(GOLD),
-            );
-            format!("Write with {}  /  {}", app.agent.name, label(key))
-        } else {
-            lines.push_line(
-                "Read only · Sends instructions and allows access to these notes.".fg(MUTED),
-            );
-            format!("Ask {}", app.agent.name)
-        }
+        evidence_list(app, &mut lines)
     } else if let Some(visit) = app.trail.last() {
         let link = &visit.link;
         use crate::notes::Relation;
@@ -227,30 +137,9 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         content = Some((&visit.note.text, &link.key, &mut app.find));
         format!("{direction}  /  {}", label(&link.key))
-    } else if app.page == Page::Inbox {
-        lines.push_line("Watching this folder while BRN is open".fg(SKY).bold());
-        lines.push_line(label(&app.inbox.display().to_string()));
-        lines.push_line("");
-        lines.push_line("Drop in PDF, EML or Send to BRN captures. Originals stay in place.");
-        lines.push_line("Press i to import another file or scan a folder.".fg(MUTED));
-        lines.push_line("");
-        if app.last_import.is_empty() {
-            lines.push_line("Waiting for files…".fg(MUTED));
-        } else {
-            lines.extend(Text::raw(body(&app.last_import)));
-        }
-        "Inbox".into()
-    } else if app.page == Page::Help {
-        for line in HELP.lines() {
-            if let Some((at, _)) = line.char_indices().nth(16) {
-                lines.push_line(Line::from(vec![line[..at].fg(SKY), line[at..].fg(INK)]));
-            } else {
-                lines.push_line(line.fg(LILAC).bold());
-            }
-        }
-        "Keyboard guide".into()
+    } else if matches!(app.page, Page::Inbox | Page::Help) {
+        guidance(app, &mut lines)
     } else if app.page == Page::Answer {
-        let stopping = app.stopping();
         if let Some(response) = &mut app.response {
             subtitle = if response.outcome == Outcome::Ready {
                 format!("{} opened", app.opened.len())
@@ -260,47 +149,16 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             if response.panel.is_none() {
                 response.panel = Some(response_lines(response, &app.answer, app.markdown).into());
             }
-            measured = response.panel.as_mut();
         } else {
-            lines.push_line(
-                format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC),
-            );
-            lines.push_line("");
-            lines.extend(Text::raw(body(&app.answer)));
-            use std::sync::atomic::Ordering;
-            let opened = app.progress.opened.load(Ordering::Relaxed);
-            let pages = app.progress.pages.load(Ordering::Relaxed);
-            subtitle = format!("Notes opened  {opened}  ·  PDF pages  {pages}");
-            let partial = app.progress.partial.lock().unwrap();
-            if !stopping
-                && app.submitted.as_ref().is_some_and(|q| q.article.is_none())
-                && !partial.is_empty()
-            {
-                lines.push_line("Answering…".fg(LILAC).bold());
-                lines.extend(markdown(&body(&partial), app.markdown));
-            } else {
-                lines.push_line("You can browse notes while this runs.".fg(MUTED));
-            }
+            subtitle = running(app, &mut lines);
         }
+        measured = app.response.as_mut().and_then(|r| r.panel.as_mut());
         "Agent response".into()
     } else if let Some(note) = &app.note {
         let key = label(app.key().unwrap());
-        subtitle = format!("v{}", note.revision);
-        if !note.later_replies.is_empty() {
-            subtitle.push_str(&format!("  ·  {}", reply_count(note.later_replies.len())));
-        }
+        subtitle = note_status(note);
         if app.page == Page::Note && app.query.as_ref().is_some_and(|q| q.dated()) {
             saved = note.saved_local.as_ref();
-        }
-        if let Some(doc) = note.pdf {
-            subtitle.push_str(&format!("  ·  PDF  ·  {} pages", doc.pages));
-        }
-        if !note.inputs.is_empty() {
-            subtitle.push_str(&format!(
-                "  ·  {} source{}",
-                note.inputs.len(),
-                if note.inputs.len() == 1 { "" } else { "s" }
-            ));
         }
         if app.page == Page::Sources {
             measured = Some(&mut app.sources);
@@ -322,36 +180,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             content = Some((&old.text, &app.keys[app.index], &mut history.find));
             format!("History  /  {key}")
         } else {
-            for i in &note.inputs {
-                if i.stale {
-                    let warning = if i.used == i.current {
-                        format!("▌ Evidence behind {} changed", label(&i.key))
-                    } else {
-                        format!("▌ {} changed   v{} → v{}", label(&i.key), i.used, i.current)
-                    };
-                    lines.push_line(warning.fg(GOLD).bg(WARM).bold());
-                }
-            }
-            if !lines.lines.is_empty() {
-                lines.push_line(
-                    Line::from(vec![
-                        "▌ ".fg(GOLD),
-                        "s ".fg(GOLD).bold(),
-                        "Compare    ".fg(INK),
-                        "r ".fg(GOLD).bold(),
-                        "Review".fg(INK),
-                    ])
-                    .bg(WARM),
-                );
-                warning_rows = Paragraph::new(lines.clone())
-                    .wrap(Wrap { trim: false })
-                    .line_count(text.width);
-                lines.push_line("");
-            }
-            if let Some(file) = &note.file {
-                lines.push_line(label(file).fg(MUTED));
-                lines.push_line("");
-            }
+            warning_rows = note_prefix(note, &mut lines, text.width);
             content = Some((&note.text, &app.keys[app.index], &mut app.find));
             key
         }
@@ -387,23 +216,6 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         reading::viewport(lines, text, &mut app.scroll)
     };
-    let mut block = Block::bordered()
-        .border_type(BorderType::Rounded)
-        .border_style(accent)
-        .title(format!(" {name} ").fg(if ask { LILAC } else { INK }).bold());
-    if cfg!(target_os = "macos")
-        && !compact
-        && app.page != Page::Answer
-        && app.prompt.is_none()
-        && app.copy_body().is_some()
-        && Span::raw(&name).width() + 13 <= usize::from(area.width)
-    {
-        block = block.title(Line::from(" y Copy ".fg(SKY).bold()).right_aligned());
-        app.targets.push((
-            Rect::new(area.right() - 9, area.y, 8, 1),
-            Target::Key(Char('y')),
-        ));
-    }
     if let Some(local) = saved {
         subtitle = if usize::from(area.width) >= local.len() + subtitle.len() + 10 {
             format!("{local}  {subtitle}")
@@ -411,12 +223,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             local.clone()
         };
     }
-    if !subtitle.is_empty() {
-        block = block.title_bottom(format!(" {subtitle} ").fg(MUTED));
-    }
-    if let Some(percent) = (app.scroll * 100).checked_div(max) {
-        block = block.title_bottom(Line::from(format!(" {percent}% ").fg(SKY)).right_aligned());
-    }
+    let block = frame_block(app, area, &name, &subtitle, ask, max);
     frame.render_widget(block, area);
     app.targets.push((text, Target::Reader));
     if warning_rows > app.scroll {
@@ -450,8 +257,12 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         app.targets.extend(hits);
     }
+    scrollbar(frame, area, app.scroll, max);
+}
+
+fn scrollbar(frame: &mut Frame, area: Rect, scroll: usize, max: usize) {
     if max > 0 {
-        let mut state = ScrollbarState::new(max + 1).position(app.scroll);
+        let mut state = ScrollbarState::new(max + 1).position(scroll);
         let track = Scrollbar::default()
             .begin_symbol(None)
             .end_symbol(None)
@@ -461,6 +272,219 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             .thumb_style(SKY);
         frame.render_stateful_widget(track, inset(area, 0, 1), &mut state);
     }
+}
+
+fn navigation(frame: &mut Frame, app: &mut App, area: Rect, ask: bool) -> Rect {
+    let mut inner = inset(area, 2, 1);
+    if area.height < 9
+        || ask
+        || app.note.is_none()
+        || !matches!(app.page, Page::Note | Page::History | Page::Sources)
+    {
+        return inner;
+    }
+    let pinned = app.is_pinned();
+    let mut show = button_row(frame, &mut app.targets, inner, inner.x);
+    for (page, key, title) in [
+        (Page::Note, '1', "1 Note"),
+        (Page::Sources, '2', "2 Sources"),
+        (Page::History, '3', "3 History"),
+    ] {
+        show(
+            title,
+            Target::Key(Char(key)),
+            if app.page == page { FOCUS } else { MUTED },
+        );
+    }
+    if app.page != Page::Sources {
+        show("l Links", Target::Key(Char('l')), SKY);
+        if app.page == Page::Note {
+            show(
+                if pinned { "* Unpin" } else { "* Pin" },
+                Target::Key(Char('*')),
+                GOLD,
+            );
+        }
+        show("T Tasks", Target::Key(Char('T')), SKY);
+        if app.page == Page::Note {
+            show("f Find here", Target::Key(Char('f')), SKY);
+        }
+    }
+    let pad = if area.height >= 13 { 2 } else { 1 };
+    inner.y += pad;
+    inner.height -= pad;
+    inner
+}
+
+fn evidence_list(app: &App, lines: &mut Text<'static>) -> String {
+    lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
+    lines.push_line("Evidence    ^O  Change selection".fg(SKY).bold());
+    for (key, revision) in app.selection() {
+        lines.push_line(format!("  ◆  {}  ·  v{revision}", label(key)).fg(INK));
+    }
+    lines.push_line("");
+    if app.marked.is_empty() && app.note.as_ref().is_some_and(|n| n.pdf.is_some()) {
+        if crate::setup::executable("pdftoppm").is_some() {
+            lines.push_line("A selected PDF can share individual page images.".fg(MUTED));
+        } else {
+            lines.push_line("PDF text only · pdftoppm missing · run brn2 doctor".fg(GOLD));
+        }
+    } else if !app.marked.is_empty() {
+        lines.push_line("Selected PDFs may share page images when available.".fg(MUTED));
+    }
+    if let Some(key) = &app.article_key {
+        lines.push_line(
+            "Sends instructions and evidence access. Includes the existing article on update."
+                .fg(GOLD),
+        );
+        format!("Write with {}  /  {}", app.agent.name, label(key))
+    } else {
+        lines.push_line(
+            "Read only · Sends instructions and allows access to these notes.".fg(MUTED),
+        );
+        format!("Ask {}", app.agent.name)
+    }
+}
+
+fn guidance(app: &App, lines: &mut Text<'static>) -> String {
+    if app.page == Page::Inbox {
+        lines.push_line("Watching this folder while BRN is open".fg(SKY).bold());
+        lines.push_line(label(&app.inbox.display().to_string()));
+        lines.push_line("");
+        lines.push_line("Drop in PDF, EML or Send to BRN captures. Originals stay in place.");
+        lines.push_line("Press i to import another file or scan a folder.".fg(MUTED));
+        lines.push_line("");
+        if app.last_import.is_empty() {
+            lines.push_line("Waiting for files…".fg(MUTED));
+        } else {
+            lines.extend(Text::raw(body(&app.last_import)));
+        }
+        "Inbox".into()
+    } else {
+        for line in HELP.lines() {
+            if let Some((at, _)) = line.char_indices().nth(16) {
+                lines.push_line(Line::from(vec![line[..at].fg(SKY), line[at..].fg(INK)]));
+            } else {
+                lines.push_line(line.fg(LILAC).bold());
+            }
+        }
+        "Keyboard guide".into()
+    }
+}
+
+fn running(app: &App, lines: &mut Text<'static>) -> String {
+    lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
+    lines.push_line("");
+    lines.extend(Text::raw(body(&app.answer)));
+    use std::sync::atomic::Ordering;
+    let opened = app.progress.opened.load(Ordering::Relaxed);
+    let pages = app.progress.pages.load(Ordering::Relaxed);
+    let subtitle = format!("Notes opened  {opened}  ·  PDF pages  {pages}");
+    let partial = app.progress.partial.lock().unwrap();
+    if !app.stopping()
+        && app.submitted.as_ref().is_some_and(|q| q.article.is_none())
+        && !partial.is_empty()
+    {
+        lines.push_line("Answering…".fg(LILAC).bold());
+        lines.extend(markdown(&body(&partial), app.markdown));
+    } else {
+        lines.push_line("You can browse notes while this runs.".fg(MUTED));
+    }
+    subtitle
+}
+
+fn note_status(note: &crate::notes::Note) -> String {
+    let mut subtitle = format!("v{}", note.revision);
+    if !note.later_replies.is_empty() {
+        subtitle.push_str(&format!("  ·  {}", reply_count(note.later_replies.len())));
+    }
+    if let Some(doc) = note.pdf {
+        subtitle.push_str(&format!("  ·  PDF  ·  {} pages", doc.pages));
+    }
+    if !note.inputs.is_empty() {
+        subtitle.push_str(&format!(
+            "  ·  {} source{}",
+            note.inputs.len(),
+            if note.inputs.len() == 1 { "" } else { "s" }
+        ));
+    }
+    subtitle
+}
+
+fn note_prefix(note: &crate::notes::Note, lines: &mut Text<'static>, width: u16) -> usize {
+    let mut warning_rows = 0;
+    for i in &note.inputs {
+        if i.stale {
+            let warning = if i.used == i.current {
+                format!("▌ Evidence behind {} changed", label(&i.key))
+            } else {
+                format!("▌ {} changed   v{} → v{}", label(&i.key), i.used, i.current)
+            };
+            lines.push_line(warning.fg(GOLD).bg(WARM).bold());
+        }
+    }
+    if !lines.lines.is_empty() {
+        lines.push_line(
+            Line::from(vec![
+                "▌ ".fg(GOLD),
+                "s ".fg(GOLD).bold(),
+                "Compare    ".fg(INK),
+                "r ".fg(GOLD).bold(),
+                "Review".fg(INK),
+            ])
+            .bg(WARM),
+        );
+        warning_rows = Paragraph::new(lines.clone())
+            .wrap(Wrap { trim: false })
+            .line_count(width);
+        lines.push_line("");
+    }
+    if let Some(file) = &note.file {
+        lines.push_line(label(file).fg(MUTED));
+        lines.push_line("");
+    }
+    warning_rows
+}
+
+fn frame_block(
+    app: &mut App,
+    area: Rect,
+    name: &str,
+    subtitle: &str,
+    ask: bool,
+    max: usize,
+) -> Block<'static> {
+    let accent = if ask || app.page == Page::Answer {
+        LILAC
+    } else if app.reading || !app.sidebar {
+        SKY
+    } else {
+        EDGE
+    };
+    let mut block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(accent)
+        .title(format!(" {name} ").fg(if ask { LILAC } else { INK }).bold());
+    if cfg!(target_os = "macos")
+        && area.height >= 9
+        && app.page != Page::Answer
+        && app.prompt.is_none()
+        && app.copy_body().is_some()
+        && Span::raw(name).width() + 13 <= usize::from(area.width)
+    {
+        block = block.title(Line::from(" y Copy ".fg(SKY).bold()).right_aligned());
+        app.targets.push((
+            Rect::new(area.right() - 9, area.y, 8, 1),
+            Target::Key(Char('y')),
+        ));
+    }
+    if !subtitle.is_empty() {
+        block = block.title_bottom(format!(" {subtitle} ").fg(MUTED));
+    }
+    if let Some(percent) = (app.scroll * 100).checked_div(max) {
+        block = block.title_bottom(Line::from(format!(" {percent}% ").fg(SKY)).right_aligned());
+    }
+    block
 }
 
 // A finished turn changes only when the owner resolves a proposal or
@@ -650,43 +674,37 @@ pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {
 }
 
 fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: bool) {
-    let value = |v: &serde_json::Value| label(v.as_str().unwrap_or("?"));
-    let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
-    if let Some(change) = &note.change {
-        let action = if change.undo {
-            "Undone by you"
+    use serde_json::Value;
+    let value = |v: &Value| label(v.as_str().unwrap_or("?"));
+    let short = |v: &Value| value(v).chars().take(12).collect::<String>();
+    let model = |p: &Value| {
+        let agent = value(&p["agent"]);
+        let model = value(&p["model"]);
+        let effort = value(&p["effort"]);
+        format!("{agent}  ·  {model}  ·  {effort} effort")
+    };
+    let edited = |p: &Value| {
+        if p["edited_by_owner"] == true {
+            "  ·  edited by you"
         } else {
-            "Applied by you"
-        };
-        lines.push_line(
-            format!("{action}  ·  BRN {}", label(&change.app_version))
-                .fg(LILAC)
-                .bold(),
-        );
+            ""
+        }
+    };
+    let version = |p: &Value, key: &str| {
+        let app = value(&p[key]);
+        let id = short(&p["instructions_version"]);
+        format!("BRN {app}  ·  Instructions {id}")
+    };
+
+    if let Some(change) = &note.change {
+        let action = if change.undo { "Undone" } else { "Applied" };
+        let app = label(&change.app_version);
+        lines.push_line(format!("{action} by you  ·  BRN {app}").fg(LILAC).bold());
         if let Some(writer) = &change.writer {
-            let refinement = if writer["edited_by_owner"] == true {
-                "  ·  edited by you"
-            } else {
-                ""
-            };
-            lines.push_line(
-                format!(
-                    "Suggested by {}  ·  {}  ·  {} effort{refinement}",
-                    value(&writer["agent"]),
-                    value(&writer["model"]),
-                    value(&writer["effort"])
-                )
-                .fg(MUTED),
-            );
+            lines.push_line(format!("Suggested by {}{}", model(writer), edited(writer)).fg(MUTED));
             if writer["instructions_version"].is_string() {
-                lines.push_line(
-                    format!(
-                        "Suggested in BRN {}  ·  Instructions {}",
-                        value(&writer["app_version"]),
-                        short(&writer["instructions_version"])
-                    )
-                    .fg(MUTED),
-                );
+                let v = version(writer, "app_version");
+                lines.push_line(format!("Suggested in {v}").fg(MUTED));
             }
         }
         if !change.reason.trim().is_empty() {
@@ -697,8 +715,9 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
                 .opened
                 .iter()
                 .map(|s| format!("{}@{}", label(&s.key), s.revision))
-                .collect::<Vec<_>>();
-            lines.push_line(format!("Opened for this edit  ·  {}", opened.join("  ·  ")).fg(MUTED));
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+            lines.push_line(format!("Opened for this edit  ·  {opened}").fg(MUTED));
         }
         if note.provenance.is_none() {
             return;
@@ -742,67 +761,30 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
             );
         }
     }
+    let app = value(&p["app_version"]);
     if p["origin"] == "conversation" {
-        let edited = if p["edited_by_owner"] == true {
-            "  ·  edited by you"
-        } else {
-            ""
-        };
+        let suffix = edited(p);
         lines.push_line(
-            format!(
-                "Kept from chat  ·  BRN {}{edited}",
-                value(&p["app_version"])
-            )
-            .fg(LILAC)
-            .bold(),
+            format!("Kept from chat  ·  BRN {app}{suffix}")
+                .fg(LILAC)
+                .bold(),
         );
-        lines.push_line(format!(
-            "{}  ·  {}  ·  {} effort",
-            value(&p["agent"]),
-            value(&p["model"]),
-            value(&p["effort"])
-        ));
+        lines.push_line(model(p));
         if p["answer_app_version"].is_string() {
-            lines.push_line(
-                format!(
-                    "Answer in BRN {}  ·  Instructions {}",
-                    value(&p["answer_app_version"]),
-                    short(&p["instructions_version"])
-                )
-                .fg(MUTED),
-            );
+            let v = version(p, "answer_app_version");
+            lines.push_line(format!("Answer in {v}").fg(MUTED));
         }
         return;
     }
     let skill = &p["skill"];
     let instructions = &p["instructions"];
-    lines.push_line(
-        format!(
-            "Written by {}  ·  {}  ·  {} effort",
-            value(&p["agent"]),
-            value(&p["model"]),
-            value(&p["effort"])
-        )
-        .fg(LILAC)
-        .bold(),
-    );
-    lines.push_line(
-        format!(
-            "BRN {}  ·  {}  ·  written for v{}",
-            value(&p["app_version"]),
-            value(&p["route"]),
-            p["written_revision"]
-        )
-        .fg(MUTED),
-    );
-    lines.push_line(
-        format!(
-            "Article skill {}  ·  Instructions {}",
-            short(&skill["version"]),
-            short(&p["instructions_version"])
-        )
-        .fg(MUTED),
-    );
+    let route = value(&p["route"]);
+    let rev = &p["written_revision"];
+    let skill_id = short(&skill["version"]);
+    let id = short(&p["instructions_version"]);
+    lines.push_line(format!("Written by {}", model(p)).fg(LILAC).bold());
+    lines.push_line(format!("BRN {app}  ·  {route}  ·  written for v{rev}").fg(MUTED));
+    lines.push_line(format!("Article skill {skill_id}  ·  Instructions {id}").fg(MUTED));
     if full {
         lines.push_line("");
         lines.push_line("Writing skill".fg(SKY).bold());

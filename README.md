@@ -441,7 +441,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | h | Toggle history. Use [ for older revisions and ] for newer ones. |
 | l | Browse links, recorded sources and backlinks, or the notes opened for an answer. Type to filter, Enter to follow and Esc to return one step. |
 | L | Used by. See the current notes and tasks that rely on this source. |
-| Ctrl+F | Find in the open note or linked revision. Use `[` and `]` to move between matches. Clear the search to remove highlights. |
+| Ctrl+F | Find in the open note or linked revision. In a note, **f** or **Actions → Find here** works too. Use `[` and `]` to move between matches. |
 | / in History | **Find here**. Use `,` and `.` for matches and `[` and `]` for versions. |
 | N | Compare a linked revision with the newest copy. Esc returns to the older one. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |

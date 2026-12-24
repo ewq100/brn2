@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn mouse_can_find_inside_the_open_note_without_replacing_library_results() {
+    let (_dir, mut app) = in_library();
+    save(
+        &mut app.db,
+        "Schedule",
+        0,
+        &format!("Friday\n{}West gate", "·\n".repeat(90)),
+        &[],
+    );
+    save(&mut app.db, "Team", 0, "Friday", &[]);
+    press(&mut app, &[Char('/')]);
+    app.paste("Friday");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.keys.len(), 2);
+    click_at_size(&mut app, "Actions", 42, 10);
+    app.paste("Find here");
+    click_at_size(&mut app, "Find here ·", 42, 10);
+    app.paste("West gate");
+    click_at_size(&mut app, "Enter Find", 42, 10);
+    let shown = draw(&mut app, 42, 10);
+    assert!(
+        shown.contains("West gate") && shown.contains("Match 1/1"),
+        "{shown}"
+    );
+    assert_eq!(app.terms(), ["Friday"]);
+    assert_eq!(app.keys.len(), 2);
+}
+
+#[test]
 fn narrow_results_keep_the_passage_visible_even_for_long_email_names() {
     let (_dir, mut app) = fresh();
     let receipt = "email-2026-07-14-communications-department-printer-booking-85";

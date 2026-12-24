@@ -10,6 +10,7 @@ use ratatui::{
 mod catchup;
 mod chat;
 mod controls;
+mod picker;
 mod reader;
 mod reading;
 pub(super) use reading::Find;
@@ -188,7 +189,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
             cell.fg = EDGE;
             cell.bg = PAPER;
         }
-        controls::picker(frame, app, area);
+        picker::draw(frame, app, area);
     }
     if app.light {
         for cell in frame.buffer_mut().content.iter_mut() {

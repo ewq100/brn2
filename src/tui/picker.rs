@@ -240,6 +240,7 @@ impl Picker {
         }
         if app.note.is_some() || app.page == Page::Linked {
             if app.page == Page::Note {
+                items.push(('f', "Find here · inside this note"));
                 items.push((
                     '*',
                     if app.is_pinned() {
