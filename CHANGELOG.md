@@ -16,6 +16,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 - Chat search uses a small date index to avoid sorting entire transcripts.
   Large search results and histories use less memory in the CLI. Closing
   a pipe early no longer ends with a panic.
+- Inbox scans compare file contents to the last import without loading
+  the whole note and its evidence. Edits and restored versions stay put.
 - **Recheck** still flags a changed original if the answer cites a stale
   summary and skips the correction. When an answer quotes an old version
   in a comparison, later changes to that note stay visible.

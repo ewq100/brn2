@@ -36,76 +36,63 @@ fn import_file(
     if !path.is_file() {
         return Err((2, "input", "Expected a regular file.".into()));
     }
-    let previous = match db.read(key, None) {
-        Ok(note) => Some(note),
-        Err(notes::Error::Missing) => None,
-        Err(e) => return Err(e.into()),
-    };
-    let conflict = (
-        3,
-        "stale",
-        "This key has local edits or a different source. Import under another key.".into(),
-    );
-    if scanning && let Some(note) = &previous {
-        let last = db.last_import(key)?.ok_or_else(|| conflict.clone())?;
-        if last.revision != note.revision || last.file.as_deref() != Some(source) {
-            // Copies can move with a recovered library. Compare the last import
-            // without replacing annotations, reversing Undo or changing the path.
-            let bytes = std::fs::read(&path).map_err(input_error)?;
-            let unchanged = match last.hash {
-                Some(hash) => <[u8; 32]>::from(sha2::Sha256::digest(&bytes)) == hash,
-                None => bytes == last.text.as_bytes(),
-            };
-            return if unchanged {
-                Ok((note.revision, false))
-            } else {
-                Err(conflict)
-            };
-        }
-    }
-    if previous
-        .as_ref()
-        .is_some_and(|n| n.file.as_deref() != Some(source))
-    {
-        return Err(conflict);
-    }
-    let mut source = notes::Import {
-        path: source.to_owned(),
-        original: None,
-    };
+    let previous = db.file_state(key, source, scanning)?;
+    let base = previous.head;
     let extension = path.extension().unwrap_or_default();
-    if extension.eq_ignore_ascii_case("pdf") {
-        source.original = Some(std::fs::read(&path).map_err(input_error)?);
-        return pdf::standalone(db, key, previous.as_ref(), source, processing, cancel);
-    }
-    let is_email = extension.eq_ignore_ascii_case("eml");
-    let body = if is_email {
-        let bytes = std::fs::read(&path).map_err(input_error)?;
-        if scanning
-            && let Some(note) = &previous
-            && note.hash == Some(sha2::Sha256::digest(&bytes).into())
-            && db.mail_complete(key, note.revision)?
-        {
-            return Ok((note.revision, false));
-        }
-        let text = email::render(&bytes)?;
-        source.original = Some(bytes);
-        text
-    } else {
-        let text = std::fs::read_to_string(&path).map_err(input_error)?;
-        if text.contains('\0') {
-            return Err((2, "input", "Expected a UTF-8 text file.".into()));
-        }
-        text
+    let pdf = extension.eq_ignore_ascii_case("pdf");
+    let email = extension.eq_ignore_ascii_case("eml");
+    let bytes = std::fs::read(&path).map_err(input_error)?;
+    let source = |original| notes::Import {
+        path: source.to_owned(),
+        original,
     };
-    let base = previous.as_ref().map_or(0, |n| n.revision);
-    let hash = source.hash();
-    let (rev, changed) = if previous.is_some_and(|n| n.text == body && n.hash == hash) {
+    let hash = (email || pdf).then(|| sha2::Sha256::digest(&bytes).into());
+    let same = if hash.is_some() {
+        previous.hash == hash
+    } else {
+        previous.text.as_deref().map(str::as_bytes) == Some(&bytes)
+    };
+    if !previous.can_replace {
+        // After a move or a local edit a watcher may recognize the same
+        // bytes. It never adopts a different path or replaces the edit.
+        if scanning && same {
+            return Ok((base, false));
+        }
+        return Err((
+            3,
+            "stale",
+            "This key has local edits or a different source. Import under another key.".into(),
+        ));
+    }
+    if pdf {
+        return pdf::standalone(
+            db,
+            key,
+            base,
+            same.then_some(previous.pages),
+            source(Some(bytes)),
+            processing,
+            cancel,
+        );
+    }
+    if same && (!email || (scanning && previous.processed)) {
+        return Ok((base, false));
+    }
+    let (body, original) = if email {
+        (email::render(&bytes)?, Some(bytes))
+    } else {
+        let text = String::from_utf8(bytes)
+            .ok()
+            .filter(|s| !s.contains('\0'))
+            .ok_or_else(|| (2, "input", "Expected a UTF-8 text file.".into()))?;
+        (text, None)
+    };
+    let (rev, changed) = if same && previous.text.as_ref() == Some(&body) {
         (base, false)
     } else {
         let edit = Edit::Save {
             body,
-            file: Some(source),
+            file: Some(source(original)),
         };
         (db.edit(key, base, edit, &[])?, true)
     };

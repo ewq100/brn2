@@ -39,6 +39,16 @@ pub struct Import {
     pub original: Option<Vec<u8>>,
 }
 
+// A rescan can skip the evidence graph and previously processed documents.
+pub struct FileState {
+    pub head: i64,
+    pub can_replace: bool,
+    pub text: Option<String>,
+    pub hash: Option<[u8; 32]>,
+    pub processed: bool,
+    pub pages: usize,
+}
+
 impl Import {
     pub fn hash(&self) -> Option<[u8; 32]> {
         self.original
@@ -324,13 +334,6 @@ impl Notes {
             .collect::<Result<_, _>>()?)
     }
 
-    pub fn mail_complete(&self, key: &str, revision: i64) -> Result<bool, Error> {
-        Ok(self
-            .0
-            .prepare_cached("SELECT 1 FROM processed_mail WHERE key=?1 AND revision=?2")?
-            .exists(params![key, revision])?)
-    }
-
     pub fn mark_mail_complete(&self, key: &str, revision: i64) -> Result<(), Error> {
         self.0.execute(
             "INSERT OR IGNORE INTO processed_mail VALUES (?1,?2)",
@@ -351,16 +354,32 @@ impl Notes {
             .collect::<Result<_, _>>()?)
     }
 
-    pub fn last_import(&mut self, key: &str) -> Result<Option<Note>, Error> {
-        let revision = self
-            .0
-            .query_row(
-                "SELECT revision FROM last_import WHERE key=?1",
-                [key],
-                |r| r.get(0),
-            )
-            .optional()?;
-        revision.map(|rev| self.read(key, Some(rev))).transpose()
+    // A watcher compares with the last import even after an annotation
+    // or restore. An explicit import compares with what is on screen.
+    pub fn file_state(&self, key: &str, path: &str, scanning: bool) -> Result<FileState, Error> {
+        let mut stmt = self.0.prepare_cached(
+            "WITH head(v) AS (SELECT coalesce(max(revision),0) FROM revisions WHERE key=?1)
+             SELECT v, v=0 OR coalesce(i.revision=v AND i.path=?2,0), r.body, m.hash,
+                    done.key IS NOT NULL, coalesce(p.pages,0)
+             FROM head
+             LEFT JOIN last_import l ON l.key=?1
+             LEFT JOIN imports i ON i.key=?1 AND i.revision=CASE WHEN ?3 THEN l.revision ELSE v END
+             LEFT JOIN mail_sources m ON m.key=i.key AND m.revision=i.revision
+             LEFT JOIN processed_mail done ON done.key=i.key AND done.revision=i.revision
+             LEFT JOIN pdf_documents p ON p.key=i.key AND p.revision=i.revision
+             LEFT JOIN revisions r ON r.key=i.key AND r.revision=i.revision
+               AND p.key IS NULL AND (NOT ?3 OR done.key IS NULL)",
+        )?;
+        Ok(stmt.query_row(params![key, path, scanning], |r| {
+            Ok(FileState {
+                head: r.get(0)?,
+                can_replace: r.get(1)?,
+                text: r.get(2)?,
+                hash: r.get(3)?,
+                processed: r.get(4)?,
+                pages: r.get::<_, u32>(5)? as usize,
+            })
+        })?)
     }
 
     pub fn original(&self, hash: [u8; 32]) -> Result<Vec<u8>, Error> {

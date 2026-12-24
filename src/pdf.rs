@@ -188,7 +188,8 @@ impl Processing {
 pub fn standalone(
     db: &mut Notes,
     key: &str,
-    previous: Option<&Note>,
+    base: i64,
+    unchanged_pages: Option<usize>,
     file: Import,
     result: &mut Processing,
     cancel: &AtomicBool,
@@ -197,15 +198,10 @@ pub fn standalone(
         .original
         .as_deref()
         .ok_or_else(|| problem("Missing PDF."))?;
-    let base = previous.map_or(0, |n| n.revision);
-    let same = previous.is_some_and(|n| n.hash == file.hash());
-    if same
-        && let Some(doc) = previous.and_then(|n| n.pdf)
-        && doc.pages > 0
-    {
+    if let Some(pages) = unchanged_pages.filter(|n| *n > 0) {
         result
             .documents
-            .push(json!({"key":key,"revision":base,"changed":false,"pages":doc.pages}));
+            .push(json!({"key":key,"revision":base,"changed":false,"pages":pages}));
         return Ok((base, false));
     }
     let (body, pages, missing) = match text(bytes, cancel) {
@@ -214,7 +210,7 @@ pub fn standalone(
             result
                 .warnings
                 .push(format!("{key}: {message} Retry with process."));
-            if same {
+            if unchanged_pages.is_some() {
                 return Ok((base, false));
             }
             (
@@ -270,7 +266,7 @@ fn retry(
 ) -> Result<Processing, Failure> {
     let raw = original(db, &note)?;
     let mut result = Processing::default();
-    if note.pdf.is_some() {
+    if let Some(pdf) = note.pdf {
         let file = Import {
             path: note
                 .file
@@ -278,7 +274,15 @@ fn retry(
                 .ok_or_else(|| problem("Missing PDF import."))?,
             original: Some(raw),
         };
-        standalone(db, key, Some(&note), file, &mut result, cancel)?;
+        standalone(
+            db,
+            key,
+            note.revision,
+            Some(pdf.pages),
+            file,
+            &mut result,
+            cancel,
+        )?;
         return Ok(result);
     }
     process_email(db, key, note.revision, &raw, cancel)

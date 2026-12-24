@@ -269,17 +269,42 @@ In a separate SQLite trial, rollback left the inbox copy available. Two imports 
 
 The [daily journey](tests/daily.rs) imports a report, ignores an identical copy and flags affected work when the source changes. The owner can inspect the original evidence, recover a backup into a clean workspace and keep working after the original file disappears.
 
-The [interactive prompt](README.md#work-interactively) opens on the brief, attention and recent work. An editor writes to a working copy. A changed input or competing edit blocks the save and leaves the copy available. Export creates a new file explicitly.
+The [terminal workspace](GETTING_STARTED.md) starts at a question. An empty
+library lets you save the first note directly. Browse opens the brief,
+the list of updates and recent work. Edit inside BRN or open a working
+copy in your editor. A competing edit blocks the save and preserves
+your draft. Export creates a new file explicitly.
 
 The early [Mac prototype](mac/) is parked. Keep changes and verification focused on the terminal.
 
-### Search before adding longer documents
+### Search and memory costs
 
-Keep literal search for now. On 5,000 synthetic supplier notes of about 10 KiB each, the release CLI took 148–155 ms per search (six queries, median of five fresh processes each). The fixture included order codes, dates, punctuation and Estonian names.
+The first full scan of 5,000 synthetic supplier notes of about 10 KiB each
+took 148–155 ms per search (six queries, median of five fresh processes
+each). The fixture included order codes, dates, punctuation and Estonian names.
 
 We compared ordered keys and revisions on 26 literal queries against two temporary contentless FTS5 indexes in SQLite 3.50.4. Both indexed lowercased keys and bodies and used quoted phrases. The default `unicode61` tokenizer differed on 12 queries. It missed `22 Nov` in “22 November” and matched `Oslo-Tartu` against “Oslo–Tartu”. A case-sensitive trigram index agreed on every query of at least three characters. It missed four shorter queries including `22` and `OÜ`. It also added 84 MiB to a 59 MiB database after optimization, compared with 8 MiB for `unicode61`.
 
-If larger imports make search slow in daily use, try trigrams for longer queries and keep the scan for short ones. Check real document sizes, update costs and backup time before keeping an index.
+The development build now uses a smaller contentless trigram index with
+`detail=none` for candidates. [Search](src/search.rs) uses eligible ASCII
+triples when available and verifies the actual text in Rust, including
+composed and decomposed accents. Short queries still work. In a separate
+varied fixture the database grew from 17.8 to 31.3 MiB. The first open
+took about 680 ms. Backups carry the index too.
+
+On one Mac, five fresh CLI processes per query against the same
+4,004-note synthetic library gave these medians with optimized builds.
+
+| Action | 0.6.0 | 0.7.0-dev |
+| --- | ---: | ---: |
+| Find Cedar | 128 ms | 8 ms |
+| Find backlinks to Cedar | 42 ms | 8 ms |
+| Three searches and three reads with a scripted client | 211 ms | 50 ms |
+
+The exact Cedar note now ranks first. It had been missing from the
+client's first page. These measurements cover local work. Actual model
+response times and which notes a client opens vary. See the [live
+exercises](tests/eval/RESULTS.md) for what the clients found.
 
 ### Send to BRN capture
 
@@ -323,6 +348,24 @@ On an explicit question or article request, the client can request page images f
 Run [the release check](check-release) on a Mac. It exercises setup, automatic capture, an interrupted processor, a restart, updates, backup and recovery in temporary libraries. The 100-home exercise uses one machine. It cannot measure usability across a hundred people.
 
 ## Next change
+
+**0.7.0-dev stays unpublished during the memory work.** A question can
+lead back to an old conversation or an exact passage. Keep the answer
+with its citations or save your own words and pin a preference. A new
+source revision or an email reply can bring the old answer back for
+review. The owner chooses when to recheck it or update an article.
+
+Use the [first-run guide](GETTING_STARTED.md) to check this loop in an
+empty library and a busy one. Save a preference, find a receipt, quote a
+passage and ask about it. Close BRN. Correct the source, reopen the chat
+and check whether the owner can see what changed, inspect the original,
+revise the summary and recover its previous wording. Include a correction
+sent as a reply with a different subject. Repeat with that reply outside
+the active project. The agent should say what is still uncertain.
+
+See the [unreleased changes](CHANGELOG.md) for the full list.
+
+### Earlier milestones
 
 [0.5.0](CHANGELOG.md) connects the [North Pier edit](README.md#edit-from-a-conversation)
 with [My work](README.md#track-work-and-delivery). An open task links to
