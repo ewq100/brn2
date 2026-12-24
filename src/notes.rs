@@ -76,6 +76,7 @@ pub struct Note {
     pub pdf: Option<Pdf>,
     pub is_article: bool,
     pub comparison: Option<Quote>,
+    pub citation_issues: Vec<String>,
     pub work_status: Option<work::Status>,
     pub provenance: Option<serde_json::Value>,
     pub change: Option<Change>,
@@ -298,7 +299,7 @@ impl Notes {
             .as_ref()
             .and_then(|p| p.get("comparison"))
             .and_then(|q| serde_json::from_value(q.clone()).ok());
-        Ok(Note {
+        let mut note = Note {
             revision,
             comparison,
             recorded_at: row.get(10)?,
@@ -314,7 +315,12 @@ impl Notes {
             work_status,
             provenance,
             change: Self::change(tx, key, revision)?,
-        })
+            citation_issues: vec![],
+        };
+        if note.is_article {
+            note.citation_issues = note.check_citations();
+        }
+        Ok(note)
     }
 
     // The absence of a completion record includes mail imported by older

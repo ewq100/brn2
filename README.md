@@ -1222,7 +1222,13 @@ With `--trace`, `checked.traced` counts all distinct source revisions
 included in the check. Skipping one makes the check incomplete.
 **l** opens the actual evidence list and **v** cycles inspected images.
 
-`checked.status` is `no_issues` when the reviewer reports no discrepancies,
+After an edit, **Check citations** means a numbered reference falls outside
+the saved evidence or a source lost its citation. Click **Sources** to see
+which one, then **Edit** to repair it. This works offline. Ordinary links
+like `[[Travel]]` can still point anywhere. The CLI lists any problems under
+`citation_issues` in `sources`.
+
+`checked.status` is `no_issues` when both the citation check and reviewer pass,
 `findings` for a report to read, or `incomplete` if a source, numbered
 text part, PDF text page or required image was skipped. Required images
 include pages without extracted text even when the writer skipped them.

@@ -222,6 +222,7 @@ fn passage_edits_keep_cited_history_until_the_historical_citation_is_removed() {
     let mut reader = Notes::open(dir.path()).unwrap();
     let updated = reader.read("Plan", None).unwrap();
     assert_eq!(serde_json::json!(updated.comparison), history);
+    assert!(updated.citation_issues.is_empty());
     assert!(updated.citations().any(|entry| entry == ("Ferry", 1)));
     assert!(updated.provenance.unwrap().get("model").is_none());
     assert!(

@@ -451,6 +451,9 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 }
                 if note.is_article {
                     sources["provenance"] = json!(note.provenance);
+                    if !note.citation_issues.is_empty() {
+                        sources["citation_issues"] = json!(note.citation_issues);
+                    }
                 }
                 if !note.later_replies.is_empty() {
                     sources["later_replies"] = json!(note.later_replies);

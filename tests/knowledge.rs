@@ -440,6 +440,58 @@ fn keeping_an_answer_is_local_and_tracks_only_cited_opens() {
 }
 
 #[test]
+fn a_clean_review_cannot_hide_a_citation_changed_by_a_passage_edit() {
+    let w = Workspace::new();
+    let source = "Schedule 21:00";
+    w.run(&["save", source, "0"], "Friday at North Pier.", 0);
+    w.run(
+        &["save", "Schedule 20:30", "0"],
+        "Unrelated private event.",
+        0,
+    );
+    simulate(
+        &w,
+        &["article", "codex", "Programme", source],
+        &[source],
+        "# Screening\nFriday at North Pier. [[Schedule 21:00@1]]",
+        0,
+        None,
+    );
+    let (review, _, _) = simulate(
+        &w,
+        &["chat", "codex", "only", "Programme"],
+        &["Programme"],
+        "Review the new time.",
+        0,
+        None,
+    );
+    let id = review["conversation"].as_i64().unwrap().to_string();
+    w.run(&["apply", &id, "1"], "", 0);
+    let check = ["fact-check", "codex", "Programme"];
+    let (result, _, read) = simulate(&w, &check, &[source], "OK", 0, None);
+    assert_eq!(result["checked"]["status"], "findings", "{result}");
+    let report = result["answer"].as_str().unwrap();
+    assert!(
+        report.contains("Schedule 20:30@1") && report.contains("Schedule 21:00@1"),
+        "{report}"
+    );
+    assert!(!read.contains("Unrelated private event"));
+    let saved = w.run(&["sources", "Programme"], "", 0);
+    assert_eq!(saved["inputs"][0]["key"], source);
+    assert_eq!(saved["citation_issues"].as_array().unwrap().len(), 2);
+    let original = simulate(
+        &w,
+        &["fact-check", "codex", "Programme", "1"],
+        &[source],
+        "OK",
+        0,
+        None,
+    )
+    .0;
+    assert_eq!(original["checked"]["status"], "no_issues");
+}
+
+#[test]
 fn check_the_original_article_and_evidence_without_editing_anything() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "Original record 22 November", 0);

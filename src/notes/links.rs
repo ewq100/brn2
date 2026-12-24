@@ -15,6 +15,26 @@ impl From<&super::Input> for Link {
 }
 
 impl Note {
+    // A passage edit may change a citation while retaining the original
+    // evidence. Inspect just the text and the recorded revision numbers.
+    // Unversioned links stay navigation and never grant source access.
+    pub(super) fn check_citations(&self) -> Vec<String> {
+        let allowed: BTreeSet<_> = self.citations().collect();
+        let cited: BTreeSet<_> = crate::references::in_text(&self.text)
+            .filter_map(|(key, revision)| Some((key, revision?)))
+            .collect();
+        let mut issues: Vec<_> = cited
+            .difference(&allowed)
+            .map(|(key, rev)| format!("[[{key}@{rev}]] is outside the saved evidence."))
+            .collect();
+        for i in &self.inputs {
+            if !cited.contains(&(i.key.as_str(), i.used)) {
+                issues.push(format!("Missing citation for [[{}@{}]].", i.key, i.used));
+            }
+        }
+        issues
+    }
+
     pub fn reply_links(&self) -> impl Iterator<Item = Link> {
         self.later_replies.iter().map(|message| Link {
             key: message.key.clone(),

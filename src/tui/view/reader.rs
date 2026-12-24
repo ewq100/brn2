@@ -233,12 +233,15 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             Block::default().bg(WARM),
             Rect::new(text.x, text.y, text.width, visible.min(height) as u16),
         );
-        if visible <= height && text.width >= 23 {
+        if visible <= height && text.width >= 21 {
             let y = text.y + visible as u16 - 1;
             app.targets
                 .push((Rect::new(text.x + 2, y, 9, 1), Target::Key(Char('s'))));
-            app.targets
-                .push((Rect::new(text.x + 15, y, 8, 1), Target::Key(Char('r'))));
+            let (action, width) = if app.changed() { ('r', 8) } else { ('e', 6) };
+            app.targets.push((
+                Rect::new(text.x + 13, y, width, 1),
+                Target::Key(Char(action)),
+            ));
         }
     }
     frame.render_widget(page, text);
@@ -413,6 +416,9 @@ fn note_status(note: &crate::notes::Note) -> String {
 
 fn note_prefix(note: &crate::notes::Note, lines: &mut Text<'static>, width: u16) -> usize {
     let mut warning_rows = 0;
+    if !note.citation_issues.is_empty() {
+        lines.push_line("▌ Check citations".fg(GOLD).bg(WARM).bold());
+    }
     for i in &note.inputs {
         if i.stale {
             let warning = if i.used == i.current {
@@ -424,13 +430,18 @@ fn note_prefix(note: &crate::notes::Note, lines: &mut Text<'static>, width: u16)
         }
     }
     if !lines.lines.is_empty() {
+        let (sources, key, action) = if note.stale() {
+            ("Compare  ", "r ", "Review")
+        } else {
+            ("Sources  ", "e ", "Edit")
+        };
         lines.push_line(
             Line::from(vec![
                 "▌ ".fg(GOLD),
                 "s ".fg(GOLD).bold(),
-                "Compare    ".fg(INK),
-                "r ".fg(GOLD).bold(),
-                "Review".fg(INK),
+                sources.fg(INK),
+                key.fg(GOLD).bold(),
+                action.fg(INK),
             ])
             .bg(WARM),
         );
@@ -1000,6 +1011,9 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
         return lines;
     };
     lines.push_line(saved_at(note));
+    for issue in &note.citation_issues {
+        lines.push_line(label(issue).fg(GOLD));
+    }
     if !note.later_replies.is_empty() {
         lines.push_line(
             format!(

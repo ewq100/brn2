@@ -89,6 +89,14 @@ pub fn fact_check(
     )?;
     let revision = article.revision;
     warnings.extend(missed_evidence(&inputs, &result));
+    if !article.citation_issues.is_empty() {
+        let mut report = article.citation_issues.join("\n");
+        if let Some(review) = result["answer"].as_str().filter(|s| s.trim() != "OK") {
+            report.push_str("\n\n");
+            report.push_str(review);
+        }
+        result["answer"] = Value::String(report);
+    }
     let ok = result["answer"].as_str().is_some_and(|s| s.trim() == "OK");
     let status = if !warnings.is_empty() || result["partial_read"] == true {
         if ok {

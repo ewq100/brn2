@@ -1,6 +1,45 @@
 use super::*;
 
 #[test]
+#[cfg(target_os = "macos")]
+fn an_edited_citation_can_be_checked_and_repaired_in_a_small_window() {
+    let (_dir, mut app) = in_library();
+    save(&mut app.db, "Rules", 0, "Gate A", &[]);
+    app.db
+        .save_article(
+            "Plan",
+            0,
+            "# Plan\nGate A [[Rules@1]].".into(),
+            &[("Rules", 1)],
+            vec![],
+            &serde_json::json!({}),
+        )
+        .unwrap();
+    app.reload(Some("Plan")).unwrap();
+    press(&mut app, &[Char('e'), End]);
+    app.paste(" [[Rules@9]]");
+    control(&mut app, 's');
+    let screen = draw(&mut app, 42, 10);
+    assert!(screen.contains("Check citations"), "{screen}");
+    click_at_size(&mut app, "s Sources", 42, 10);
+    let screen = draw(&mut app, 42, 10);
+    assert!(screen.contains("[[Rules@9]] is outside"), "{screen}");
+    press(&mut app, &[Esc]);
+    click_at_size(&mut app, "e Edit", 42, 10);
+    assert!(app.prompt.is_some());
+    app.input.text = app.input.text.replace("[[Rules@9]]", "[[Elsewhere]]");
+    control(&mut app, 's');
+    assert!(!draw(&mut app, 42, 10).contains("Check citations"));
+    let current = app.db.read("Plan", None).unwrap();
+    assert_eq!(current.revision, 3);
+    assert!(current.citation_issues.is_empty());
+    assert_eq!(
+        app.db.read("Plan", Some(2)).unwrap().citation_issues.len(),
+        1
+    );
+}
+
+#[test]
 fn unchanged_plain_wording_can_be_confirmed_and_cannot_hide_a_late_indirect_change() {
     let (_dir, mut app) = in_library();
     save(&mut app.db, "Timetable", 0, "20:30", &[]);
