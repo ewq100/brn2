@@ -382,6 +382,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | N | Compare a linked revision with the newest copy. Esc returns to the older one. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
 | / | Search names and text. Click **All words** or press Tab to match words anywhere in the same note. An empty search lists all notes. |
+| H | Click **Past versions** in search results to find wording that has since changed. Open a match, choose **Compare** and optionally **Quote in chat**. |
 | [ and ] | Jump between highlighted matches in the selected note. |
 | c | Capture or resume a note inside BRN. |
 | i, I | Import a file or folder, show watched folder and processing results. |
@@ -498,6 +499,16 @@ Exact names rank highest, followed by other name matches, headings, whole
 words and partial words. BRN combines the ranks and breaks ties by name.
 The Library, CLI and agent tools share this order. A chat always searches
 within its own scope.
+
+If you remember “Põhja dock” but the route has changed, choose **Past
+versions** even if your search found nothing. Filter the list by name or
+excerpt. You can read the older version, compare it with today’s text and
+return to your search with Esc. Opening an old version is local. Only
+**Quote in chat** puts the changed lines into your draft.
+
+`brn2 search --past 'Põhja dock'` lists earlier versions by name, newest
+first within a name. Read one with `brn2 read Route 2`. To look for the
+literal word `--past` in current notes, run `brn2 search -- --past`.
 
 The first open of an older library builds a SQLite search index. This can
 take a while and adds space to the library and its backups. The index stores

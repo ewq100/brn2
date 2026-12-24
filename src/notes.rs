@@ -123,45 +123,8 @@ pub struct Notes(Connection);
 
 impl Notes {
     pub fn open(dir: &Path) -> Result<Self, Error> {
-        let mut db = Connection::open(dir.join("brn2.sqlite3"))?;
-        // Reserve the writer only on first setup or upgrade. A normal open
-        // still needs the connection-local views and can run alongside edits.
-        let install = !db.table_exists(None, "terms")? || !db.table_exists(None, "last_import")?;
-        let tx = db.transaction_with_behavior(if install {
-            TransactionBehavior::Immediate
-        } else {
-            TransactionBehavior::Deferred
-        })?;
-        tx.execute_batch(include_str!("notes/schema.sql"))?;
-        if install {
-            // Another process may have just finished the upgrade.
-            if !tx.table_exists(None, "last_import")? {
-                // A restore can differ from the last version seen in the inbox.
-                tx.execute_batch(
-                    "CREATE TABLE last_import (
-                        key TEXT PRIMARY KEY, revision INTEGER NOT NULL,
-                        FOREIGN KEY (key, revision) REFERENCES imports
-                     ) STRICT;
-                     INSERT INTO last_import SELECT key,max(revision) FROM imports GROUP BY key;",
-                )?;
-            }
-            if !tx.table_exists(None, "terms")? {
-                // Bind to stable revision identities. VACUUM can change rowids.
-                tx.execute_batch(
-                    "CREATE VIRTUAL TABLE terms USING fts5(
-                        key UNINDEXED, revision UNINDEXED, words, content='',
-                        contentless_unindexed=1, detail=none, tokenize='trigram'
-                     );
-                     INSERT INTO terms SELECT key,revision,key || char(10) || body FROM revisions;
-                     CREATE TRIGGER index_revision AFTER INSERT ON revisions
-                     BEGIN
-                       INSERT INTO terms VALUES (NEW.key,NEW.revision,NEW.key || char(10) || NEW.body);
-                     END;"
-                )?;
-            }
-        }
-        tx.commit()?;
-        Ok(Self(db))
+        let db = Connection::open(dir.join("brn2.sqlite3"))?;
+        Ok(Self(brn2::storage::initialize(db)?))
     }
 
     pub fn agent_settings(&self, name: &str) -> Result<Option<(String, String)>, Error> {
@@ -359,16 +322,25 @@ impl Notes {
         }
         let query: Vec<_> = terms.iter().map(|t| t.to_lowercase()).collect();
         let mut matches = Vec::new();
-        crate::search::visit(&self.0, &query, true, |key, rev, body| {
-            if let Some(rank) = crate::search::rank(key, body, &query) {
-                matches.push((rank, key.to_owned(), rev));
-            }
-        })?;
+        crate::search::visit(
+            &self.0,
+            &query,
+            crate::search::Versions::Current,
+            |key, rev, body| {
+                if let Some(rank) = crate::search::rank(key, body, &query) {
+                    matches.push((rank, key.to_owned(), rev));
+                }
+            },
+        )?;
         matches.sort_unstable();
         Ok(matches
             .into_iter()
             .map(|(_, key, rev)| (key, rev))
             .collect())
+    }
+
+    pub fn past_versions(&self, terms: &[String]) -> Result<Vec<crate::search::PastMatch>, Error> {
+        Ok(crate::search::past(&self.0, terms)?)
     }
 
     pub fn brief_preview(&self) -> Result<Option<String>, Error> {

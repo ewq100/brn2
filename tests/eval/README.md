@@ -166,6 +166,10 @@ The test checks actual opens, citations, selected words, task state and
 revision numbers. Read the answers for contradictions as well. This
 journey is separate from the 50-case evaluation.
 
+The offline link and retrieval tests use the same Rust search tools,
+SQLite schema and index as the app. Each synthetic selection gets its
+own in-memory database.
+
 ## Catching up
 
 Run `./check-knowledge --changes codex` or `./check-knowledge --changes kiro`

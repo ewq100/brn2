@@ -33,6 +33,7 @@ pub(super) enum Kind {
     },
     Suggestions(Vec<usize>),
     Open,
+    Past(Vec<notes::Source>),
     Evidence,
     Links(Vec<Link>),
     UsedBy(String, Vec<super::notes::Dependent>),
@@ -194,6 +195,9 @@ impl Picker {
                 },
             ));
         }
+        if app.can_search_past() {
+            items.push(('H', "Find this wording in past versions"));
+        }
         if app.editable_request().is_some() {
             items.push(('E', "Edit request"));
         }
@@ -313,6 +317,23 @@ impl Picker {
                 .map(|(key, name)| (name.to_owned(), Some(key)))
                 .collect(),
         )
+    }
+
+    pub fn past(hits: Vec<crate::search::PastMatch>) -> Self {
+        let (sources, labels) = hits
+            .into_iter()
+            .map(|hit| {
+                let label = format!("v{}  {}  ·  {}", hit.revision, hit.key, hit.preview);
+                (
+                    notes::Source {
+                        key: hit.key,
+                        revision: hit.revision,
+                    },
+                    label,
+                )
+            })
+            .unzip();
+        Self::notes(Kind::Past(sources), labels)
     }
 
     pub fn links(links: Vec<Link>) -> Self {
@@ -516,6 +537,11 @@ impl App<'_> {
             Kind::WorkVersion(versions) => self.choose_work_version(versions[i]),
             Kind::Saves(key, versions) => {
                 self.follow(self.opened_link(&key, versions[i])?)?;
+            }
+            Kind::Past(hits) => {
+                let hit = &hits[i];
+                self.follow(self.opened_link(&hit.key, hit.revision)?)?;
+                self.find = super::view::Find::all(self.query.as_deref().unwrap_or_default());
             }
             Kind::FindWork(keys) => self.select_work(&keys[i])?,
             Kind::Passages {

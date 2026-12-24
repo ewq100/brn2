@@ -1,29 +1,22 @@
 #[cfg(target_os = "macos")]
-#[path = "../src/codex.rs"]
-mod client;
-#[cfg(target_os = "macos")]
 #[path = "investigate/codex.rs"]
 mod codex;
 mod common;
-#[path = "../src/references.rs"]
-mod references;
-#[cfg(target_os = "macos")]
-#[path = "../src/sandbox.rs"]
-mod sandbox;
-#[path = "../src/scope.rs"]
-mod scope;
-#[path = "../src/search.rs"]
-mod search;
 
+#[path = "common/selection.rs"]
+mod selection;
+use brn2::scope;
+#[cfg(target_os = "macos")]
+use brn2::{codex as client, sandbox};
 use common::Workspace;
-use scope::Scope;
+use selection::Selection;
 use serde_json::{Value, json};
 
 const SCOPE: &[&str] = &["report", "request", "decision", "archive"];
 
 struct Library {
     w: Workspace,
-    scope: Scope,
+    scope: Selection,
 }
 
 impl Library {
@@ -64,7 +57,7 @@ impl Library {
         ] {
             w.run(&["save", key, base], text, 0);
         }
-        let mut scope = Scope::default();
+        let mut scope = Selection::new();
         for key in SCOPE {
             scope.add(w.run(&["read", key], "", 0));
         }
@@ -83,7 +76,7 @@ impl Library {
         for source in sources {
             let (key, rev) = source.split_once('@').unwrap();
             assert_eq!(
-                self.scope.opened.get(key).copied(),
+                self.scope.tools.opened.get(key).copied(),
                 Some(rev.parse().unwrap()),
                 "unread citation {source}"
             );
@@ -106,6 +99,7 @@ impl Library {
         // Derive save conditions from tool results, never from model-supplied citations.
         let opened: Vec<_> = self
             .scope
+            .tools
             .opened
             .iter()
             .map(|(key, revision)| (key, revision.to_string()))
@@ -132,7 +126,7 @@ impl Library {
 
 #[test]
 fn narrow_a_noisy_inbox_using_separate_clues_without_opening_matches() {
-    let mut scope = Scope::default();
+    let mut scope = Selection::new();
     for i in 0..620 {
         let sender = if i % 2 == 0 || i == 537 {
             "Ada Rask"
@@ -155,12 +149,12 @@ fn narrow_a_noisy_inbox_using_separate_clues_without_opening_matches() {
                 .is_some()
         );
     }
-    assert!(scope.opened.is_empty());
+    assert!(scope.tools.opened.is_empty());
 }
 
 #[test]
 fn a_named_decision_survives_a_busy_inbox_and_search_can_continue() {
-    let mut scope = Scope::default();
+    let mut scope = Selection::new();
     for i in 0..87 {
         scope.add(json!({"key":format!("Banner-{i:02}"),"revision":1,"text":"Unrelated promotion from Cedar."}));
     }
@@ -189,7 +183,7 @@ fn a_named_decision_survives_a_busy_inbox_and_search_can_continue() {
     keys.sort();
     keys.dedup();
     assert_eq!(keys.len(), 91);
-    assert!(scope.opened.is_empty());
+    assert!(scope.tools.opened.is_empty());
 }
 
 #[test]
@@ -200,7 +194,7 @@ fn scope_covers_search_and_direct_reads() {
         assert!(error["error"].as_str().unwrap().contains("query"));
         assert!(error.get("matches").is_none());
     }
-    assert!(lib.scope.opened.is_empty());
+    assert!(lib.scope.tools.opened.is_empty());
     let hits = lib.scope.call("search", &json!({"query":"Larch"}));
     assert_eq!(hits["matches"].as_array().unwrap().len(), 4);
     assert!(!hits.to_string().contains("private"));
@@ -224,7 +218,7 @@ fn scope_covers_search_and_direct_reads() {
         lib.scope.call("save", &json!({"key":"decision"})),
         json!({"error":"unavailable"})
     );
-    assert!(lib.scope.opened.is_empty());
+    assert!(lib.scope.tools.opened.is_empty());
 }
 
 #[test]
@@ -239,7 +233,7 @@ fn backlinks_are_hints_within_the_selected_snapshot_not_additional_reads() {
     ] {
         w.run(&["save", key, "0"], text, 0);
     }
-    let mut scope = Scope::default();
+    let mut scope = Selection::new();
     for key in ["Second", "Other", "Order", "First"] {
         scope.add(w.run(&["read", key], "", 0));
     }
@@ -249,7 +243,7 @@ fn backlinks_are_hints_within_the_selected_snapshot_not_additional_reads() {
     assert_eq!(result["notes"][0]["backlinks"], json!(["First", "Second"]));
     assert!(!result.to_string().contains("Excluded"));
     assert!(!result.to_string().contains("Allocates"));
-    assert_eq!(scope.opened.keys().collect::<Vec<_>>(), ["Order"]);
+    assert_eq!(scope.tools.opened.keys().collect::<Vec<_>>(), ["Order"]);
     assert_eq!(
         scope.call("read", &json!({"keys":["Excluded"]}))["error"],
         "unavailable"
@@ -332,7 +326,7 @@ fn a_turn_keeps_its_original_evidence_during_an_edit() {
     lib.w.run(&["save", "report", "2"], "New owner text", 0);
     let response = lib.scope.call("read", &json!({"keys":["report"]}));
     assert_eq!(response["notes"][0]["revision"], 2);
-    assert_eq!(lib.scope.opened["report"], 2);
+    assert_eq!(lib.scope.tools.opened["report"], 2);
     assert_eq!(
         lib.scope.call("search", &json!({"query":"New owner text"})),
         json!({"matches":[]})
@@ -428,7 +422,7 @@ fn cancel_a_stalled_client_and_its_helper_without_another_request() {
 
 #[test]
 fn find_a_row_in_a_long_pdf_and_read_just_the_matching_page() {
-    let mut scope = Scope::default();
+    let mut scope = Selection::new();
     let mut text = String::from("PDF text.");
     for page in 1..=80 {
         text.push_str(&format!("\n\n## Page {page}\n\n"));
@@ -445,7 +439,7 @@ fn find_a_row_in_a_long_pdf_and_read_just_the_matching_page() {
         hits["matches"],
         json!([{"key":"Roster","revision":4,"pages":[57]}])
     );
-    assert!(scope.opened.is_empty());
+    assert!(scope.tools.opened.is_empty());
     for args in [
         json!({"keys":["Plain"],"page":1}),
         json!({"keys":["Roster"],"page":0}),
@@ -457,7 +451,7 @@ fn find_a_row_in_a_long_pdf_and_read_just_the_matching_page() {
     ] {
         assert_eq!(scope.call("read", &args)["error"], "unavailable");
     }
-    assert!(scope.opened.is_empty());
+    assert!(scope.tools.opened.is_empty());
     let first = scope.call("read", &json!({"keys":["Roster"]}));
     assert!(first["notes"][0]["partial"] == true);
     assert!(first.to_string().len() < 2048);
@@ -466,12 +460,12 @@ fn find_a_row_in_a_long_pdf_and_read_just_the_matching_page() {
     assert_eq!(page["page"], 57);
     assert!(page["text"].as_str().unwrap().contains("73Q   82"));
     assert!(!page["text"].as_str().unwrap().contains("unrelated"));
-    assert_eq!(scope.opened["Roster"], 4);
+    assert_eq!(scope.tools.opened["Roster"], 4);
 }
 
 #[test]
 fn locate_a_passage_in_a_long_message_without_opening_it_all() {
-    let mut scope = Scope::default();
+    let mut scope = Selection::new();
     let boundary = scope::PREVIEW_LIMIT;
     let text = format!(
         "{}CITY-822\n{}Põhja gate 82",
@@ -513,6 +507,6 @@ fn locate_a_passage_in_a_long_message_without_opening_it_all() {
             .unwrap()
             .ends_with("Põhja gate 82")
     );
-    assert_eq!(scope.opened.len(), 1);
-    assert_eq!(scope.opened["Mail"], 2);
+    assert_eq!(scope.tools.opened.len(), 1);
+    assert_eq!(scope.tools.opened["Mail"], 2);
 }

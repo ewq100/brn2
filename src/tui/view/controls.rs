@@ -323,6 +323,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             [visit] if visit.from == Page::Chat => "chat",
             [visit] if visit.from == Page::Answer => "answer",
             [visit] if visit.from == Page::Sources => "sources",
+            [visit] if visit.from == Page::Note && app.query.is_some() => "search",
             [.., previous, _] => &previous.link.key,
             _ => app.key().unwrap_or_default(),
         };
@@ -509,25 +510,25 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             footer,
             &[
                 (Tab, "Tab", "Try all words"),
+                (Char('H'), "H", "Past versions"),
                 (Char('/'), "/", "Find"),
                 (Esc, "Esc", "Back"),
             ],
         );
     } else if app.query.is_some() {
-        shortcuts(
-            frame,
-            app,
-            footer,
-            &[
-                (Esc, "Esc", "Clear search"),
-                (Char('l'), "l", "Links"),
-                (Char('L'), "L", "Used by"),
-                (Char('/'), "/", "Find"),
-                (Enter, "Enter", "Read"),
-                (Char('?'), "?", "Help"),
-                (Char('q'), "q", "Quit"),
-            ],
-        );
+        let mut actions = vec![(Esc, "Esc", "Clear search")];
+        if app.can_search_past() {
+            actions.push((Char('H'), "H", "Past versions"));
+        }
+        actions.extend([
+            (Char('/'), "/", "Find"),
+            (Char('l'), "l", "Links"),
+            (Char('L'), "L", "Used by"),
+            (Enter, "Enter", "Read"),
+            (Char('?'), "?", "Help"),
+            (Char('q'), "q", "Quit"),
+        ]);
+        shortcuts(frame, app, footer, &actions);
     } else {
         shortcuts(
             frame,
@@ -594,6 +595,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::ProjectName(_) => "Name this project",
         Kind::ForgetProject(_) => "Forget project?",
         Kind::Open => "Open note",
+        Kind::Past(_) => "Past versions · read only",
         Kind::Evidence => "Toggle evidence",
         Kind::Links(_) if app.in_work() => "Documents & evidence",
         Kind::Links(_) if app.page == Page::Sources => "Compared versions",
@@ -680,7 +682,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             row(inner, 3),
         );
     } else if count == 0 {
-        let empty = if quoting && picker.filter.text.is_empty() {
+        let empty = if matches!(picker.kind, Kind::Past(_)) && picker.filter.text.is_empty() {
+            "  No matches in past versions"
+        } else if quoting && picker.filter.text.is_empty() {
             "  No saved chats in this scope"
         } else if matches!(picker.kind, Kind::Chats { .. }) && picker.filter.text.is_empty() {
             "  No saved conversations"
@@ -761,12 +765,13 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         let Some(key) = key else {
             // A chat excerpt starts near the search hit. Clipping the
             // middle could hide the very words the owner typed.
-            let name =
-                if matches!(picker.kind, Kind::Chats { .. }) && !picker.filter.text.is_empty() {
-                    label(name)
-                } else {
-                    key_label(name, rect.width, 2)
-                };
+            let name = if matches!(picker.kind, Kind::Past(_))
+                || matches!(picker.kind, Kind::Chats { .. }) && !picker.filter.text.is_empty()
+            {
+                label(name)
+            } else {
+                key_label(name, rect.width, 2)
+            };
             frame.render_widget(Line::from(vec![icon.fg(SKY), name.fg(INK)]), rect);
             continue;
         };

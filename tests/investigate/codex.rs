@@ -65,6 +65,7 @@ fn investigate(agent: &str, model: &str, route: &str) {
         let key = item["key"].as_str().unwrap();
         assert!(SCOPE.contains(&key));
         lib.scope
+            .tools
             .opened
             .insert(key.to_owned(), item["revision"].as_i64().unwrap());
     }

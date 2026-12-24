@@ -304,11 +304,10 @@ mod tests {
             &[],
         )
         .unwrap();
-        let mut scope = crate::scope::Scope::default();
-        scope.add(json!({"key":"Timetable","revision":1,"text":body}));
+        let mut scope = db.snapshot(&["Timetable".into()]).unwrap();
         let mut request = json!({"key":"Timetable","before":"Start 21:00","after":"Start 20:30","reason":"Ferry"});
         assert!(suggest(&mut db, &scope, &request).is_err());
-        scope.call("read", &json!({"keys":["Timetable"]}));
+        db.library_tool(&mut scope, "read", &json!({"keys":["Timetable"]}));
         let p = suggest(&mut db, &scope, &request).unwrap();
         assert_eq!(p.offset, "🐈 ".len());
         assert_eq!(p.base, 1);

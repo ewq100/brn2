@@ -2,15 +2,12 @@
 #[cfg(target_os = "macos")]
 #[path = "eval/live.rs"]
 mod live;
-#[path = "../src/references.rs"]
-mod references;
-#[path = "../src/scope.rs"]
-mod scope;
 #[path = "eval/score.rs"]
 mod score;
-#[path = "../src/search.rs"]
-mod search;
 
+#[path = "common/selection.rs"]
+mod selection;
+use selection::Selection;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::process::{Command, Stdio};
@@ -149,7 +146,7 @@ fn offline_questions_and_evidence() {
         assert!(ids.insert(case["id"].as_str().unwrap()));
         assert!(!prompt(case).contains("expected"));
         let mut seen = vec![];
-        let mut scope = scope::Scope::default();
+        let mut scope = Selection::new();
         let db = (case["group"] != "links").then(Library::new);
         for (key, body) in case["notes"].as_object().unwrap() {
             if let Some(db) = &db {
@@ -194,14 +191,18 @@ fn offline_questions_and_evidence() {
 
 // A scripted reader tests reachability, independent of any model answer.
 // Give it only the search term. It must discover keys through the agent tools.
-fn follow(scope: &mut scope::Scope, topic: &str) -> Vec<Value> {
+fn follow(scope: &mut Selection, topic: &str) -> Vec<Value> {
     #[cfg(target_os = "macos")]
-    assert!(scope::tools().iter().any(|tool| tool["name"] == "search"));
+    assert!(
+        brn2::scope::tools()
+            .iter()
+            .any(|tool| tool["name"] == "search")
+    );
     let hits = scope.call("search", &json!({"query":topic}));
     let mut keys = std::collections::VecDeque::from([hits["matches"][0]["key"].clone()]);
     let mut notes = Vec::new();
     while let Some(key) = keys.pop_front() {
-        if scope.opened.contains_key(key.as_str().unwrap()) {
+        if scope.tools.opened.contains_key(key.as_str().unwrap()) {
             continue;
         }
         let note = scope.call("read", &json!({"keys":[key]}))["notes"][0].clone();

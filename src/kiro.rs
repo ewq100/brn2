@@ -260,8 +260,19 @@ mod tests {
 
     #[test]
     fn check_profile_budget_and_scope_before_serving_a_batch() {
-        let mut scope = scope::Scope::default();
-        scope.add(json!({"key":"order","revision":2,"text":"Confirmed"}));
+        let home = tempfile::tempdir().unwrap();
+        let mut db = crate::Notes::open(home.path()).unwrap();
+        db.edit(
+            "order",
+            0,
+            crate::notes::Edit::Save {
+                body: "Confirmed".into(),
+                file: None,
+            },
+            &[],
+        )
+        .unwrap();
+        let mut scope = db.snapshot(&["order".into()]).unwrap();
         for (ready, mut calls, keys, ok) in [
             (false, 0, json!(["order"]), false),
             (true, 12, json!(["order"]), false),
@@ -275,7 +286,7 @@ mod tests {
             let result = serve(
                 server,
                 &scope::tools(),
-                &mut |tool, args| scope.call(tool, args),
+                &mut |tool, args| db.library_tool(&mut scope, tool, args),
                 &AtomicBool::new(ready),
                 &mut calls,
             );

@@ -1,10 +1,16 @@
 //! Opt-in checks of the official macOS clients. Only BRN opens the note store.
 use super::{Workspace, handoff};
-use crate::sandbox::isolated;
 use serde_json::Value;
+use std::os::unix::process::CommandExt;
 use std::process::Command;
 use std::time::{Duration, Instant};
 use tempfile::NamedTempFile;
+
+fn isolated(w: &Workspace, program: &str) -> Command {
+    let mut cmd = brn2::sandbox::isolated(w.dir.path(), program).unwrap();
+    cmd.process_group(0);
+    cmd
+}
 
 #[derive(Clone, Copy, Debug)]
 enum Agent {

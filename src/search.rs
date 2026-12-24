@@ -26,12 +26,18 @@ fn filter(terms: &[String]) -> String {
         .join(" ")
 }
 
-// A Library chat may refer to a revision that has since been replaced.
-// Its caller selects from the frozen set instead of the current heads.
+pub enum Versions {
+    Current,
+    Past,
+    // An agent may refer to a revision that has since been replaced.
+    // Its caller selects from the frozen set instead of the current heads.
+    Snapshot,
+}
+
 pub fn visit(
     db: &Connection,
     terms: &[String],
-    current: bool,
+    versions: Versions,
     mut candidate: impl FnMut(&str, i64, &str),
 ) -> Result<()> {
     let filter = filter(terms);
@@ -40,12 +46,14 @@ pub fn visit(
     } else {
         "SELECT key,revision,body FROM terms JOIN revisions r USING(key,revision) WHERE terms MATCH ?1"
     };
-    let latest = if current {
-        " AND r.revision=(SELECT max(revision) FROM revisions WHERE key=r.key)"
-    } else {
-        ""
+    let version = match versions {
+        Versions::Current => {
+            " AND r.revision=(SELECT max(revision) FROM revisions WHERE key=r.key)"
+        }
+        Versions::Past => " AND r.revision<(SELECT max(revision) FROM revisions WHERE key=r.key)",
+        Versions::Snapshot => "",
     };
-    let mut statement = db.prepare_cached(&format!("{select}{latest}"))?;
+    let mut statement = db.prepare_cached(&format!("{select}{version}"))?;
     let mut rows = statement.query([filter])?;
     while let Some(row) = rows.next()? {
         candidate(
@@ -55,6 +63,34 @@ pub fn visit(
         );
     }
     Ok(())
+}
+
+#[derive(serde::Serialize)]
+pub struct PastMatch {
+    pub key: String,
+    pub revision: i64,
+    pub preview: String,
+}
+
+pub fn past(db: &Connection, terms: &[String]) -> Result<Vec<PastMatch>> {
+    let query: Vec<_> = terms.iter().map(|t| t.to_lowercase()).collect();
+    let mut matches = Vec::new();
+    visit(db, &query, Versions::Past, |key, revision, body| {
+        if rank(key, body, &query).is_none() {
+            return;
+        }
+        let preview = query
+            .iter()
+            .find_map(|q| crate::text::excerpt(body, q, 16, 94))
+            .unwrap_or_else(|| body.chars().take(110).collect());
+        matches.push(PastMatch {
+            key: key.to_owned(),
+            revision,
+            preview: preview.split_whitespace().collect::<Vec<_>>().join(" "),
+        });
+    })?;
+    matches.sort_unstable_by(|a, b| a.key.cmp(&b.key).then(b.revision.cmp(&a.revision)));
+    Ok(matches)
 }
 
 enum Rank {

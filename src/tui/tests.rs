@@ -1203,6 +1203,46 @@ fn review_updates_starts_with_the_first_usable_source_and_returns_to_the_draft()
 }
 
 #[test]
+fn find_previous_wording_compare_with_today_and_return_to_current_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Route", 0, "Friday · Põhja dock 14", &[]);
+    let log = format!("{}Friday · Põhja dock 75", "Log\n".repeat(70));
+    save(&mut app.db, "Route", 1, &log, &[]);
+    save(&mut app.db, "Route", 2, "Friday · East dock 80", &[]);
+    app.paste("When should I leave?");
+    press(&mut app, &[Esc, Char('/')]);
+    app.paste("Põhja dock");
+    press(&mut app, &[Enter]);
+    assert!(app.keys.is_empty());
+    let small = draw(&mut app, 42, 10);
+    assert!(small.contains("Past versions"), "{small}");
+    click_text(&mut app, "Past versions");
+    let list = draw(&mut app, 90, 22);
+    assert!(
+        list.contains("Põhja dock 75") && list.contains("Põhja dock 14"),
+        "{list}"
+    );
+    save(&mut app.db, "Route", 3, "Friday · East dock 99", &[]);
+    click_text(&mut app, "Põhja dock 75");
+    let historical = draw(&mut app, 90, 22);
+    assert!(
+        historical.contains("Match 1/1") && historical.contains("Põhja dock 75"),
+        "{historical}"
+    );
+    assert_eq!(app.reader_revision(), Some(("Route".into(), 2)));
+    press(&mut app, &[Char('C')]);
+    assert_eq!(app.comparison.as_ref().unwrap().to, 4);
+    press(&mut app, &[Esc, Esc]);
+    assert!(app.keys.is_empty() && app.marked.is_empty());
+    press(&mut app, &[Char('H'), Down, Enter]);
+    assert_eq!(app.reader_revision(), Some(("Route".into(), 1)));
+    press(&mut app, &[Esc, Char('Q')]);
+    assert_eq!(app.chat.draft.text, "When should I leave?");
+    assert!(app.pending.is_none());
+}
+
+#[test]
 fn search_for_all_words_then_jump_between_them_and_return_to_an_exact_phrase() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

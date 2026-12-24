@@ -1,8 +1,6 @@
 mod agent;
 mod backup;
 #[cfg(target_os = "macos")]
-mod codex;
-#[cfg(target_os = "macos")]
 mod conversation;
 mod email;
 mod inbox;
@@ -12,17 +10,13 @@ mod investigation;
 mod knowledge;
 mod notes;
 mod pdf;
-mod references;
-#[cfg(target_os = "macos")]
-mod sandbox;
-#[cfg(target_os = "macos")]
-mod scope;
-mod search;
 mod setup;
 mod shell;
-mod text;
 mod tui;
 
+#[cfg(target_os = "macos")]
+use brn2::{codex, sandbox, scope};
+use brn2::{references, search, text};
 use notes::{Edit, Notes};
 use serde_json::{Value, json};
 use std::{
@@ -70,7 +64,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 render PDF_KEY PAGE NEW_PNG [REV]
   brn2 backup DEST_DIR
   brn2 recover BACKUP_DIR
-  brn2 search TEXT [ALSO...]
+  brn2 search [--past] TEXT [ALSO...]
   brn2 attention
   brn2 read KEY [REV]
   brn2 sources KEY [REV]
@@ -86,7 +80,8 @@ a new note. Save reads UTF-8 text from stdin. Repeat --if-current for each
 existing note the text depends on. Read reports stale_inputs if those notes
 change. Restore copies the text and inputs of FROM into a new revision.
 Read changed notes again before retrying. Search matches all the supplied
-phrases in a current note's key or text, ignoring case.";
+phrases in a current note's key or text, ignoring case. Use --past to
+search earlier versions only.";
 
 type Failure = (u8, &'static str, String);
 
@@ -329,8 +324,16 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let mut inputs = Vec::new();
     let (base, edit) = match (command, rest) {
         ("search", _) if rest.iter().all(|q| !q.trim().is_empty()) => {
+            if matches!(key.as_str(), "--past" | "--") && rest.is_empty() {
+                return Err(usage());
+            }
             let mut result = json!({});
-            result["matches"] = summary(open()?.search_all(args)?);
+            let db = open()?;
+            result["matches"] = match key.as_str() {
+                "--past" => json!(db.past_versions(rest)?),
+                "--" => summary(db.search_all(rest)?),
+                _ => summary(db.search_all(args)?),
+            };
             return Ok(result);
         }
         ("inbox", []) => {

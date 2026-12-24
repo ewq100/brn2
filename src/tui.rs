@@ -680,6 +680,10 @@ impl<'a> App<'a> {
             && matches!(self.query.as_deref(),Some([q]) if q.split_whitespace().nth(1).is_some())
     }
 
+    fn can_search_past(&self) -> bool {
+        self.page == Page::Note && self.query.as_ref().is_some_and(|terms| !terms.is_empty())
+    }
+
     fn library_key(&mut self, key: KeyEvent) -> Result<Option<(String, bool)>, Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let code = key.code;
@@ -707,6 +711,10 @@ impl<'a> App<'a> {
             Char('l') => self.open_links()?,
             Char('L') => self.used_by()?,
             Char('K') => self.updates()?,
+            Char('H') if self.can_search_past() => {
+                let hits = self.db.past_versions(self.query.as_ref().unwrap())?;
+                self.picker = Some(Picker::past(hits));
+            }
             Char('C') => self.compare()?,
             Char('/') if self.page == Page::Linked => self.prompt(Prompt::Within),
             Char('f')

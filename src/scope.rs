@@ -92,8 +92,7 @@ pub struct Scope {
 }
 
 impl Scope {
-    #[cfg(target_os = "macos")]
-    pub fn len(&self) -> usize {
+    pub fn count(&self) -> usize {
         self.notes.len()
     }
 
@@ -114,46 +113,26 @@ impl Scope {
         self.notes.get(key).is_some_and(|n| n.data["stale"] == true)
     }
 
-    #[cfg(test)]
-    pub fn add(&mut self, mut note: Value) {
-        let key = note["key"].as_str().unwrap().to_owned();
-        let revision = note["revision"].as_i64().unwrap();
-        let mut visible = Value::Null;
-        for field in ["text", "saved_local", "work_status", "pdf"] {
-            if let Some(value) = note.get_mut(field) {
-                visible[field] = value.take();
-            }
-        }
-        if note.get("stale_inputs").is_some() {
-            visible["stale"] = json!(true);
-        }
-        let bytes = visible["text"].as_str().map_or(0, str::len);
-        self.register(key, revision, visible, bytes);
-    }
-
-    // The test fixtures can also provide text in memory.
-    fn note(&self, db: Option<&Connection>, key: &str) -> Option<Value> {
+    fn note(&self, db: &Connection, key: &str) -> Option<Value> {
         let entry = self.notes.get(key)?;
         let mut note = entry.data.clone();
         note["key"] = json!(key);
         note["revision"] = json!(entry.revision);
-        if let Some(db) = db {
-            let (text, saved): (String, Option<String>) = db
-                .prepare_cached(
-                    "SELECT body,
+        let (text, saved): (String, Option<String>) = db
+            .prepare_cached(
+                "SELECT body,
                      strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,w.recorded_at),'localtime')
                      FROM revisions LEFT JOIN revision_log l USING(key,revision)
                      LEFT JOIN work_records w USING(key,revision) WHERE key=?1 AND revision=?2",
-                )
-                .ok()?
-                .query_row((key, entry.revision), |r| Ok((r.get(0)?, r.get(1)?)))
-                .ok()?;
-            note["text"] = Value::String(text);
-            if self.full_library
-                && let Some(saved) = saved
-            {
-                note["saved_local"] = Value::String(saved);
-            }
+            )
+            .ok()?
+            .query_row((key, entry.revision), |r| Ok((r.get(0)?, r.get(1)?)))
+            .ok()?;
+        note["text"] = Value::String(text);
+        if self.full_library
+            && let Some(saved) = saved
+        {
+            note["saved_local"] = Value::String(saved);
         }
         Some(note)
     }
@@ -164,29 +143,23 @@ impl Scope {
 
     fn candidates(
         &self,
-        db: Option<&Connection>,
+        db: &Connection,
         terms: &[String],
         mut visit: impl FnMut(&str, &str),
     ) -> rusqlite::Result<()> {
-        if let Some(db) = db {
-            return crate::search::visit(db, terms, false, |key, rev, body| {
+        crate::search::visit(
+            db,
+            terms,
+            crate::search::Versions::Snapshot,
+            |key, rev, body| {
                 if self.revision(key) == Some(rev) {
                     visit(key, body);
                 }
-            });
-        }
-        for (k, n) in &self.notes {
-            visit(k, n.data["text"].as_str().unwrap());
-        }
-        Ok(())
+            },
+        )
     }
 
-    fn open(
-        &self,
-        db: Option<&Connection>,
-        key: &str,
-        page: Option<(&str, usize)>,
-    ) -> Option<Value> {
+    fn open(&self, db: &Connection, key: &str, page: Option<(&str, usize)>) -> Option<Value> {
         let mut note = read(self.note(db, key)?, page)?;
         if let Some(q) = &self.comparison
             && q.key() == Some(key)
@@ -211,7 +184,7 @@ impl Scope {
         Some(note)
     }
 
-    fn search(&self, db: Option<&Connection>, args: &Value) -> Option<Value> {
+    fn search(&self, db: &Connection, args: &Value) -> Option<Value> {
         let Some(query) = args["query"].as_str().filter(|s| !s.trim().is_empty()) else {
             return Some(
                 json!({"error":"Retry search with a nonempty query string. Use one literal word or phrase."}),
@@ -270,12 +243,7 @@ impl Scope {
         })
     }
 
-    #[cfg(test)]
-    pub fn call(&mut self, tool: &str, args: &Value) -> Value {
-        self.call_in(None, tool, args)
-    }
-
-    pub fn call_in(&mut self, db: Option<&Connection>, tool: &str, args: &Value) -> Value {
+    pub fn call_in(&mut self, db: &Connection, tool: &str, args: &Value) -> Value {
         let denied = json!({"error":"unavailable"});
         match tool {
             "search" => self.search(db, args).unwrap_or(denied),
@@ -326,13 +294,16 @@ impl Scope {
 #[cfg(target_os = "macos")]
 fn page_tools_follow_the_selected_documents() {
     let mut scope = Scope::default();
-    scope.add(json!({"key":"order","revision":1,"text":"bus","stale_inputs":[{"key":"hidden"}]}));
+    scope.register("order".into(), 1, json!({"stale":true}), 3);
     assert!(scope.stale("order"));
     assert_eq!(scope.pdf_access(), (false, false));
-    scope.add(
-        json!({"key":"pdf","revision":1,"text":"a".repeat(PREVIEW_LIMIT + 1),"pdf":{"pages":2}}),
+    scope.register(
+        "pdf".into(),
+        1,
+        json!({"pdf":{"pages":2}}),
+        PREVIEW_LIMIT + 1,
     );
-    assert_eq!(scope.len(), 2);
+    assert_eq!(scope.count(), 2);
     assert_eq!(scope.pdf_access(), (true, true));
     assert!(!scope.stale("pdf"));
 }

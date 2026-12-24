@@ -5,6 +5,43 @@ use serde_json::{Value, json};
 use std::process::Command;
 
 #[test]
+fn past_search_keeps_versions_separate_and_finds_retired_wording() {
+    let w = Workspace::new();
+    w.run(&["save", "Route", "0"], "Friday · Põhja dock 14", 0);
+    let log = format!("{}Friday · Põhja dock 75", "Older log.\n".repeat(900));
+    w.run(&["save", "Route", "1"], &log, 0);
+    w.run(&["save", "Route", "2"], "Friday · East dock 80", 0);
+    w.run(&["save", "Draft", "0"], "Põhja", 0);
+    w.run(&["save", "Draft", "1"], "Friday --past", 0);
+    assert_eq!(w.run(&["search", "Põhja"], "", 0)["matches"], json!([]));
+    let hits = w.run(&["search", "--past", "PÕHJA", "Friday"], "", 0);
+    let rows = hits["matches"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["key"], "Route");
+    assert_eq!(rows[0]["revision"], 2);
+    assert!(
+        rows[0]["preview"]
+            .as_str()
+            .unwrap()
+            .ends_with("Põhja dock 75")
+    );
+    assert_eq!(rows[1]["revision"], 1);
+    assert_eq!(
+        w.run(&["search", "--past", "Route"], "", 0)["matches"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        w.run(&["search", "--", "--past"], "", 0)["matches"][0]["key"],
+        "Draft"
+    );
+    w.run(&["search", "--past"], "", 2);
+    assert_eq!(w.run(&["read", "Route"], "", 0)["revision"], 3);
+}
+
+#[test]
 fn local_history_finds_middle_answers_without_putting_them_in_note_search() {
     let w = Workspace::new();
     w.run(&["init"], "", 0);

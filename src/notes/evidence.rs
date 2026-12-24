@@ -302,7 +302,7 @@ impl Notes {
     }
 
     pub fn library_tool(&self, scope: &mut Scope, tool: &str, args: &Value) -> Value {
-        let mut result = scope.call_in(Some(&self.0), tool, args);
+        let mut result = scope.call_in(&self.0, tool, args);
         // Link a stale answer to the revisions visible when this turn began.
         // Only keys in this scope can supply a hint. It isn't an opened source.
         if let Some(notes) = result.get_mut("notes").and_then(Value::as_array_mut) {
@@ -374,7 +374,7 @@ impl Notes {
         let work = super::work::overview(&tasks);
         let changes = self.changes_in_snapshot(super::catchup::Period::New, tasks, false)?;
         Ok(
-            json!({"count":scope.len(),"recent_and_brief":recent,"stale_examples":stale,
+            json!({"count":scope.count(),"recent_and_brief":recent,"stale_examples":stale,
             "outstanding_work":work,"since_review":changes.overview()}),
         )
     }

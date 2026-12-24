@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Past versions** finds old wording even when the current note no longer
+  matches. Jump to the passage and compare with today. The search stays
+  local and leaves the current note and agent access unchanged.
+
 - Search by several clues at once. Try **All words** in the Library
   or pass several phrases to `brn2 search`. Agents can combine clues
   too, even when each clue alone matches hundreds of records.
