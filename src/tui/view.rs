@@ -15,7 +15,7 @@ mod reading;
 pub(super) use reading::Find;
 mod review;
 mod work;
-pub(super) use catchup::change_detail;
+pub(super) use catchup::{change_detail, comparison};
 pub(super) use chat::Transcript;
 use controls::{Targets, button, button_row};
 pub(super) use reader::sources;
@@ -162,7 +162,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
-    if app.in_work() {
+    if app.comparison.is_some() {
+        catchup::draw_comparison(frame, app, area);
+    } else if app.in_work() {
         work::draw(frame, app, area);
     } else if app.review.is_some() {
         review::draw(frame, app, area);

@@ -27,6 +27,10 @@ impl App<'_> {
         let target = hit.map(|(_, target)| target);
         let down = event.kind == ScrollDown;
         if matches!(event.kind, ScrollDown | ScrollUp) {
+            if let Some(panel) = self.comparison.as_mut() {
+                scroll_key(&mut panel.scroll, if down { PageDown } else { PageUp }, 3);
+                return Ok(None);
+            }
             if self.picker.is_some() {
                 return Ok(Some(KeyEvent::from(if down { Down } else { Up })));
             }

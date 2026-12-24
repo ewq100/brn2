@@ -62,7 +62,7 @@ impl Picker {
             if let Some(q) = &detail.quote {
                 actions.push((
                     '0',
-                    if app.chat.draft.text.ends_with(q) {
+                    if app.chat.draft.text.ends_with(&q.text) {
                         "Remove quote from question"
                     } else {
                         "Quote change in question"
@@ -193,6 +193,9 @@ impl Picker {
         }
         if app.editable_request().is_some() {
             items.push(('E', "Edit request"));
+        }
+        if app.can_compare() {
+            items.push(('C', "Compare saved versions"));
         }
         if app.page == Page::Answer && !app.opened.is_empty() {
             items.push(('l', "Browse notes opened by the agent"));

@@ -1,7 +1,7 @@
 //! Leave the conversation to browse a source or the library without moving
 //! the draft or changing what a follow-up is allowed to read.
 use super::*;
-use notes::Conversation;
+use notes::{Conversation, Quote};
 
 struct SourceCheck {
     turn: usize,
@@ -19,7 +19,7 @@ pub(super) struct Chat {
     pub follow: bool,
     pub recall: Option<(usize, String)>,
     check: Option<SourceCheck>,
-    quote: Option<String>,
+    quote: Option<Quote>,
     pub keeping: Option<usize>,
     pub transcript: Option<view::Transcript>,
     #[cfg(target_os = "macos")]
@@ -28,9 +28,18 @@ pub(super) struct Chat {
 
 impl Chat {
     #[cfg(target_os = "macos")]
+    pub(super) fn comparison(&self, question: &str) -> Option<&Quote> {
+        self.quote
+            .as_ref()
+            .filter(|q| !q.versions.is_empty() && question.ends_with(&q.text))
+    }
+
+    #[cfg(target_os = "macos")]
     pub(super) fn turn_prompt(&self, question: &str) -> String {
         let recall = self.recall.as_ref().filter(|_| self.catchup.is_none());
-        let prompt = crate::conversation::prompt(&self.history, question, recall);
+        let comparison = self.comparison(question);
+        let request = comparison.map_or(question, |q| &question[..question.len() - q.text.len()]);
+        let prompt = crate::conversation::prompt(&self.history, request.trim(), recall);
         let Some(c) = &self.catchup else {
             return prompt;
         };
@@ -116,20 +125,23 @@ impl Chat {
     pub fn has_quote(&self) -> bool {
         self.quote
             .as_ref()
-            .is_some_and(|q| self.draft.text.ends_with(q))
+            .is_some_and(|q| self.draft.text.ends_with(&q.text))
+    }
+
+    pub fn append_quote(&mut self, quote: Quote) {
+        self.draft.text.push_str(&quote.text);
+        self.quote = Some(quote);
     }
 
     pub fn remove_quote(&mut self) {
-        if let Some(q) = self.quote.take()
-            && self.draft.text.ends_with(&q)
-        {
-            self.draft.toggle_quote(&q);
+        if let Some(q) = self.quote.take() {
+            self.draft.remove_suffix(&q.text);
         }
     }
 
     pub fn history_action(&self) -> (&'static str, &'static str) {
         if self.has_quote() {
-            ("Remove quote", "Remove quote from earlier chat")
+            ("Remove quote", "Remove quote from draft")
         } else if self.draft.text.is_empty() {
             ("Resume", "Resume · search saved questions and answers")
         } else {
@@ -233,8 +245,10 @@ impl App<'_> {
             quote(&t.answer),
             quote(&t.question)
         );
-        self.chat.draft.text.push_str(&body);
-        self.chat.quote = Some(body);
+        self.chat.append_quote(Quote {
+            text: body,
+            versions: vec![],
+        });
         self.notice = "Quote added to your draft. Nothing sent.".into();
         Ok(())
     }
@@ -271,6 +285,15 @@ impl App<'_> {
         if text.is_empty() {
             return Ok(());
         }
+        if self
+            .chat
+            .quote
+            .as_ref()
+            .is_some_and(|q| text == q.text.trim())
+        {
+            self.notice = "Add a question above the quote.".into();
+            return Ok(());
+        }
         #[cfg(not(target_os = "macos"))]
         {
             self.notice = "Agents require macOS. Esc opens the library.".into();
@@ -278,8 +301,9 @@ impl App<'_> {
         #[cfg(target_os = "macos")]
         {
             let history = &self.chat.history;
-            let prompt = self.chat.turn_prompt(text);
+            let prompt = self.chat.turn_prompt(&self.chat.draft.text);
             let selected = history.scope.clone();
+            let comparison = self.chat.comparison(&self.chat.draft.text).cloned();
             self.chat.catchup = None;
             let agent = self.agent.clone();
             let dir = self.dir.to_owned();
@@ -290,7 +314,14 @@ impl App<'_> {
             self.chat.error.clear();
             self.started = Instant::now();
             self.pending = Some(std::thread::spawn(move || {
-                crate::conversation::answer(&dir, &agent, selected.keys(), &prompt, &progress)
+                crate::conversation::answer(
+                    &dir,
+                    &agent,
+                    selected.keys(),
+                    comparison.as_ref(),
+                    &prompt,
+                    &progress,
+                )
             }));
         }
         Ok(())

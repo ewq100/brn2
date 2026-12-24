@@ -93,6 +93,19 @@ struct Response {
 
 type Turn = Result<serde_json::Value, Failure>;
 
+fn scroll_key(scroll: &mut usize, code: KeyCode, page: u16) -> bool {
+    *scroll = match code {
+        Home => 0,
+        End => usize::MAX,
+        PageDown => scroll.saturating_add(page.into()),
+        PageUp => scroll.saturating_sub(page.into()),
+        Down | Char('j') => scroll.saturating_add(1),
+        Up | Char('k') => scroll.saturating_sub(1),
+        _ => return false,
+    };
+    true
+}
+
 struct App<'a> {
     dir: &'a Path,
     db: Notes,
@@ -116,6 +129,7 @@ struct App<'a> {
     reading: bool,
     picker: Option<Picker>,
     history: Option<notes::Note>,
+    comparison: Option<catchup::Comparison>,
     trail: Vec<links::Visit>,
     sidebar: bool,
     markdown: bool,
@@ -177,6 +191,7 @@ impl<'a> App<'a> {
             reading: true,
             picker: None,
             history: None,
+            comparison: None,
             trail: vec![],
             sidebar: true,
             markdown: true,
@@ -494,7 +509,9 @@ impl<'a> App<'a> {
             };
             key = KeyEvent::from(chosen);
         }
-        if self.review.is_some() {
+        if self.comparison.is_some() {
+            self.comparison_key(key.code);
+        } else if self.review.is_some() {
             self.review_key_event(key, width, warning)?;
         } else if self.in_work() {
             self.work_key(key, width, warning)?;
@@ -644,10 +661,11 @@ impl<'a> App<'a> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let code = key.code;
         let current = self.key().map(str::to_owned);
-        if matches!(code, PageUp | PageDown)
-            || (self.reading && matches!(code, Home | End | Up | Down | Char('j' | 'k')))
+        if (self.reading || matches!(code, PageUp | PageDown))
+            && scroll_key(&mut self.scroll, code, self.page_size)
         {
             self.find.follow = false;
+            return Ok(None);
         }
         match code {
             Char('@' | 'Q' | ':' | 'W' | 'T') if self.work.depth.is_some() => {
@@ -665,6 +683,7 @@ impl<'a> App<'a> {
             Char('@') => self.picker = Some(Picker::notes(Kind::Open, self.db.keys()?)),
             Char('l') => self.open_links()?,
             Char('L') => self.used_by()?,
+            Char('C') => self.compare()?,
             Char('/') if self.page == Page::Linked => self.prompt(Prompt::Within),
             Char('f')
                 if ctrl
@@ -730,20 +749,8 @@ impl<'a> App<'a> {
                 self.reload(current.as_deref())?;
             }
             Esc => self.marked.clear(),
-            PageDown | PageUp => {
-                let step = usize::from(self.page_size);
-                self.scroll = if code == PageDown {
-                    self.scroll.saturating_add(step)
-                } else {
-                    self.scroll.saturating_sub(step)
-                };
-            }
-            Down | Char('j') if self.reading => self.scroll = self.scroll.saturating_add(1),
-            Up | Char('k') if self.reading => self.scroll = self.scroll.saturating_sub(1),
             Down | Char('j') => self.select(self.index + 1)?,
             Up | Char('k') => self.select(self.index.saturating_sub(1))?,
-            Home if self.reading => self.scroll = 0,
-            End if self.reading => self.scroll = usize::MAX,
             Home => self.select(0)?,
             End => self.select(usize::MAX)?,
             Enter | Tab if self.page != Page::Note => self.select(self.index)?,

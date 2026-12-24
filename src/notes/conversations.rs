@@ -6,10 +6,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
 pub struct Source {
     pub key: String,
     pub revision: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Quote {
+    pub text: String,
+    pub versions: Vec<Source>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -25,6 +31,10 @@ pub struct Exchange {
     pub warnings: Vec<String>,
     #[serde(default)]
     pub opened: Vec<Source>,
+    // Both endpoints of an intact comparison attached by the owner.
+    // Quoted lines never grant read or edit access to either revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comparison: Option<Quote>,
     #[serde(default)]
     pub pages: Vec<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -39,6 +49,15 @@ pub struct Exchange {
 }
 
 impl Exchange {
+    pub fn sources(&self) -> impl Iterator<Item = &Source> {
+        self.opened.iter().chain(
+            self.comparison
+                .iter()
+                .flat_map(|q| &q.versions)
+                .filter(|s| !self.opened.contains(s)),
+        )
+    }
+
     pub fn cites(&self, source: &Source) -> bool {
         crate::references::in_text(&self.answer)
             .any(|(key, revision)| key == source.key && revision == Some(source.revision))
@@ -270,6 +289,7 @@ mod tests {
             effort: "low".into(),
             generation: None,
             opened: vec![],
+            comparison: None,
             warnings: vec![],
             pages: vec![],
             proposal: None,

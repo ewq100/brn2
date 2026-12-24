@@ -117,6 +117,22 @@ instead. **Sources** distinguishes **Cited** from other notes **Opened** by
 the agent. **Updated** points to a changed original in scope that wasn't
 opened. A change is a reason to check a claim. It may still be true.
 
+### Compare two versions
+
+Click **Compare** or press **C** in a note, in History or on an opened
+citation. An earlier version is compared with the latest at the time you
+open Compare. On the newest version you get its previous save. **Esc** goes
+back to the same spot.
+
+**Quote in chat** (**Q**) adds the changed lines to your draft. You
+can inspect and remove them before sending. This also works from
+**Quote change** in Catch up. For comparisons up to 8 KiB that still
+match the draft, the next read of that source gives the agent those
+lines with their version numbers. **Quoted** in Sources opens the exact
+earlier version. Editing the lines turns them into ordinary draft text.
+Other versions, unchanged paragraphs and notes outside the scope stay
+out of the comparison. For longer changes select a passage to copy.
+
 To use several notes, press **Esc**, mark them with **Space**, then
 **Q**, **Ctrl+O** and choose **Marked only**. The allowed names stay fixed,
 and each turn uses their current revisions. A single selected-note question

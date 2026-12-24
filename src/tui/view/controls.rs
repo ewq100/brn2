@@ -304,7 +304,11 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         } else {
             &back
         };
-        let mut actions = vec![(Esc, "Esc", back), (Char('/'), "/", "Find here")];
+        let mut actions = vec![(Esc, "Esc", back)];
+        if app.can_compare() {
+            actions.push((Char('C'), "C", "Compare"));
+        }
+        actions.push((Char('/'), "/", "Find here"));
         if app.work.depth.is_none() && app.reader_note().is_some_and(|n| n.work_status.is_some()) {
             actions.push((Char('e'), "e", "View task"));
         } else if app.work.depth.is_none() {
@@ -315,16 +319,12 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         }
         shortcuts(frame, app, area, &actions);
     } else if app.page == Page::History {
-        shortcuts(
-            frame,
-            app,
-            area,
-            &[
-                (Char('['), "[", "Older"),
-                (Char(']'), "]", "Newer"),
-                (Char('1'), "1", "Current note"),
-            ],
-        );
+        let mut actions = vec![(Char('['), "[", "Older"), (Char(']'), "]", "Newer")];
+        if app.can_compare() {
+            actions.push((Char('C'), "C", "Compare"));
+        }
+        actions.push((Char('1'), "1", "Current note"));
+        shortcuts(frame, app, area, &actions);
     } else if app.page == Page::Sources {
         let mut actions = vec![(Char('l'), "l", "Browse evidence")];
         if app.changed() {
@@ -400,6 +400,9 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         };
         if app.selection().next().is_some() {
             items.push((Char('a'), "a", ask.as_str()));
+        }
+        if app.can_compare() {
+            items.push((Char('C'), "C", "Compare"));
         }
         items.push((
             Char('c'),
@@ -663,6 +666,8 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
                 }
             } else if link.relation == crate::notes::Relation::Updated {
                 ("Updated", GOLD)
+            } else if link.relation == crate::notes::Relation::Quoted {
+                ("Quoted", LILAC)
             } else if app.page == Page::Chat && link.relation == crate::notes::Relation::Source {
                 ("Cited", MINT)
             } else if matches!(app.page, Page::Answer | Page::Chat) {

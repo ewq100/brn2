@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     Failure, Notes,
     notes::catchup::{Item, Period},
-    tui::catchup::{Action, CatchUp},
+    tui::catchup::{Action, CatchUp, Detail, quote},
 };
 
 fn headline(row: &Item, today: &str) -> (String, Color) {
@@ -71,7 +71,7 @@ fn context(row: &Item) -> String {
 
 // Only the selected row loads full bodies. Old and new always refer to the
 // two saved endpoints, even if a newer revision has arrived since.
-pub(in crate::tui) fn change_detail(db: &mut Notes, row: &Item) -> Result<Text<'static>, Failure> {
+pub(in crate::tui) fn change_detail(db: &Notes, row: &Item) -> Result<Detail, Failure> {
     let mut lines = Text::default();
     if let Some(a) = &row.attention {
         let why = if !a.changed_sources.is_empty() {
@@ -98,26 +98,78 @@ pub(in crate::tui) fn change_detail(db: &mut Notes, row: &Item) -> Result<Text<'
         };
         lines.push_line(why.fg(GOLD).bold());
     }
-    let read = |db: &mut Notes, v| {
-        db.read(&row.key, Some(v))
-            .map(|n| body(&n.text))
-            .map_err(Failure::from)
-    };
-    let new = read(db, row.revision)?;
-    if let Some(v) = row.previous {
-        let old = read(db, v)?;
-        if old == new {
-            lines.push_line("No visible text changes between these versions.".fg(GOLD));
-        } else {
-            reader::diff_lines(&mut lines, &old, &new, false);
-        }
+    let quoted = if let Some(v) = row.previous {
+        comparison(db, &row.key, v, row.revision, &mut lines)?
     } else {
-        lines.extend(Text::raw(new));
-    }
+        lines.extend(Text::raw(body(&db.text_at(&row.key, row.revision)?)));
+        None
+    };
     if let Some(at) = &row.local_time {
         lines.push_line(format!("Saved {at} · local time").fg(MUTED));
     }
-    Ok(lines)
+    Ok(Detail {
+        lines,
+        quote: quoted,
+    })
+}
+
+pub(in crate::tui) fn comparison(
+    db: &Notes,
+    key: &str,
+    from: i64,
+    to: i64,
+    lines: &mut Text<'static>,
+) -> Result<Option<crate::notes::Quote>, Failure> {
+    let old = body(&db.text_at(key, from)?);
+    let new = body(&db.text_at(key, to)?);
+    if old == new {
+        lines.push_line("No visible text changes between these versions.".fg(GOLD));
+        return Ok(None);
+    }
+    reader::diff_lines(lines, &old, &new, false);
+    Ok(quote(key, from, to, lines))
+}
+
+pub(super) fn draw_comparison(frame: &mut Frame, app: &mut App, area: Rect) {
+    let panel = app.comparison.as_mut().unwrap();
+    let area = inset(area, 2, 0);
+    let [title, legend, space, page, bar] =
+        Layout::vertical([Length(1), Length(1), Length(1), Min(1), Length(1)]).areas(area);
+    let versions = format!("   v{} → v{}", panel.from, panel.to);
+    frame.render_widget(
+        Line::from(vec![
+            key_label(&panel.key, title.width, Span::raw(&versions).width())
+                .fg(INK)
+                .bold(),
+            versions.fg(SKY),
+        ]),
+        title,
+    );
+    frame.render_widget(
+        Line::from(vec!["− Earlier   ".fg(ROSE), "+ Later".fg(MINT)]),
+        legend,
+    );
+    let allowed = app.chat.history.allows(&panel.key);
+    let hint = if !app.notice.is_empty() {
+        label(&app.notice)
+    } else if !allowed {
+        "Local only · outside this chat".into()
+    } else {
+        String::new()
+    };
+    frame.render_widget(Line::from(hint.fg(GOLD)), space);
+    let (text, _) = reading::viewport(panel.detail.lines.clone(), page, &mut panel.scroll);
+    frame.render_widget(text, page);
+    app.page_size = page.height;
+    app.targets.push((page, Target::Reader));
+    let mut actions = vec![("Esc", "Back", Target::Key(Esc))];
+    if allowed && panel.detail.quote.is_some() && app.work.depth.is_none() && app.pending.is_none()
+    {
+        actions.push(("Q", "Quote in chat", Target::Key(Char('Q'))));
+    }
+    actions.push(("↓", "More", Target::Key(PageDown)));
+    actions.push(("↑", "Up", Target::Key(PageUp)));
+    controls::hints(frame, &mut app.targets, bar, SKY, actions);
 }
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
@@ -142,7 +194,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
                 );
             }
             if let Some(text) = &detail.quote {
-                let label = match (app.chat.draft.text.ends_with(text), compact) {
+                let label = match (app.chat.draft.text.ends_with(&text.text), compact) {
                     (true, true) => "Unquote",
                     (true, false) => "Remove quote",
                     (false, true) => "Quote",

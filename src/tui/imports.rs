@@ -118,7 +118,7 @@ impl App<'_> {
         {
             self.notice = "Inbox updated. New files are available.".into();
         }
-        if self.review.is_some() || self.work.depth.is_some() {
+        if self.review.is_some() || self.comparison.is_some() || self.work.depth.is_some() {
             return Ok(());
         }
         if self.page == Page::Chat && changed {

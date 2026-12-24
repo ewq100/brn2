@@ -34,7 +34,7 @@ pub(super) struct Visit {
 }
 
 pub(super) fn reader_key(c: char) -> bool {
-    "@1lLjkmtMyxvp/[]N".contains(c)
+    "@1lLjkmtMyxvp/[]NC".contains(c)
 }
 
 pub(super) fn available(link: &notes::Link) -> bool {
@@ -62,7 +62,7 @@ pub(super) fn versions(sources: impl IntoIterator<Item = notes::Link>) -> Vec<no
 impl App<'_> {
     pub(super) fn citation(&mut self, turn: Option<usize>, index: usize) -> Result<(), Failure> {
         let (key, rev) = if let Some(i) = turn {
-            let input = &self.chat.history.turns[i].opened[index];
+            let input = self.chat.history.turns[i].sources().nth(index).unwrap();
             (&input.key, input.revision)
         } else if self.page == Page::Answer {
             let (key, rev) = &self.opened[index];
@@ -86,8 +86,7 @@ impl App<'_> {
                 let t = match turn {
                     Some(i) => self.chat.history.turns.get(i),
                     None => self.chat.context_turns().iter().rev().find(|t| {
-                        t.opened
-                            .iter()
+                        t.sources()
                             .any(|e| e.key == link.key && e.revision == link.revision)
                     }),
                 };
@@ -227,11 +226,13 @@ impl App<'_> {
             let mut seen = std::collections::BTreeSet::new();
             let mut links = vec![];
             for turn in self.chat.context_turns().iter().rev() {
-                for source in &turn.opened {
+                for source in turn.sources() {
                     if seen.insert((&source.key, source.revision)) {
                         updates.remove(&source.key);
                         let mut link = self.opened_link(&source.key, source.revision)?;
-                        if turn.cites(source) {
+                        if turn.comparison.is_some() && !turn.opened.contains(source) {
+                            link.relation = notes::Relation::Quoted;
+                        } else if turn.cites(source) {
                             link.relation = notes::Relation::Source;
                         }
                         links.push(link);
@@ -240,9 +241,8 @@ impl App<'_> {
             }
             // A correction behind a summary may never have been opened in
             // this conversation. Label it separately and respect the selection.
-            let scope = self.chat.history.scope.keys();
             for (key, current) in updates {
-                if scope.is_none_or(|keys| keys.contains(&key)) {
+                if self.chat.history.allows(&key) {
                     links.push(notes::Link {
                         key,
                         revision: current,

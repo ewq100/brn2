@@ -595,7 +595,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(line, rect);
         app.targets.push((rect, Target::SuggestionReview(index)));
     }
-    // Match the exact, rendered citation against this turn's successful opens.
+    // Match the rendered citation against successful reads or an attached comparison.
     // The source picker also covers a citation wrapped across screen lines.
     let first = history.answers.partition_point(|r| r.end < chat.scroll);
     for (turn, range) in history
@@ -633,8 +633,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
             (bottom - top) as u16,
         );
         let opened = chat.history.turns[turn]
-            .opened
-            .iter()
+            .sources()
             .map(|s| (s.key.as_str(), s.revision));
         app.targets
             .extend(reader::citations(frame, rows, Some(turn), opened));

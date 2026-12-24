@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Compare versions directly from a citation, note or History. An intact
+  comparison quoted in a question gives the agent the changed lines on
+  read. Both endpoints open from the answer, even after a restart.
+
 - Corrections in a large library follow shared evidence once when building
   the attention list or starting a Library question. The CLI avoids extra
   copies of long notes and change lists.

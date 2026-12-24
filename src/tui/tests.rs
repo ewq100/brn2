@@ -792,6 +792,131 @@ fn history_is_read_only_and_returns_to_current_text() {
 }
 
 #[test]
+fn compare_a_cited_revision_without_losing_position_and_quote_the_frozen_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let text = |time: &str| format!("{}Depart {time}\nSame day", "Older log lines\n".repeat(90));
+    save(&mut app.db, "Port", 0, &text("22:40"), &[]);
+    app.db
+        .remember(&mut app.chat.history, chat_exchange())
+        .unwrap();
+    save(&mut app.db, "Port", 1, &text("22:10"), &[]);
+    save(&mut app.db, "Port", 2, &text("22:25"), &[]);
+    app.paste("Was that the earlier time?");
+    click_text(&mut app, "Port@1");
+    press(&mut app, &[End]);
+    let start = draw(&mut app, 90, 22);
+    assert!(
+        start.contains("Compare") && start.contains("Depart 22:40"),
+        "{start}"
+    );
+    click_text(&mut app, "Compare");
+    let small = draw(&mut app, 42, 10);
+    for label in [
+        "v1 → v3",
+        "− Depart 22:40",
+        "+ Depart 22:25",
+        "Quote",
+        "Back",
+    ] {
+        assert!(small.contains(label), "{label}\n{small}");
+    }
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 90, 22), start);
+    press(&mut app, &[Char('C')]);
+    save(&mut app.db, "Port", 3, &text("22:55"), &[]);
+    click_text(&mut app, "Quote");
+    assert!(app.page == Page::Chat && app.pending.is_none());
+    let draft = &app.chat.draft.text;
+    assert!(draft.starts_with("Was that the earlier time?"));
+    for want in ["v1 → v3", "− Depart 22:40", "+ Depart 22:25"] {
+        assert!(draft.contains(want), "{draft}");
+    }
+    for omit in ["Same day", "22:55", "22:10", "Older log"] {
+        assert!(!draft.contains(omit), "{draft}");
+    }
+    click_text(&mut app, "Remove quote");
+    assert_eq!(app.chat.draft.text, "Was that the earlier time?");
+    assert_eq!(app.db.conversation(1).unwrap().turns.len(), 1);
+    assert_eq!(app.db.latest("Port").unwrap(), 4);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn quoted_history_is_grounded_only_when_attached_and_untouched() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "Depart 23:10", &[]);
+    save(&mut app.db, "Port", 1, "Depart 22:40", &[]);
+    app.paste("Change?");
+    press(&mut app, &[Esc, Char('C'), Char('Q')]);
+    let original = app.chat.draft.text.clone();
+    let quote = app.chat.comparison(&original).unwrap().clone();
+    assert!(quote.text.contains("23:10"));
+    assert!(!app.chat.turn_prompt(&original).contains("23:10"));
+    let fake = original.replace("23:10", "23:40");
+    assert!(app.chat.comparison(&fake).is_none());
+    assert!(app.chat.turn_prompt(&fake).contains("23:40"));
+    let request = std::mem::take(&mut app.chat.draft);
+    let response = serde_json::json!({"answer":"Was 23:10 [[Port@1]], now 22:40 [[Port@2]].","agent":"codex","model":"test","effort":"low","opened":[{"key":"Port","revision":2}]});
+    let mut supplied = response.clone();
+    supplied["comparison"] = serde_json::json!(quote);
+    app.finish_chat(request, Ok(supplied));
+    app.resume_chat(1, None).unwrap();
+    let turn = &app.chat.history.turns[0];
+    assert_eq!(turn.opened.len(), 1);
+    assert!(turn.warnings.is_empty(), "{:?}", turn.warnings);
+    assert!(!draw(&mut app, 90, 22).contains("Sources changed"));
+    control(&mut app, 'l');
+    let list = draw(&mut app, 90, 22);
+    assert!(
+        list.contains("Quoted  Port") && list.contains("Cited  Port"),
+        "{list}"
+    );
+    assert_eq!(app.picker.as_ref().unwrap().matches.len(), 2);
+    press(&mut app, &[Esc]);
+    click_text(&mut app, "Port@1");
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    press(&mut app, &[Esc]);
+    control(&mut app, 'd');
+    app.paste(&original);
+    assert!(app.chat.comparison(&original).is_none());
+    let request = std::mem::take(&mut app.chat.draft);
+    app.finish_chat(request, Ok(response));
+    let turn = &app.chat.history.turns[0];
+    assert!(turn.warnings.iter().any(|w| w.contains("citations")));
+}
+
+#[test]
+fn compare_from_history_respects_scope_and_stays_usable_after_a_resize() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Guide", 0, "old", &[]);
+    save(&mut app.db, "Gate", 0, "Old rule", &[]);
+    save(&mut app.db, "Gate", 1, "New rule", &[]);
+    app.set_scope(notes::ChatScope::Notes(vec!["Guide".into()]));
+    app.paste("Why?");
+    press(&mut app, &[Esc, Char('3')]);
+    assert!(draw(&mut app, 42, 10).contains("Compare"));
+    press(&mut app, &[Char('C')]);
+    let view = draw(&mut app, 90, 22);
+    assert!(
+        view.contains("Old rule")
+            && view.contains("New rule")
+            && view.contains("outside")
+            && !view.contains("Quote"),
+        "{view}"
+    );
+    press(&mut app, &[Char('Q'), Esc]);
+    assert!(app.page == Page::History);
+    assert_eq!(app.chat.draft.text, "Why?");
+    press(&mut app, &[Char('1'), Char('C')]);
+    assert!(draw(&mut app, 42, 10).contains("v1 → v2"));
+    press(&mut app, &[Char('C')]);
+    assert!(app.page == Page::Note && app.trail.is_empty());
+}
+
+#[test]
 fn sibling_attachment_keys_stay_distinct_at_80_columns() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

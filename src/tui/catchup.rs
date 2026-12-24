@@ -28,17 +28,26 @@ pub(super) struct CatchUp {
 
 pub(super) struct Detail {
     pub lines: ratatui::text::Text<'static>,
-    pub quote: Option<String>,
+    pub quote: Option<notes::Quote>,
+}
+
+pub(super) struct Comparison {
+    pub key: String,
+    pub from: i64,
+    pub to: i64,
+    pub detail: Detail,
+    pub scroll: usize,
 }
 
 // Quote the displayed diff, never a later save or unchanged context. Leave
 // large comparisons for the reader to select a passage rather than clipping.
-fn quote(item: &notes::catchup::Item, lines: &ratatui::text::Text) -> Option<String> {
-    let before = item.previous?;
-    let mut text = format!(
-        "\n> BRN comparison of {:?} (v{before} → v{})",
-        item.key, item.revision
-    );
+pub(super) fn quote(
+    key: &str,
+    before: i64,
+    after: i64,
+    lines: &ratatui::text::Text,
+) -> Option<notes::Quote> {
+    let mut text = format!("\n> BRN comparison of {key:?} (v{before} → v{after})");
     let start = text.len();
     for line in &lines.lines {
         let Some(span) = line.spans.first() else {
@@ -52,7 +61,15 @@ fn quote(item: &notes::catchup::Item, lines: &ratatui::text::Text) -> Option<Str
             text.push_str(&span.content);
         }
     }
-    (text.len() > start).then_some(text)
+    (text.len() > start).then(|| notes::Quote {
+        text,
+        versions: [before, after]
+            .map(|revision| notes::work::Source {
+                key: key.to_owned(),
+                revision,
+            })
+            .into(),
+    })
 }
 
 impl CatchUp {
@@ -97,6 +114,58 @@ impl CatchUp {
 }
 
 impl App<'_> {
+    pub(super) fn can_compare(&self) -> bool {
+        self.reader_note().is_some_and(|n| n.revision > 1)
+            || self.page == Page::History && self.note.as_ref().is_some_and(|n| n.revision > 1)
+            || self.trail.last().is_some_and(|v| v.link.current > 1)
+    }
+
+    pub(super) fn compare(&mut self) -> Result<(), Failure> {
+        let Some((key, shown)) = self.reader_revision() else {
+            return Ok(());
+        };
+        let to = self.db.latest(&key)?;
+        if to == 1 {
+            self.notice = "Only one version saved.".into();
+            return Ok(());
+        }
+        let from = shown.min(to - 1);
+        let mut lines = Default::default();
+        let quote = view::comparison(&self.db, &key, from, to, &mut lines)?;
+        self.comparison = Some(Comparison {
+            key,
+            from,
+            to,
+            detail: Detail { lines, quote },
+            scroll: 0,
+        });
+        Ok(())
+    }
+
+    pub(super) fn comparison_key(&mut self, code: KeyCode) {
+        let panel = self.comparison.as_mut().unwrap();
+        if super::scroll_key(&mut panel.scroll, code, self.page_size) {
+            return;
+        }
+        match code {
+            Esc | Backspace | Char('C') => self.comparison = None,
+            Char('Q')
+                if self.pending.is_none()
+                    && self.work.depth.is_none()
+                    && self.chat.history.allows(&panel.key) =>
+            {
+                if let Some(text) = panel.detail.quote.take() {
+                    self.chat.append_quote(text);
+                    self.comparison = None;
+                    self.chat.catchup = None;
+                    self.open_chat();
+                    self.notice = "Quoted changes. Add a question before sending.".into();
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn show_changes(&mut self, period: Period) -> Result<(), Failure> {
         if self.chat.history.scope.keys().is_some() {
             self.notice = "Catch up is available in All library notes.".into();
@@ -167,20 +236,22 @@ impl App<'_> {
                 }
             }
             Action::Inspect(index) if index < items.len() => {
-                let lines = view::change_detail(&mut self.db, &items[index])?;
-                c.detail = Some(Detail {
-                    quote: quote(&items[index], &lines),
-                    lines,
-                });
+                c.detail = Some(view::change_detail(&self.db, &items[index])?);
                 c.index = index;
                 c.scroll = 0;
             }
             Action::Quote => {
-                if let Some(text) = c.detail.as_ref().and_then(|d| d.quote.as_ref()) {
-                    self.notice = if self.chat.draft.toggle_quote(text) {
-                        "Quote added to draft. Nothing sent."
-                    } else {
+                if let Some(q) = c.detail.as_ref().and_then(|d| d.quote.clone()) {
+                    self.notice = if self.chat.draft.text.ends_with(&q.text) {
+                        if self.chat.has_quote() {
+                            self.chat.remove_quote();
+                        } else {
+                            self.chat.draft.remove_suffix(&q.text);
+                        }
                         "Quote removed."
+                    } else {
+                        self.chat.append_quote(q);
+                        "Quote added to draft. Nothing sent."
                     }
                     .into();
                 } else {

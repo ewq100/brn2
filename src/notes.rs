@@ -11,7 +11,7 @@ mod links;
 mod projects;
 pub mod work;
 pub use changes::{Change, Proposal};
-pub use conversations::{Conversation, Exchange};
+pub use conversations::{Conversation, Exchange, Quote};
 pub use evidence::Dependent;
 pub use projects::{ChatScope, Project};
 
@@ -97,6 +97,7 @@ pub enum Relation {
     Backlink,
     Source,
     Updated,
+    Quoted,
     Dependent,
 }
 
@@ -323,6 +324,15 @@ impl Notes {
         self.0
             .prepare_cached("SELECT max(revision) FROM revisions WHERE key=?1")?
             .query_row([key], |r| r.get::<_, Option<i64>>(0))?
+            .ok_or(Error::Missing)
+    }
+
+    // A comparison only needs the immutable text at its two endpoints.
+    pub fn text_at(&self, key: &str, revision: i64) -> Result<String, Error> {
+        self.0
+            .prepare_cached("SELECT body FROM revisions WHERE key=?1 AND revision=?2")?
+            .query_row((key, revision), |r| r.get(0))
+            .optional()?
             .ok_or(Error::Missing)
     }
 

@@ -38,6 +38,7 @@ m               Toggle Markdown preview
 l               Links and backlinks · Esc returns
 L               Used by · articles and tasks relying on this source
 h               Browse history · [ older · ] newer
+C               Compare versions · Q quotes the change in chat
 ↑ ↓   j k       Browse notes
 Enter   Tab     Switch focus between list and document
 PgUp   PgDn     Scroll text from either pane
@@ -190,6 +191,8 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             "Used by"
         } else if link.relation == crate::notes::Relation::Updated {
             "Updated"
+        } else if link.relation == crate::notes::Relation::Quoted {
+            "Quoted"
         } else if link.relation == crate::notes::Relation::Source {
             "Source"
         } else if matches!(visit.from, Page::Answer | Page::Chat) {
@@ -835,7 +838,7 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
         if !app.full_sources && input.used == input.current {
             continue;
         }
-        let mut read = |rev| app.db.read(&input.key, Some(rev)).map(|n| body(&n.text));
+        let read = |rev| app.db.text_at(&input.key, rev).map(|s| body(&s));
         if app.full_sources {
             for (caption, rev, color) in
                 [("Used", input.used, GOLD), ("Current", input.current, MINT)]

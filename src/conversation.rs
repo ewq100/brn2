@@ -222,10 +222,11 @@ pub fn answer(
     dir: &Path,
     agent: &Agent,
     selected: Option<&[String]>,
+    comparison: Option<&crate::notes::Quote>,
     prompt: &str,
     progress: &Progress,
 ) -> Result<Value, Failure> {
-    let evidence = Evidence::Chat(selected);
+    let evidence = Evidence::Chat(selected, comparison);
     investigation::ask_cancellable(dir, agent, evidence, prompt, progress, None)
 }
 
@@ -235,8 +236,7 @@ pub fn completed(question: String, mut reply: Value) -> Result<Exchange, Failure
         .map_err(|_| (5, "agent", "Incomplete answer. Nothing saved.".into()))?;
     if crate::references::in_text(&turn.answer).any(|(key, revision)| {
         !turn
-            .opened
-            .iter()
+            .sources()
             .any(|s| s.key == key && Some(s.revision) == revision)
     }) {
         turn.warnings
@@ -270,6 +270,7 @@ pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {
         dir,
         &agent,
         chat.scope.keys(),
+        None,
         &prompt(&chat, question, None),
         &Progress::default(),
     )?;
