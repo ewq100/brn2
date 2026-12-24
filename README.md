@@ -104,6 +104,11 @@ memory until replaced or you quit. Both modes use the selected provider,
 whose retention and billing rules still apply. Opening BRN, inspecting a
 source and reading history work offline.
 
+If a request stops or fails, its question goes back into the prompt.
+Already typing a follow-up? Click **Other draft** or press **F7** to switch
+between the two. Each keeps its own quote. These drafts stay in memory
+for this conversation only. Switching drafts never sends a question.
+
 Ask for the exact wording to see a short quotation. Click its citation,
 including either part of a fully visible wrapped citation. BRN opens
 the recorded revision and highlights matching words. For repeated

@@ -132,6 +132,9 @@ impl Picker {
         if app.pending.is_some() {
             actions.push(('x', "Stop agent"));
         } else {
+            if app.chat.other_draft() {
+                actions.push(('7', "Other draft · switch without sending"));
+            }
             if app.chat.catchup.is_none() && !app.chat.own_draft().is_empty() {
                 actions.push(('9', "Save draft as a note"));
             }

@@ -2,6 +2,16 @@
 //! the draft or changing what a follow-up is allowed to read.
 use super::*;
 use notes::{Conversation, Quote};
+use std::collections::VecDeque;
+
+// Keep the editor position and quote provenance with the question while
+// the owner types a follow-up. Unanswered questions live only in this chat.
+#[derive(Default)]
+pub(super) struct Draft {
+    pub input: Input,
+    quote: Option<Quote>,
+    local: bool,
+}
 
 struct SourceCheck {
     turn: usize,
@@ -14,7 +24,8 @@ pub(super) struct Chat {
     pub history: Conversation,
     pub draft: Input,
     pub local_draft: bool,
-    pub sending: Option<Input>,
+    pub sending: Option<Draft>,
+    unsent: VecDeque<Draft>,
     pub error: String,
     pub scroll: usize,
     pub follow: bool,
@@ -27,6 +38,28 @@ pub(super) struct Chat {
 }
 
 impl Chat {
+    pub fn replace_draft(&mut self, next: Draft) -> Draft {
+        Draft {
+            input: std::mem::replace(&mut self.draft, next.input),
+            quote: std::mem::replace(&mut self.quote, next.quote),
+            local: std::mem::replace(&mut self.local_draft, next.local),
+        }
+    }
+
+    pub fn other_draft(&self) -> bool {
+        !self.unsent.is_empty() && self.sending.is_none() && self.catchup.is_none()
+    }
+
+    fn cycle_draft(&mut self) {
+        if let Some(next) = self.unsent.pop_front() {
+            let current = self.replace_draft(next);
+            if !current.input.text.is_empty() {
+                self.unsent.push_back(current);
+            }
+            self.error.clear();
+        }
+    }
+
     #[cfg(target_os = "macos")]
     pub(super) fn comparison(&self, question: &str) -> Option<&Quote> {
         self.quote
@@ -69,6 +102,7 @@ impl Chat {
             draft: Input::default(),
             local_draft: false,
             sending: None,
+            unsent: VecDeque::new(),
             error: String::new(),
             scroll: 0,
             follow: true,
@@ -310,7 +344,7 @@ impl App {
             let dir = self.dir.to_owned();
             self.progress = Arc::default();
             let progress = self.progress.clone();
-            self.chat.sending = Some(std::mem::take(&mut self.chat.draft));
+            self.chat.sending = Some(self.chat.replace_draft(Draft::default()));
             self.chat.follow = true;
             self.chat.error.clear();
             self.started = Instant::now();
@@ -328,8 +362,8 @@ impl App {
     }
 
     #[cfg(target_os = "macos")]
-    pub(super) fn finish_chat(&mut self, request: Input, result: Turn) {
-        let question = request.text.trim();
+    pub(super) fn finish_chat(&mut self, request: Draft, result: Turn) {
+        let question = request.input.text.trim();
         let reply = if self.progress.cancel.load(Ordering::Acquire) {
             Err((5, "agent", "Stopped. No answer saved.".into()))
         } else {
@@ -339,11 +373,9 @@ impl App {
             Ok(mut exchange) => {
                 self.chat.page = 0;
                 self.chat.recall = None;
-                exchange.quote_start = self
-                    .chat
+                exchange.quote_start = request
                     .quote
-                    .take()
-                    .filter(|q| request.text.ends_with(&q.text))
+                    .filter(|q| request.input.text.ends_with(&q.text))
                     .and_then(|q| question.strip_suffix(q.text.trim_end()).map(str::len));
                 if let Err(e) = self.db.remember(&mut self.chat.history, exchange) {
                     self.chat.history.temporary = true;
@@ -355,10 +387,11 @@ impl App {
             }
             Err((_, _, message)) => {
                 self.chat.error = if self.chat.draft.text.is_empty() {
-                    self.chat.draft = request;
+                    self.chat.replace_draft(request);
                     message
                 } else {
-                    format!("{message}\nUnanswered question: {question}")
+                    self.chat.unsent.push_front(request);
+                    format!("{message}\nChoose Other draft to edit the unanswered question.")
                 };
             }
         }
@@ -374,7 +407,7 @@ impl App {
         match key.code {
             Esc => self.enter_library()?,
             Enter => self.send_chat()?,
-            F(n @ (4 | 5 | 6 | 8 | 9)) if self.chat.catchup.is_none() => {
+            F(n @ 4..=9) if self.chat.catchup.is_none() => {
                 self.chat_command(char::from(b'0' + n))?
             }
             Tab if self.pending.is_none() => self.switch_agent()?,
@@ -423,6 +456,7 @@ impl App {
                     self.notice = "Send or clear your draft before rechecking.".into();
                 }
             }
+            '7' if self.chat.other_draft() => self.chat.cycle_draft(),
             '7' => self.catch_action(catchup::Action::Find)?,
             '9' => self.catch_action(catchup::Action::Saves)?,
             '0' => self.catch_action(catchup::Action::Quote)?,

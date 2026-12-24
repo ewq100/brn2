@@ -80,7 +80,7 @@ fn quoted_history_is_grounded_only_when_attached_and_untouched() {
     let fake = original.replace("23:10", "23:40");
     assert!(app.chat.comparison(&fake).is_none());
     assert!(app.chat.turn_prompt(&fake).contains("23:40"));
-    let request = std::mem::take(&mut app.chat.draft);
+    let request = app.chat.replace_draft(Default::default());
     let answer = "Was 23:10 [[Port@1]], now 22:40 [[Port@2]].";
     let supplied = port_answer(&app.db, answer, Some(quote));
     let response = port_answer(&app.db, answer, None);
@@ -168,7 +168,7 @@ fn quoted_history_is_grounded_only_when_attached_and_untouched() {
     control(&mut app, 'd');
     app.paste(&original);
     assert!(app.chat.comparison(&original).is_none());
-    let request = std::mem::take(&mut app.chat.draft);
+    let request = app.chat.replace_draft(Default::default());
     app.finish_chat(request, Ok(response));
     let turn = &app.chat.history.turns[0];
     assert!(turn.warnings.iter().any(|w| w.contains("citations")));

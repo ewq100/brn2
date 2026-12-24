@@ -111,6 +111,9 @@ fn toolbar(frame: &mut Frame, app: &mut App, tools: Rect, narrow: bool) {
         Target::Key(Esc),
         SKY,
     );
+    if app.chat.other_draft() {
+        action("F7 Other draft", Target::Key(F(7)), GOLD);
+    }
     if first {
         action("Import", Target::Control('f'), SKY);
         action("F1 Setup", Target::Key(F(1)), SKY);
@@ -525,7 +528,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     if let Some(request) = &chat.sending {
         lines.push_line("");
         lines.extend(
-            Text::raw(format!("› {}", body(&request.text)))
+            Text::raw(format!("› {}", body(&request.input.text)))
                 .fg(SKY)
                 .bold(),
         );

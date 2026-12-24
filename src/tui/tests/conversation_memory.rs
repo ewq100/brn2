@@ -11,7 +11,7 @@ fn save_my_words_after_restart_keeps_recalled_model_text_out_of_personal_memory(
     app.paste(own);
     app.quote_chat(previous.id.unwrap(), 0, "").unwrap();
     assert!(app.chat.draft.text.contains("Last ferry"));
-    let sent = std::mem::take(&mut app.chat.draft);
+    let sent = app.chat.replace_draft(Default::default());
     app.finish_chat(sent, Ok(port_answer(&app.db, "Yes. [[Port@1]]", None)));
     let id = app.chat.history.id.unwrap();
     drop(app);
@@ -713,8 +713,11 @@ fn switching_scope_and_temporary_mode_starts_fresh_without_relabeling_history() 
 fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
     let home = tempfile::tempdir().unwrap();
     let mut app = App::open(home.path()).unwrap();
+    save(&mut app.db, "Port", 0, "Ferry", &[]);
+    app.reload(Some("Port")).unwrap();
+    app.open_chat();
     app.paste("What changed?");
-    app.chat.sending = Some(std::mem::take(&mut app.chat.draft));
+    app.chat.sending = Some(app.chat.replace_draft(Default::default()));
     app.progress
         .partial
         .lock()
@@ -730,14 +733,29 @@ fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
     assert!(!draw(&mut app, 80, 22).contains("Unverified stream"));
     assert!(app.db.recall(&[], None).unwrap().is_empty());
     assert!(app.chat.history.turns.is_empty());
-    app.chat.sending = Some(std::mem::take(&mut app.chat.draft));
+    app.chat.append_quote(notes::Quote {
+        text: "\n> Last week".into(),
+        versions: vec![],
+    });
+    app.chat.sending = Some(app.chat.replace_draft(Default::default()));
     app.paste("New draft");
     app.pending = Some(std::thread::spawn(|| {
         Err((5, "agent", "Missing client".into()))
     }));
     finish_turn(&mut app);
     assert_eq!(app.chat.draft.text, "New draft");
-    assert!(app.chat.error.contains("What changed?"));
+    assert!(app.chat.error.contains("Missing client"));
+    click_at_size(&mut app, "Other draft", 42, 10);
+    assert_eq!(app.chat.draft.text, "What changed?\n> Last week");
+    assert_eq!(app.chat.own_draft(), "What changed?");
+    press(&mut app, &[F(7)]);
+    assert_eq!(app.chat.draft.text, "New draft");
+    assert!(!app.chat.has_quote());
+    control(&mut app, 'u');
+    press(&mut app, &[F(7)]);
+    assert!(!draw(&mut app, 42, 10).contains("Other draft"));
+    assert_eq!(app.chat.own_draft(), "What changed?");
+    assert!(app.pending.is_none());
     assert!(app.db.recall(&[], None).unwrap().is_empty());
 }
 

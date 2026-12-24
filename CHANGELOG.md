@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Other draft** brings back an unanswered question if you started
+  typing a follow-up while the client was working. Each keeps its quote.
+
 - Edited articles flag missing citations and references outside their saved
   evidence, even if a reviewer misses the problem. Open **Sources** to see
   the affected references.
