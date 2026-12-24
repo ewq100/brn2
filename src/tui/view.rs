@@ -56,6 +56,40 @@ fn label(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).collect()
 }
 
+// Attachment numbers often differ only at the end of a key.
+fn key_label(key: &str, width: u16, reserved: usize) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+
+    let name = label(key);
+    let width = usize::from(width).saturating_sub(reserved);
+    if width == 0 {
+        return String::new();
+    }
+    if Span::raw(&name).width() <= width {
+        return name;
+    }
+    let mut head = 0;
+    let mut tail = name.len();
+    let mut used = 1; // ellipsis
+    for g in name.graphemes(true) {
+        let cells = Span::raw(g).width();
+        if used + cells > width.div_ceil(2) {
+            break;
+        }
+        used += cells;
+        head += g.len();
+    }
+    for g in name[head..].graphemes(true).rev() {
+        let cells = Span::raw(g).width();
+        if used + cells > width {
+            break;
+        }
+        used += cells;
+        tail -= g.len();
+    }
+    format!("{}…{}", &name[..head], &name[tail..])
+}
+
 fn body(value: &str) -> String {
     value
         .chars()
@@ -266,7 +300,8 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             " · ".fg(MUTED)
         };
-        let mut line = Line::from(vec![glyph, label(key).fg(INK)]);
+        let name = key_label(key, area.width, glyph.width());
+        let mut line = Line::from(vec![glyph, name.fg(INK)]);
         if current {
             selected = rows.len();
             line = line.bold();

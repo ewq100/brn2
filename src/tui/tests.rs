@@ -352,6 +352,60 @@ fn history_is_read_only_and_returns_to_current_text() {
 }
 
 #[test]
+fn sibling_attachment_keys_stay_distinct_at_80_columns() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let first = "outlook-7ae99d-pdf-1";
+    let third = "outlook-7ae99d-pdf-3";
+    // Neither two-cell emoji fits at the cut. The combining accent must stay.
+    save(
+        &mut app.db,
+        "shipment👩‍🔬-notes-👩‍🔬e\u{301}-1234567",
+        0,
+        "Other",
+        &[],
+    );
+    save(&mut app.db, first, 0, "Invoice", &[]);
+    save(&mut app.db, third, 0, "Shipping report", &[]);
+    save(&mut app.db, "brief", 0, "Choose an attachment", &[]);
+    app.reload(None).unwrap();
+    let home = draw(&mut app, 80, 24);
+    assert!(home.contains("· outlook-7…99d-pdf-1"));
+    assert!(home.contains("· outlook-7…99d-pdf-3"));
+    assert!(home.contains("· shipment…e\u{301}-1234567"));
+    let wide = draw(&mut app, 90, 24);
+    assert!(wide.contains(first) && wide.contains(third));
+    press(&mut app, &[Down, Enter]);
+    assert_eq!(app.key(), Some(third));
+    assert!(draw(&mut app, 80, 24).contains("Shipping report"));
+}
+
+#[test]
+fn narrow_pickers_keep_suffixes_and_choose_the_full_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let key = "outlook-7ae99d-monthly-shipment-pdf-3";
+    save(&mut app.db, key, 0, "Manifest", &[]);
+    save(&mut app.db, "Card", 0, &format!("[[{key}]]"), &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('l')]);
+    assert!(draw(&mut app, 42, 10).contains("→ Link  outlook-7a…ment-pdf-3"));
+    press(&mut app, &[Esc, Char('a')]);
+    control(&mut app, 'o');
+    app.paste("monthly");
+    let compact = "outlook-7ae99d-…y-shipment-pdf-3";
+    assert!(draw(&mut app, 42, 10).contains(compact));
+    press(&mut app, &[Enter]);
+    assert_eq!(app.scope(), ["Card", key]);
+    assert!(draw(&mut app, 90, 24).contains(key));
+    press(&mut app, &[Esc, Char('@')]);
+    app.paste("monthly");
+    assert!(draw(&mut app, 42, 10).contains(compact));
+    press(&mut app, &[Enter]);
+    assert_eq!(app.key(), Some(key));
+}
+
+#[test]
 fn evidence_picker_keeps_the_question_and_never_sends() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

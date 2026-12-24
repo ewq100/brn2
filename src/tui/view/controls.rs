@@ -390,6 +390,8 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             };
             let [left, right] =
                 Layout::horizontal([Min(1), Length(status.len() as u16 + 1)]).areas(rect);
+            let direction = format!("{direction}  ").fg(color);
+            let name = key_label(name, left.width, 2 + direction.width());
             frame.render_widget(
                 Line::from(vec![
                     if selected {
@@ -397,8 +399,8 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
                     } else {
                         "  ".into()
                     },
-                    format!("{direction}  ").fg(color),
-                    label(name).fg(INK),
+                    direction,
+                    name.fg(INK),
                 ]),
                 left,
             );
@@ -412,10 +414,14 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             "  "
         };
+        let Some(key) = key else {
+            let name = key_label(name, rect.width, 2);
+            frame.render_widget(Line::from(vec![icon.fg(SKY), name.fg(INK)]), rect);
+            continue;
+        };
         let hotkey = match key {
-            Some(' ') => "Space".to_owned(),
-            Some(c) => c.to_string(),
-            None => String::new(),
+            ' ' => "Space".to_owned(),
+            c => c.to_string(),
         };
         let [title, right] =
             Layout::horizontal([Min(1), Length(hotkey.len() as u16 + 1)]).areas(rect);

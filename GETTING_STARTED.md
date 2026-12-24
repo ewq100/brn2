@@ -41,6 +41,9 @@ The installer replaces the command and leaves the library alone.
 3. Press **Esc** to leave search. Mark the email and PDF with **Space**.
    Use **@** to jump to either note. A marked PDF allows access to its page
    images. Marking the email alone shares its text and attachment names.
+   On narrow screens, look at the number after `-pdf-` to distinguish
+   attachments. Check the full names and versions in the prompt before
+   sending. **Ctrl+O** changes the selection.
 4. Optionally sign in to the official Codex or Kiro CLI. Press **a**,
    use **Tab** to select a client and ask “Which date was requested, which
    was confirmed, and what are the vehicle and gate?” Press **Enter** to
