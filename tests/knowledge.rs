@@ -327,6 +327,24 @@ fn allow_qualifications_calculations_translations_and_owner_corrections() {
 }
 
 #[test]
+fn unchanged_requires_an_existing_article_and_respects_a_late_writer() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "22 November", 0);
+    let error = write_article(&w, "UNCHANGED", 5);
+    assert_eq!(error["error"], "agent");
+    let message = error["message"].as_str().unwrap();
+    assert!(message.contains("UNCHANGED") && message.contains("new article"));
+    w.run(&["read", "delivery"], "", 4);
+
+    let conflict = run(&w, "UNCHANGED", 3, Some(("delivery", "0")));
+    assert_eq!(conflict["error"], "stale");
+    assert_eq!(
+        w.run(&["read", "delivery"], "", 0)["text"],
+        "Newer owner writing"
+    );
+}
+
+#[test]
 fn unchanged_keeps_the_old_evidence_and_warns_until_citations_are_refreshed() {
     let w = Workspace::new();
     w.run(

@@ -241,7 +241,7 @@ impl Article {
             Give the current facts. Omit superseded values, prior suggestions and change history unless the owner explicitly asks for them. \
             Cite each source next to its claims using exactly [[key@revision]]. Include page numbers outside those brackets when available. \
             Return only Markdown. Begin with a descriptive H1 heading. Omit code fences. When a source revision changes, recheck its claims and return the full article with updated citations even if the facts are unchanged. \
-            Return exactly UNCHANGED only if neither the article nor its citations need updating.\n\
+            Return exactly UNCHANGED only if a previous article exists and its text and citations are current.\n\
             Previous article (context only): {}\nOwner request: {instruction}",
             json!(previous)
         );
@@ -303,7 +303,11 @@ impl Article {
             let inputs = match db.read(&key, None) {
                 Ok(note) if note.revision == base => note.inputs,
                 Ok(_) => return Err(storage(notes::Error::Stale(key))),
-                Err(notes::Error::Missing) if base == 0 => Vec::new(),
+                Err(notes::Error::Missing) if base == 0 => {
+                    return Err(invalid(
+                        "UNCHANGED requires an existing article. Ask for a new article with citations.",
+                    ));
+                }
                 Err(e) => return Err(storage(e)),
             };
             let stale: Vec<_> = inputs
@@ -324,7 +328,7 @@ impl Article {
             }
         }
         result["key"] = json!(key);
-        result["revision"] = json!((revision > 0).then_some(revision));
+        result["revision"] = json!(revision);
         result["changed"] = json!(revision != base);
         Ok(result)
     }
