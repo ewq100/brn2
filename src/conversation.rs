@@ -3,7 +3,7 @@
 use crate::{
     Failure, Notes,
     agent::{Agent, Progress},
-    investigation::{self, Evidence},
+    investigation::{self, Request},
     notes::{ChatScope, Conversation, Exchange},
     usage,
 };
@@ -217,18 +217,6 @@ pub fn prompt(chat: &Conversation, question: &str, recall: Option<&(usize, Strin
     )
 }
 
-pub fn answer(
-    dir: &Path,
-    agent: &Agent,
-    selected: Option<&[String]>,
-    comparison: Option<&crate::notes::Quote>,
-    prompt: &str,
-    progress: &Progress,
-) -> Result<Value, Failure> {
-    let evidence = Evidence::Chat(selected, comparison);
-    investigation::ask_cancellable(dir, agent, evidence, prompt, progress, None)
-}
-
 pub fn completed(question: String, mut reply: Value) -> Result<Exchange, Failure> {
     reply["question"] = Value::String(question);
     serde_json::from_value(reply)
@@ -256,11 +244,10 @@ pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {
     if question.is_empty() {
         return Err(usage());
     }
-    let reply = answer(
+    let reply = investigation::run(
         dir,
         &agent,
-        chat.scope.keys(),
-        None,
+        Request::Chat(chat.scope.keys(), None),
         &prompt(&chat, question, None),
         &Progress::default(),
     )?;

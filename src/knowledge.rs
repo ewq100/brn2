@@ -169,13 +169,12 @@ pub fn article(
 ) -> Result<Value, Failure> {
     let mut db = Notes::open(dir)?;
     let (article, evidence) = Article::prepare(&mut db, key, sources, instruction, None)?;
-    let result = investigation::ask_cancellable(
+    let result = investigation::run(
         dir,
         agent,
-        investigation::Evidence::Pinned(sources, evidence),
+        investigation::Request::Article(sources, evidence),
         &article.prompt(instruction),
         &Default::default(),
-        Some(WRITING_SKILL),
     )?;
     article.save(&mut db, result)
 }

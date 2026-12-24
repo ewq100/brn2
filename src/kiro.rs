@@ -16,13 +16,13 @@ type Error = Box<dyn std::error::Error>;
 
 pub fn turn(
     dir: &Path,
-    model: &str,
-    effort: &str,
+    agent: &crate::agent::Agent,
     prompt: &str,
     progress: &crate::agent::Progress,
     tools: &[Value],
     call: &mut impl FnMut(&str, &Value) -> Value,
 ) -> Result<Value, Error> {
+    let (model, effort) = (agent.model.as_str(), agent.effort.as_str());
     let temp = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir_in("/private/tmp")?;

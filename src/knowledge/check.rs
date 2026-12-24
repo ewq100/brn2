@@ -55,13 +55,12 @@ pub fn fact_check(
         json!(images),
         json!(article.text)
     );
-    let mut result = investigation::ask_cancellable(
+    let mut result = investigation::run(
         dir,
         agent,
-        investigation::Evidence::Pinned(&keys, notes),
+        investigation::Request::Ask(&keys, notes),
         &question,
         progress,
-        None,
     )?;
     let revision = article.revision;
     let mut warnings = missed_evidence(&inputs, &result);

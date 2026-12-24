@@ -7,6 +7,8 @@ mod inbox;
 #[cfg(target_os = "macos")]
 mod investigation;
 #[cfg(target_os = "macos")]
+mod kiro;
+#[cfg(target_os = "macos")]
 mod knowledge;
 mod notes;
 mod pdf;
@@ -272,7 +274,13 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             }
             let question = io::read_to_string(io::stdin()).map_err(input_error)?;
             return if command == "ask" {
-                investigation::ask(dir, &agent, keys, &question)
+                investigation::run(
+                    dir,
+                    &agent,
+                    investigation::Request::Current(keys),
+                    &question,
+                    &Default::default(),
+                )
             } else {
                 knowledge::article(dir, &agent, key, sources, &question)
             };

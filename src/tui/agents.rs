@@ -323,7 +323,7 @@ impl App {
         }
         let agent = self.agent.clone();
         let dir = self.dir.to_owned();
-        let skill = article.as_ref().map(|_| crate::knowledge::WRITING_SKILL);
+        let writing = article.is_some();
         let question = article
             .as_ref()
             .map(|a| a.prompt(&question))
@@ -332,14 +332,13 @@ impl App {
         self.progress = Arc::default();
         let progress = Arc::clone(&self.progress);
         Ok(std::thread::spawn(move || {
-            crate::investigation::ask_cancellable(
-                &dir,
-                &agent,
-                crate::investigation::Evidence::Pinned(&keys, notes),
-                &question,
-                &progress,
-                skill,
-            )
+            use crate::investigation::{Request, run};
+            let request = if writing {
+                Request::Article(&keys, notes)
+            } else {
+                Request::Ask(&keys, notes)
+            };
+            run(&dir, &agent, request, &question, &progress)
         }))
     }
     #[cfg(target_os = "macos")]

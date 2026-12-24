@@ -285,11 +285,10 @@ impl App {
             self.chat.error.clear();
             self.started = Instant::now();
             self.pending = Some(std::thread::spawn(move || {
-                crate::conversation::answer(
+                crate::investigation::run(
                     &dir,
                     &agent,
-                    selected.keys(),
-                    comparison.as_ref(),
+                    crate::investigation::Request::Chat(selected.keys(), comparison),
                     &prompt,
                     &progress,
                 )

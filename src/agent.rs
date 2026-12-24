@@ -129,3 +129,47 @@ impl Agent {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+impl Agent {
+    pub fn turn(
+        &self,
+        dir: &std::path::Path,
+        prompt: &str,
+        tools: Vec<Value>,
+        progress: &Progress,
+        mut call: impl FnMut(&str, &Value) -> Value,
+    ) -> Result<Value, Failure> {
+        use crate::{codex, kiro};
+        let binary = if self.name == "kiro" {
+            "kiro-cli"
+        } else {
+            self.name
+        };
+        if crate::setup::executable(binary).is_none() {
+            return Err((
+                5,
+                "agent",
+                format!(
+                    "Cannot find {binary} on PATH. Install the CLI or check your PATH with brn2 doctor."
+                ),
+            ));
+        }
+        match self.name {
+            "codex" => codex::turn(
+                dir,
+                (&self.model, &self.effort),
+                prompt,
+                &progress.cancel,
+                tools,
+                |tool, args| Some(call(tool, args)),
+                |text| progress.partial.lock().unwrap().push_str(text),
+            )
+            .map_err(|e| (5, "agent", format!("Codex: {e}")))?
+            .ok_or((5, "agent", "Codex interrupted".into())),
+            "kiro" => kiro::turn(dir, self, prompt, progress, &tools, &mut call)
+                .map_err(|e| (5, "agent", format!("Kiro: {e}"))),
+            _ => unreachable!(),
+        }
+    }
+}
