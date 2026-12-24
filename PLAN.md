@@ -18,7 +18,7 @@ The hard part is what happens a week later. When you change the date again, BRN 
 
 ## 2. Keep the product small
 
-- **Memory** holds readable Markdown articles, retained evidence, confirmed decisions and preferences you can inspect and correct. Keep original files in their existing locations. Retain the text and figures needed for later verification, mark incomplete imports and link to exact source versions.
+- **Memory** holds readable Markdown articles, confirmed decisions and preferences you can inspect and correct. [Keep the original bytes of deliberate imports](#email-and-attachment-imports). Build searchable text and figures from them. Cite the exact message, attachment and page behind a claim.
 - **Work** opens on a current brief, relevant documents, a draft and outstanding commitments. Conversations are available when you need the reasoning behind an outcome. Use ordinary notes for briefs. Give commitments their own status so closing a chat cannot complete a task.
 - **Attention** shows decisions, conflicts and failures that need you. Routine changes belong in a quiet, undoable history. An empty attention list is a good outcome.
 
@@ -158,6 +158,52 @@ We tried each approach twice with Codex `gpt-6.3-astra`, the same question and a
 Bash combined several opens in one call. Letting the structured read accept multiple keys captured much of that benefit with a smaller interface. The temporary shell used a read-only `brn2` function over synthetic notes. SQL queried an in-memory copy of the allowed rows. We removed both prototypes. Two trials on one small task tell us little about large libraries, other agents or aggregation questions. Revisit those tools when a real task warrants it.
 
 [Replay the retained tests](README.md#replay-an-investigation). The driver limits search hits and checks every key before opening a batch. It uses observed revisions for the save. An account-free test probes the private note by key, in a mixed batch and by search. A separate live test interrupts Codex on a tool request and verifies the draft is unchanged after exit.
+
+## Email and attachment imports
+
+**Proposed next import experiment.** Today's CLI imports UTF-8 text. For the Mac shortcut, treat the inbox as temporary. First verify that its export contains the full message and embedded attachments. A link alone cannot recover a missing PDF.
+
+1. Keep one exact copy of the EML, keyed by its content hash. Unpack embedded attachments on demand. Keep separately supplied files in their own right. Repeating an identical import should add nothing.
+2. Save the original and its reference together. Verify the saved bytes before removing the inbox copy. On failure leave the copy for retry. Mark incomplete extraction so it can be rerun from the saved source.
+3. Index the email body and attachment text with page references. Keep tables and figures useful for reading. Let the agent ignore logos and signatures in a brief. A citation should open the relevant page even when extraction missed the detail.
+
+### What the agent could recover
+
+We gave Codex `gpt-6.3-astra` two fictional supplier emails, each with a 50-page PDF. The reports shared a layout and differed in every answer. A temporary harness used separate sessions, the same writing prompt within each task and only the evidence specified below. We checked each article against the generated sources.
+
+Each short article had 11 checks. The email and page 1 establish requested date, confirmed date, reason and route. Page 13 supplies units and price for calculating the subtotal. Page 24 gives the lowest stock week and value. Page 37 identifies the exact set of checked modes and the one reviewer whose name remains unstruck. Missing answers get no credit. The articles flagged missing facts instead of guessing.
+
+We also asked for a 650–850 word comparative article under each condition. It added four checks to the same 22 facts. Combined spend was €16,500, the order cost difference was €4,020, combined stock bottomed at 54 units in week 4 and the two projects shared no approved transport mode. We scored factual coverage by hand. Each condition had one long run, so timing and prose quality need more samples.
+
+| Evidence available | Two short articles | Comparative article | Comparative tokens (total / cached) | Comparative seconds |
+| --- | --- | --- | --- | --- |
+| A. Page-labelled Markdown | 14/22 | 16/26 | 8,093 / 0 | 49.1 |
+| B. A plus extracted table and chart image | 18/22 | 21/26 | 9,351 / 0 | 60.5 |
+| C. B plus on-demand views of original pages | 22/22 | 26/26 | 100,702 / 84,001 | 70.6 |
+| D. B plus two preselected page images per report | 22/22 | 26/26 | 12,446 / 0 | 55.0 |
+
+PyMuPDF extracted text and embedded images, and pdfplumber reconstructed the table. The chart survived as an image. The marked boxes and strike-throughs were separate drawing commands. In C the agent opened pages 37, 1, 13 and 24 of each report, one call per page. Repeated context contributed to the token total. We did not measure billing.
+
+We added D after seeing the gap. Rendering pages with more than one drawing picked pages 13 and 37 in both fixtures. This shows that a faithful page image can answer the same question. The rule has only seen one layout. Keep the original, start with the extraction and make relevant pages cheap to inspect. Test on unseen scans, forwarded threads and reports with different layouts before choosing an automatic rendering rule.
+
+### Where to keep originals
+
+**Try one SQLite database with a separate originals table first.** It gives one atomic save and one working backup path. Ordinary note reads and searches should never fetch the bytes. Reconsider hash-named files beside the database if large attachments make full backup or recovery too slow.
+
+We tested both layouts on one Apple silicon Mac with 5,000 synthetic notes of about 1 KiB each. Each pair used the same random bytes, then reversed the order for a second pass. Times below span the two runs. Search is the median of 30 fresh CLI processes per run. Without originals it took 28.6 ms.
+
+| Originals | Location | Search (ms) | Full backup (s) | Recover (s) |
+| --- | --- | --- | --- | --- |
+| 4,096 × 32 KiB | SQLite BLOBs | 27.4–28.8 | 0.20–0.21 | 0.19–0.20 |
+| 4,096 × 32 KiB | Files | 28.5–29.0 | 0.68–0.70 | 0.67–0.69 |
+| 2,048 × 1 MiB | SQLite BLOBs | 28.6 | 2.36–2.89 | 2.23–2.63 |
+| 2,048 × 1 MiB | Files | 28.1–28.6 | 0.66–1.33 | 0.53–0.81 |
+
+Temporary scripts populated the layouts and ran the debug CLI snapshot and recovery commands. The file variant also streamed every original to each destination. We removed the source workspace before recovery and checked every restored hash separately afterward. The file copy lacked atomic publication. These warm runs measured up to 2 GiB and kept searchable text fixed. Repeat with a realistic mix of messages and attachments before extrapolating.
+
+**Search slowed when the text grew.** Increasing each of the 5,000 note bodies from about 1 to 10 KiB with no originals raised median search time from 28.6 ms to 153.2 and 158.8 ms in two runs. The current CLI scans each body. Before adding full attachment text to that scan, compare a rebuildable SQLite full-text index on the same questions and check which substring matches it misses.
+
+In a separate SQLite trial, rollback left the inbox copy available. Two imports of each message left one row per message. After deleting the inbox copies and recovering a backup into a fresh workspace, both attachments matched byte for byte and page 37 rendered identically.
 
 ## Daily terminal use
 
