@@ -22,6 +22,8 @@ pub struct Change {
     pub revision: i64,
     pub reason: String,
     pub app_version: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_revision: Option<String>,
     pub undo: bool,
     pub writer: Option<Value>,
     pub opened: Vec<Source>,
@@ -222,7 +224,7 @@ impl Notes {
             let mut writer = json!({"agent":author.agent,"model":author.model,"effort":author.effort,
                 "edited_by_owner":original.after!=p.after});
             if let Some(record) = &author.generation {
-                for field in ["app_version", "instructions_version"] {
+                for field in ["app_version", "build_revision", "instructions_version"] {
                     writer[field] = record[field].clone();
                 }
             }
@@ -238,6 +240,7 @@ impl Notes {
             key: p.key.clone(),
             revision: p.base.checked_add(1).ok_or_else(crate::usage)?,
             app_version: env!("CARGO_PKG_VERSION").into(),
+            build_revision: Some(env!("BRN_BUILD_REVISION").into()),
             reason: if chat.temporary {
                 "Applied from a temporary conversation.".into()
             } else {
@@ -277,6 +280,7 @@ impl Notes {
             key: key.to_owned(),
             revision: note.revision.checked_add(1).ok_or_else(crate::usage)?,
             app_version: env!("CARGO_PKG_VERSION").into(),
+            build_revision: Some(env!("BRN_BUILD_REVISION").into()),
             reason: if reviewed {
                 "Reviewed changed sources."
             } else {
@@ -334,6 +338,7 @@ impl Notes {
             revision: last.revision.checked_add(1).ok_or_else(crate::usage)?,
             reason: format!("Undo v{}.", last.revision),
             app_version: env!("CARGO_PKG_VERSION").into(),
+            build_revision: Some(env!("BRN_BUILD_REVISION").into()),
             undo: true,
             offset: last.offset,
             before_len: last.after_len,

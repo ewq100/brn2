@@ -5,6 +5,13 @@ use similar::{ChangeTag, DiffTag, TextDiff};
 pub(super) fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: bool) {
     use serde_json::Value;
     let value = |v: &Value| label(v.as_str().unwrap_or("?"));
+    let build = |version: &str, revision: Option<&str>| {
+        let mut text = label(version);
+        if full && let Some(id) = revision.filter(|r| *r != "unknown") {
+            text.push_str(&format!("  ·  {}", label(id)));
+        }
+        text
+    };
     let short = |v: &Value| value(v).chars().take(12).collect::<String>();
     let model = |p: &Value| {
         let agent = value(&p["agent"]);
@@ -19,20 +26,20 @@ pub(super) fn writing_details(note: &crate::notes::Note, lines: &mut Text<'stati
             ""
         }
     };
-    let version = |p: &Value, key: &str| {
-        let app = value(&p[key]);
+    let version = |p: &Value, key: &str, revision: &str| {
+        let app = build(&value(&p[key]), p[revision].as_str());
         let id = short(&p["instructions_version"]);
         format!("BRN {app}  ·  Instructions {id}")
     };
 
     if let Some(change) = &note.change {
         let action = if change.undo { "Undone" } else { "Applied" };
-        let app = label(&change.app_version);
+        let app = build(&change.app_version, change.build_revision.as_deref());
         lines.push_line(format!("{action} by you  ·  BRN {app}").fg(LILAC).bold());
         if let Some(writer) = &change.writer {
             lines.push_line(format!("Suggested by {}{}", model(writer), edited(writer)).fg(MUTED));
             if writer["instructions_version"].is_string() {
-                let v = version(writer, "app_version");
+                let v = version(writer, "app_version", "build_revision");
                 lines.push_line(format!("Suggested in {v}").fg(MUTED));
             }
         }
@@ -64,12 +71,9 @@ pub(super) fn writing_details(note: &crate::notes::Note, lines: &mut Text<'stati
         }
         return;
     }
+    let app = build(&value(&p["app_version"]), p["build_revision"].as_str());
     if p["origin"] == "owner_review" {
-        lines.push_line(
-            format!("Reviewed by you  ·  BRN {}", value(&p["app_version"]))
-                .fg(LILAC)
-                .bold(),
-        );
+        lines.push_line(format!("Reviewed by you  ·  BRN {app}").fg(LILAC).bold());
         lines.push_line(
             format!(
                 "Wording kept from v{}  ·  Citations updated locally",
@@ -97,7 +101,6 @@ pub(super) fn writing_details(note: &crate::notes::Note, lines: &mut Text<'stati
             );
         }
     }
-    let app = value(&p["app_version"]);
     if p["origin"] == "conversation" {
         let suffix = edited(p);
         lines.push_line(
@@ -107,7 +110,7 @@ pub(super) fn writing_details(note: &crate::notes::Note, lines: &mut Text<'stati
         );
         lines.push_line(model(p));
         if p["answer_app_version"].is_string() {
-            let v = version(p, "answer_app_version");
+            let v = version(p, "answer_app_version", "answer_build_revision");
             lines.push_line(format!("Answer in {v}").fg(MUTED));
         }
         return;

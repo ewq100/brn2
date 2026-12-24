@@ -247,6 +247,7 @@ fn provenance(agent: &Agent, prompt: &str, tools: &[Value], article: bool) -> Va
         instructions["guidance"] = json!(crate::conversation::GUIDANCE);
     }
     let mut record = json!({"app_version":env!("CARGO_PKG_VERSION"),
+            "build_revision":env!("BRN_BUILD_REVISION"),
             "instructions_version":fingerprint(&instructions.to_string())});
     if article {
         let skill = crate::knowledge::WRITING_SKILL;

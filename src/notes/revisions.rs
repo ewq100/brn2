@@ -208,6 +208,7 @@ impl Kind<'_> {
                 copy_metadata(tx, key, base, next, false)?;
                 if let Some(through) = Notes::article_through(tx, key, base)? {
                     let mut details = serde_json::json!({"origin":"passage","previous_revision":base,
+                                "build_revision":env!("BRN_BUILD_REVISION"),
                                 "app_version":env!("CARGO_PKG_VERSION"),"evidence_through":through});
                     if let Some(quote) = comparison {
                         details["comparison"] = serde_json::json!(quote);

@@ -61,7 +61,8 @@ pub fn doctor(dir: &Path) -> Value {
             "Install Poppler (Homebrew or MacPorts on macOS) and put pdftotext and pdftoppm on PATH. Retry stored originals with brn2 process KEY."
         );
     }
-    json!({"version":env!("CARGO_PKG_VERSION"),"directory":dir,"initialized":dir.join("brn2.sqlite3").is_file(),
+    json!({"version":env!("CARGO_PKG_VERSION"),"build_revision":env!("BRN_BUILD_REVISION"),
+        "directory":dir,"initialized":dir.join("brn2.sqlite3").is_file(),
         "inbox":dir.join("Inbox"),"pdf":pdf,"agents":{"supported":cfg!(target_os="macos"),
         "codex":executable("codex"),"kiro":executable("kiro-cli")}})
 }

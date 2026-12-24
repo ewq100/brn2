@@ -225,6 +225,7 @@ pub fn keep(
     let meta = turn.generation.as_ref().unwrap_or(&Value::Null);
     let mut details = json!({
         "origin":"conversation", "app_version":env!("CARGO_PKG_VERSION"),
+        "build_revision":env!("BRN_BUILD_REVISION"), "answer_build_revision":meta["build_revision"],
         "answer_app_version":meta["app_version"], "instructions_version":meta["instructions_version"],
         "route":meta["route"],"agent":turn.agent,"model":turn.model,"effort":turn.effort,
         "edited_by_owner":text != turn.answer.trim()
@@ -331,6 +332,7 @@ impl Update {
             pages,
             details: json!({
                 "origin":"owner_review", "app_version":env!("CARGO_PKG_VERSION"),
+                "build_revision":env!("BRN_BUILD_REVISION"),
                 "previous_revision":article.revision, "evidence_through":db.last_save()?
             }),
         })

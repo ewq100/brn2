@@ -404,6 +404,7 @@ fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
     save(&mut app.db, "Report", 0, "Original", &[]);
     let details = serde_json::json!({
         "app_version":"0.2.0-example", "agent":"codex","model":"test-writer","effort":"high",
+        "build_revision":"a1234567bcde",
         "route":"chatgpt","written_revision":1,"instructions_version":"0123456789ab",
         "instructions":{"client":{"base":"Evidence only"},"tools":[{"name":"read","description":"Read selected notes"}]},
         "skill":{"name":"article","text":"First writing instruction", "version":"fedcba987654"}
@@ -431,6 +432,7 @@ fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
         "Writing details  /  Brief  ·  v1",
         "test-writer",
         "0.2.0-example",
+        "a1234567bcde",
         "First writing instruction",
         "Evidence only",
         "Read selected notes",

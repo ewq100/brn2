@@ -7,7 +7,8 @@ email and PDFs, [catch up on changes](#catch-up), write cited articles and
 Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
 The separate Mac app remains parked.
 
-Run `brn2 --version` to identify a build. See the [release history](CHANGELOG.md)
+Run `brn2 --version` for the version or `brn2 doctor` for the build revision.
+See the [release history](CHANGELOG.md)
 for changes and the corresponding Git tags.
 
 ## Start on macOS
@@ -1262,6 +1263,12 @@ revision stores the BRN version, client, route, model, effort, the exact
 instructions, and the available tool definitions. The short IDs identify
 the instruction set and writing skill independently. `sources KEY [REV]`
 returns the full text and SHA-256 IDs in `provenance`.
+
+Development builds can share a version. **Writing details** and
+`brn2 doctor` show the Git revision when available. `-modified` means
+the source had local changes at build time. An archive without Git
+metadata reports `unknown`. When you keep a chat answer, BRN records
+the original answer's build separately from the one that saved it.
 
 The record covers BRN's instructions. It excludes private provider
 instructions, the owner's prompt and client transcripts. A restore keeps

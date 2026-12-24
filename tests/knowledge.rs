@@ -315,6 +315,9 @@ fn writing_details_follow_the_saved_revision_through_undo_and_recovery() {
     let details = read("1")["provenance"].clone();
     assert_eq!(first["provenance"], details);
     assert_eq!(details["app_version"], env!("CARGO_PKG_VERSION"));
+    let build = w.run(&["doctor"], "", 0)["build_revision"].clone();
+    assert!(build.is_string());
+    assert_eq!(details["build_revision"], build);
     assert_eq!(details["agent"], "codex");
     assert_eq!(details["route"], "chatgpt");
     assert_eq!(details["model"], "gpt-6.3-astra");
@@ -428,6 +431,14 @@ fn keeping_an_answer_is_local_and_tracks_only_cited_opens() {
     assert_eq!(origin["model"], turn["model"]);
     assert_eq!(origin["agent"], "codex");
     assert_eq!(origin["answer_app_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        origin["answer_build_revision"],
+        turn["generation"]["build_revision"]
+    );
+    assert_eq!(
+        origin["build_revision"],
+        w.run(&["doctor"], "", 0)["build_revision"]
+    );
     assert_eq!(origin["instructions_version"].as_str().unwrap().len(), 64);
     assert_eq!(origin["edited_by_owner"], false);
     assert!(!origin.to_string().contains("Other"));
@@ -1348,10 +1359,14 @@ fn an_agent_can_only_propose_a_passage_it_read_and_an_owner_applies_it_once() {
     assert_eq!(edit["change"]["reason"], "Allow time to walk to the ferry.");
     assert_eq!(edit["change"]["writer"]["model"], "gpt-6.3-astra");
     assert_eq!(edit["change"]["app_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        edit["change"]["build_revision"],
+        w.run(&["doctor"], "", 0)["build_revision"]
+    );
     let history = w.run(&["chats", "3"], "", 0);
     let generation = &history["turns"][0]["generation"];
     assert!(generation["instructions_version"].is_string());
-    for field in ["app_version", "instructions_version"] {
+    for field in ["app_version", "build_revision", "instructions_version"] {
         assert_eq!(edit["change"]["writer"][field], generation[field]);
     }
     assert_eq!(history["turns"][0]["applied"], 2);

@@ -17,11 +17,16 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     .areas(area);
     let [title, clients, info, actions, footer] =
         [title, clients, info, actions, footer].map(|r| inset(r, 1, 0));
-    let name = if title.width >= 52 {
-        concat!("Setup   ·   BRN ", env!("CARGO_PKG_VERSION"))
-    } else {
-        "Setup"
-    };
+    let version = concat!("Setup   ·   BRN ", env!("CARGO_PKG_VERSION"));
+    let revision = env!("BRN_BUILD_REVISION");
+    let name =
+        if revision != "unknown" && title.width as usize >= 26 + version.len() + revision.len() {
+            format!("{version} · {revision}")
+        } else if title.width >= 52 {
+            version.to_owned()
+        } else {
+            "Setup".to_owned()
+        };
     frame.render_widget(Line::from(name.fg(SKY).bold()), title);
     let [_, copies] = Layout::horizontal([Min(5), Length(23)]).areas(row(title, 0));
     controls::hints(
