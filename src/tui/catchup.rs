@@ -179,7 +179,7 @@ impl App {
             return Ok(());
         }
         let previous = self.work.clock.clone();
-        self.work.reload(&self.db, None)?;
+        self.refresh_home()?;
         self.inbox_changed |= previous != self.work.clock;
         let report = self.db.catch_up(period)?;
         self.chat.catchup = Some(CatchUp {

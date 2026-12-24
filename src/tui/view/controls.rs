@@ -69,7 +69,7 @@ pub(super) fn hints<'a>(
 }
 
 // A button always advertises the same key that clicking it sends.
-fn shortcut(key: KeyCode, action: &str) -> (String, &str, Target) {
+pub(super) fn shortcut(key: KeyCode, action: &str) -> (String, &str, Target) {
     let name = match key {
         Char(' ') => "Space".into(),
         Enter => "Enter".into(),
@@ -81,7 +81,7 @@ fn shortcut(key: KeyCode, action: &str) -> (String, &str, Target) {
     (name, action, Target::Key(key))
 }
 
-fn control(key: char, action: &str) -> (String, &str, Target) {
+pub(super) fn control(key: char, action: &str) -> (String, &str, Target) {
     (
         format!("^{}", key.to_ascii_uppercase()),
         action,
@@ -845,6 +845,8 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
         "Edit note"
     } else if mode == Writing::Copy {
         "New copy · original stays unchanged"
+    } else if mode == Writing::First {
+        "Create your first note"
     } else if mode == Writing::Words {
         "My words · New library note"
     } else if app.chat.history.temporary {
@@ -877,7 +879,7 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
                 label(&source.agent)
             )
         }
-    } else if mode == Writing::Words {
+    } else if matches!(mode, Writing::First | Writing::Words) {
         "Pin to suggest it in Library questions.".into()
     } else {
         "Only this note will be saved locally.".into()
@@ -891,7 +893,7 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
     app.page_size = field.height.saturating_sub(2);
     let name = match mode {
         Writing::Answer(_) => "New article name",
-        Writing::Words | Writing::Copy => "New note name",
+        Writing::Words | Writing::First | Writing::Copy => "New note name",
         Writing::Edit => app.key().unwrap_or_default(),
     };
     editor(frame, app, field, label(name), SKY);
@@ -900,7 +902,7 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
     button("Esc Cancel", Target::Key(Esc), SKY);
     if editing {
         button("F5 Save copy", Target::Key(F(5)), SKY);
-    } else if mode == Writing::Words {
+    } else if matches!(mode, Writing::First | Writing::Words) {
         button("F5 Save & pin", Target::Key(F(5)), SKY);
     } else {
         button("Enter New line", Target::Key(Enter), MUTED);

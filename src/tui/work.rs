@@ -242,9 +242,14 @@ impl App {
         {
             return false;
         }
-        let key = self.work.current().map(|r| r.key.clone());
         self.inbox_changed = true;
-        if let Err((_, _, message)) = self.work.reload(&self.db, key.as_deref()) {
+        let changed = if self.in_work() {
+            let key = self.work.current().map(|r| r.key.clone());
+            self.work.reload(&self.db, key.as_deref())
+        } else {
+            self.refresh_home()
+        };
+        if let Err((_, _, message)) = changed {
             self.notice = message;
         }
         true

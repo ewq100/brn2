@@ -344,6 +344,12 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn follow_current(&mut self, key: &str) -> Result<(), Failure> {
+        let mut link = self.opened_link(key, 1)?;
+        link.revision = link.current;
+        self.follow(link)
+    }
+
     pub(super) fn follow(&mut self, link: notes::Link) -> Result<(), Failure> {
         let note = self.db.read(&link.key, Some(link.revision))?;
         self.trail.push(Visit {

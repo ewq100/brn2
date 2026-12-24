@@ -160,7 +160,8 @@ def exercise(binary, sample, root, package=None):
         checkpoint = brn("changes")["last_check"]
         show(b"\x1b[17~", b"Bulletin")  # F6
         assert brn("changes")["last_check"]["id"] != checkpoint["id"]
-        show(b"\x1b", b"Library")
+        # Library stays in the heading, so it needn't be redrawn here.
+        show(b"\x1b", b"Restored Plan one (1) v3")
         show(b"\x03", b"Quit again")
         print("Review, a concurrent save, undo and the question draft passed.")
         show(b"\x15\x1b", b"History")

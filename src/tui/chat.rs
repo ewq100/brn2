@@ -13,6 +13,7 @@ pub(super) struct Chat {
     pub catchup: Option<catchup::CatchUp>,
     pub history: Conversation,
     pub draft: Input,
+    pub local_draft: bool,
     pub sending: Option<Input>,
     pub error: String,
     pub scroll: usize,
@@ -66,6 +67,7 @@ impl Chat {
             catchup: None,
             history,
             draft: Input::default(),
+            local_draft: false,
             sending: None,
             error: String::new(),
             scroll: 0,
@@ -163,6 +165,9 @@ impl Chat {
     }
 
     pub fn append_quote(&mut self, quote: Quote) {
+        if self.draft.text.is_empty() {
+            self.local_draft = false;
+        }
         self.draft.text.push_str(&quote.text);
         self.quote = Some(quote);
     }
@@ -247,9 +252,33 @@ impl App {
         self.notice.clear();
     }
 
+    pub(super) fn first_note(&self) -> bool {
+        if !self.chat.draft.text.is_empty() {
+            return self.chat.local_draft;
+        }
+        self.chat.history.turns.is_empty()
+            && self.chat.history.scope.keys().is_none()
+            && self.keys.is_empty()
+            && self.query.is_none()
+            && !self.work.unseen
+            && self.chat.catchup.is_none()
+    }
+
+    // An inbox arrival while typing must never turn Create note into Send.
+    pub(super) fn edit_draft(&mut self) -> &mut Input {
+        self.chat.local_draft = self.first_note();
+        &mut self.chat.draft
+    }
+
     fn send_chat(&mut self) -> Result<(), Failure> {
         if self.pending.is_some() {
             self.notice = "Wait for the current answer or stop it.".into();
+            return Ok(());
+        }
+        if self.first_note() {
+            self.input = Input::default();
+            self.input.text = format!("\n{}", self.chat.draft.text);
+            self.prompt = Some(Prompt::Write(writing::Writing::First));
             return Ok(());
         }
         let text = self.chat.draft.text.trim();
@@ -346,11 +375,11 @@ impl App {
             PageUp | PageDown => self
                 .chat
                 .scroll_by(key.code == PageDown, self.page_size.into()),
-            Char('n') if ctrl => self.chat.draft.insert("\n"),
+            Char('n') if ctrl => self.edit_draft().insert("\n"),
             Char('a') if ctrl => self.chat.draft.edit(Home, width),
             Char('u' | 'w' | 'k') if ctrl => self.chat.draft.erase(key.code),
             Char(c) if ctrl => self.chat_command(c)?,
-            code => self.chat.draft.edit(code, width),
+            code => self.edit_draft().edit(code, width),
         }
         Ok(())
     }
@@ -413,9 +442,7 @@ impl App {
                 self.notice = "Stop or finish the active turn first.".into();
             }
             'e' => self.documents()?,
-            'z' if chat.last_change.as_ref().is_some_and(|c| !c.undo) => {
-                self.review_proposal(None)?
-            }
+            'z' if chat.undoable().is_some() => self.review_proposal(None)?,
             'z' => self.notice = "No edit to undo in this conversation.".into(),
             'q' => {
                 let (indices, labels): (Vec<_>, Vec<_>) = chat

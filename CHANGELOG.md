@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Type or paste straight into an empty library. **Create note** opens a
+  local review. Once saved, click a note name to read it and return to
+  the question with your draft intact.
 - **Save & pin** keeps a preference within reach for Library questions.
   **Browse** opens the notes, and **Library ▾** changes the question's scope.
   Selected-note answers now flag citations to unopened revisions just

@@ -133,8 +133,11 @@ impl App {
                 Some(Target::Words(index)) => self.keep_words(Some(index)),
                 Some(Target::Suggestion(text)) => {
                     if self.chat.draft.text.is_empty() {
-                        self.chat.draft.insert(text);
+                        self.edit_draft().insert(text);
                     }
+                }
+                Some(Target::Note(index)) if self.page == Page::Chat => {
+                    self.follow_current(&self.keys[index].clone())?;
                 }
                 Some(Target::Note(index)) => self.select(index)?,
                 Some(Target::Reader) => self.reading = true,

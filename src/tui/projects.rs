@@ -109,6 +109,7 @@ impl App {
     pub(super) fn set_scope(&mut self, scope: ChatScope) {
         if self.chat.history.scope != scope {
             self.chat.remove_quote();
+            let local = self.chat.local_draft;
             let draft = std::mem::take(&mut self.chat.draft);
             self.chat = Chat::new(Conversation {
                 scope,
@@ -116,6 +117,7 @@ impl App {
                 ..Conversation::default()
             });
             self.chat.draft = draft;
+            self.chat.local_draft = local;
             self.notice = "New scope · starting fresh".into();
         }
     }

@@ -4,6 +4,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Writing {
     Answer(usize),
+    First,
     Words,
     Edit,
     Copy,
@@ -82,6 +83,10 @@ impl App {
         }
         match self.db.capture(&name, body, pin) {
             Ok(_) if self.page == Page::Chat => {
+                if self.prompt == Some(Prompt::Write(Writing::First)) {
+                    self.chat.draft = Input::default();
+                    self.chat.local_draft = false;
+                }
                 self.kept(&name)?;
                 if pin {
                     self.notice = "Pinned for Library questions.".into();
@@ -188,10 +193,12 @@ impl App {
                 self.input = Input::default();
             }
             Char('s') if ctrl && mode == Writing::Edit => self.commit_note()?,
-            Char('s') if ctrl && matches!(mode, Writing::Words | Writing::Copy) => {
+            Char('s')
+                if ctrl && matches!(mode, Writing::First | Writing::Words | Writing::Copy) =>
+            {
                 self.capture(false)?
             }
-            F(5) if mode == Writing::Words => self.capture(true)?,
+            F(5) if matches!(mode, Writing::Words | Writing::First) => self.capture(true)?,
             #[cfg(target_os = "macos")]
             Char('s') if ctrl && let Writing::Answer(index) = mode => {
                 let (name, body) = self.input.text.split_once('\n').unwrap_or_default();

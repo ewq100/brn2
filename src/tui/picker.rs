@@ -137,13 +137,7 @@ impl Picker {
             if app.chat.history.turns.iter().any(|t| t.pending()) {
                 actions.push(('q', "Review suggestions"));
             }
-            if app
-                .chat
-                .history
-                .last_change
-                .as_ref()
-                .is_some_and(|c| !c.undo)
-            {
+            if app.chat.history.undoable().is_some() {
                 actions.push(('z', "Review undo of last edit"));
             }
             actions.extend([
@@ -639,11 +633,7 @@ impl App {
                     self.set_scope(notes::ChatScope::Notes(vec![name]));
                 }
             }
-            Kind::Members => {
-                let mut link = self.opened_link(&name, 1)?;
-                link.revision = link.current;
-                self.follow(link)?;
-            }
+            Kind::Members => self.follow_current(&name)?,
             Kind::Checklist(ref goal, ref mut keys) => {
                 if !keys.remove(&name) {
                     if matches!(goal, Selection::Pins) && keys.len() >= brn2::scope::READ_LIMIT {

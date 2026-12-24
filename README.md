@@ -35,6 +35,10 @@ Use `brn2 --data-dir DIR init` to choose another folder, then pass that
 prefix to every command for the separate library. A read in a missing
 workspace reports an error. `brn2 --help` lists the commands.
 
+For an empty library, type or paste a first note directly into the box.
+Click **Create note**, name it on the first line and click **Save**.
+You can ask a question right away or click the note’s name to read it.
+
 Capture, search, backup and local viewing need no provider account.
 Check [what the agent can see](#agent-access) before asking about real data.
 Use synthetic records for tests. The [evaluation results](tests/eval/RESULTS.md)

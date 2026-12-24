@@ -5,6 +5,33 @@ use crate::{
     tui::catchup::{Action, CatchUp, Detail, quote},
 };
 
+pub(super) fn status(changes: &CatchUp, app: &App, narrow: bool) -> (String, Color) {
+    if changes.clock != app.work.clock {
+        ("Library updated · Refresh to include it".into(), GOLD)
+    } else if changes.detail.is_some() && narrow {
+        ("Scroll to read  ·  Esc back".into(), MUTED)
+    } else if changes.detail.is_some() {
+        (
+            "Scroll to read  ·  Esc back  ·  ← → Other changes".into(),
+            MUTED,
+        )
+    } else if changes.period != Period::New {
+        ("Saved on this local day · browsing only".into(), MUTED)
+    } else if changes.can_mark() {
+        (
+            match changes.report.items.len() {
+                0 => "Mark reviewed starts here.".into(),
+                1 => "Only this item · Tasks stay open".into(),
+                n if narrow => format!("Marks all {n} · Tasks stay open"),
+                n => format!("Mark reviewed covers all {n} items. Tasks stay open."),
+            },
+            MUTED,
+        )
+    } else {
+        ("Type a question or return to chat.".into(), MUTED)
+    }
+}
+
 fn headline(row: &Item, today: &str) -> (String, Color) {
     if let Some(a) = &row.attention {
         if !a.changed_sources.is_empty() {

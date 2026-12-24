@@ -1,8 +1,71 @@
 use super::*;
 
 #[test]
+fn a_new_arrival_does_not_turn_a_local_draft_into_an_agent_request() {
+    let (_dir, mut app) = fresh();
+    press(&mut app, &[Char('a')]);
+    save(&mut app.db, "New mail", 0, "Reply received", &[]);
+    assert!(app.check_work());
+    assert_eq!(app.key(), Some("New mail"));
+    app.paste(" private note");
+    assert!(draw(&mut app, 42, 10).contains("Create note"));
+    press(&mut app, &[Enter]);
+    assert!(app.pending.is_none());
+    assert_eq!(app.input.text, "\na private note");
+}
+
+#[test]
+fn paste_into_an_empty_library_then_ask_about_the_saved_note_offline() {
+    let (dir, mut app) = fresh();
+    let screen = draw(&mut app, 42, 10);
+    assert!(
+        screen.contains("First note") && !screen.contains("Enter Send"),
+        "{screen}"
+    );
+    let body = "The gate is R13.\nBring a badge.";
+    app.paste(body);
+    click_at_size(&mut app, "Create note", 42, 10);
+    assert!(app.pending.is_none() && app.db.keys().unwrap().is_empty());
+    press(&mut app, &[Esc]);
+    assert_eq!(app.chat.draft.text, body);
+    press(&mut app, &[Enter]);
+    app.paste("Visit guide");
+    click_at_size(&mut app, "Save", 42, 10);
+    assert!(app.chat.draft.text.is_empty() && app.pending.is_none());
+    assert_eq!(
+        Notes::open(dir.path())
+            .unwrap()
+            .read("Visit guide", None)
+            .unwrap()
+            .text,
+        body
+    );
+    assert!(draw(&mut app, 42, 10).contains("Enter Send"));
+    app.paste("What should I bring?");
+    click_text(&mut app, "Visit guide");
+    assert_eq!(app.reader_revision(), Some(("Visit guide".into(), 1)));
+    press(&mut app, &[Esc]);
+    assert_eq!(app.chat.draft.text, "What should I bring?");
+    assert!(app.page == Page::Chat && app.pending.is_none());
+}
+
+#[test]
+fn suggested_questions_after_first_capture_are_ready_to_send() {
+    let (_dir, mut app) = fresh();
+    app.paste("Five people are coming.");
+    press(&mut app, &[Enter]);
+    app.paste("Visit guide");
+    click_text(&mut app, "Save");
+    click_text(&mut app, "What’s happening?");
+    assert_eq!(app.chat.draft.text, "What’s happening?");
+    assert!(draw(&mut app, 42, 10).contains("Enter Send"));
+}
+
+#[test]
 fn pin_for_library_questions_without_losing_a_draft_or_changing_the_selection() {
     let (dir, mut app) = fresh();
+    save(&mut app.db, "Receipt", 0, "Filed", &[]);
+    app.refresh_home().unwrap();
     app.paste("Book a quiet coach with a window.");
     click_at_size(&mut app, "Save as note", 42, 10);
     app.paste("Train trips");

@@ -10,6 +10,17 @@ Keep the files in the package together. Both open in Terminal. Click
 the controls or type in the prompt. No provider account is needed to
 browse notes, catch up, manage tasks or record a delivery.
 
+## Add your first note
+
+Open your own empty library. Paste “For the pier visit, bring a badge and
+meet at gate R13.” Click **Create note** to review it locally. Type
+**Visit guide** on the first line and click **Save**. **Cancel** returns
+to the original draft. These steps work offline.
+
+Now type “What should I bring?” Click **Visit guide** to check the note
+and press **Esc** to return to the question. Click **Setup** to check
+which clients are installed. Click **Send** when you want an answer.
+
 ## See what changed
 
 1. Double-click **Try BRN 2 0.7.0-dev.command**. Click **Catch up** above

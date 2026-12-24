@@ -494,7 +494,7 @@ impl App {
                 review.input_mut().insert(&text);
             }
         } else if self.chat_editor() {
-            self.chat.draft.insert(&text);
+            self.edit_draft().insert(&text);
         } else {
             self.input.insert(&text);
         }

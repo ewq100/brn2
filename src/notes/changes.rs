@@ -35,6 +35,12 @@ fn invalid(message: &str) -> Failure {
 }
 
 impl Conversation {
+    pub fn undoable(&self) -> Option<&Change> {
+        self.last_change
+            .as_ref()
+            .filter(|c| !c.undo && self.allows(&c.key))
+    }
+
     pub fn allows(&self, key: &str) -> bool {
         self.scope
             .keys()
@@ -323,9 +329,7 @@ impl Notes {
 
     pub fn undo_passage(&mut self, chat: &mut Conversation) -> Result<i64, Failure> {
         let last = chat
-            .last_change
-            .as_ref()
-            .filter(|c| !c.undo && chat.allows(&c.key))
+            .undoable()
             .ok_or_else(|| invalid("No edit to undo in this conversation."))?;
         let change = Change {
             key: last.key.clone(),

@@ -240,8 +240,7 @@ impl App {
             None => self
                 .chat
                 .history
-                .last_change
-                .as_ref()
+                .undoable()
                 .ok_or_else(crate::usage)?
                 .reverse(&mut self.db)?,
         };
