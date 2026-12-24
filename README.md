@@ -262,8 +262,9 @@ missing tools, late edits and selection boundaries with simulated tools.
 
 ## Resume work
 
-Use an ordinary note called `brief` for current work. `resume` returns the
-brief, ten most recently changed notes and an attention list. `attention`
+Use an ordinary note called `brief` for current work. It stays in the
+terminal sidebar even when ten newer notes fill Recent. `resume` returns
+the brief, ten most recently changed notes and an attention list. `attention`
 alone lists current notes that depend on changed inputs, once per key. A
 rewrite or restore changes the list automatically.
 

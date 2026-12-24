@@ -422,6 +422,43 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
 }
 
 #[test]
+fn home_keeps_an_older_brief_after_all_ten_recent_notes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    save(&mut db, "brief", 0, "Keep this in sight", &[]);
+    for i in 0..15 {
+        save(&mut db, &format!("fresh-{i:02}"), 0, "Update", &[]);
+    }
+    let mut app = App::open(dir.path()).unwrap();
+    let home = draw(&mut app, 110, 36);
+    assert!(home.contains("Keep this in sight"));
+    assert!(home.contains("RECENT  10"));
+    assert_eq!(app.key(), Some("fresh-14"));
+    assert_eq!(app.keys.len(), 11);
+    assert_eq!(app.keys[9], "fresh-05");
+    press(&mut app, &[End]);
+    assert_eq!(app.key(), Some("brief"));
+    assert!(draw(&mut app, 42, 10).contains("Keep this in sight"));
+    press(&mut app, &[Char('/')]);
+    app.paste("fresh-12");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.keys, ["fresh-12"]);
+    assert!(!draw(&mut app, 110, 36).contains("Keep this in sight"));
+    press(&mut app, &[Esc]);
+    assert!(draw(&mut app, 110, 36).contains("Keep this in sight"));
+
+    save(&mut db, "brief", 1, "New brief", &[("fresh-14", 1)]);
+    app.reload(None).unwrap();
+    assert_eq!(app.keys.len(), 10);
+    assert_eq!(app.key(), Some("brief"));
+    save(&mut db, "fresh-14", 1, "Changed", &[]);
+    app.reload(None).unwrap();
+    assert_eq!(app.attention, 1);
+    assert_eq!(app.key(), Some("brief"));
+    assert_eq!(app.keys.iter().filter(|k| *k == "brief").count(), 1);
+}
+
+#[test]
 fn markdown_preview_and_small_panes_keep_plain_text_available() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

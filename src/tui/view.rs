@@ -247,13 +247,10 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     let mut selected = 0;
     for (i, key) in app.keys.iter().enumerate() {
-        if i == app.attention && app.query.is_none() {
+        if i == app.attention && app.query.is_none() && app.recent > 0 {
             rows.push((Line::default(), None));
             rows.push((
-                format!(" RECENT  {}", app.keys.len() - app.attention)
-                    .fg(MUTED)
-                    .bold()
-                    .into(),
+                format!(" RECENT  {}", app.recent).fg(MUTED).bold().into(),
                 None,
             ));
         }
@@ -264,6 +261,8 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
             " ▸ ".fg(SKY)
         } else if i < app.attention {
             " ! ".fg(GOLD)
+        } else if app.query.is_none() && i == app.attention + app.recent {
+            " ◇ ".fg(LILAC)
         } else {
             " · ".fg(MUTED)
         };

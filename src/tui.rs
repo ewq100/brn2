@@ -79,6 +79,7 @@ struct App<'a> {
     preview: preview::Preview,
     keys: Vec<String>,
     attention: usize,
+    recent: usize,
     brief: Option<String>,
     query: Option<String>,
     index: usize,
@@ -131,6 +132,7 @@ impl<'a> App<'a> {
             preview: preview::Preview::default(),
             keys: vec![],
             attention: 0,
+            recent: 0,
             brief: None,
             query: None,
             index: 0,
@@ -184,7 +186,7 @@ impl<'a> App<'a> {
 
     fn reload(&mut self, prefer: Option<&str>) -> Result<(), Failure> {
         self.inbox_changed = false;
-        let (keys, count) = if let Some(q) = &self.query {
+        let (mut keys, count) = if let Some(q) = &self.query {
             (
                 self.db
                     .search(q)
@@ -210,10 +212,20 @@ impl<'a> App<'a> {
             }
             (keys, count)
         };
-        self.brief = if self.query.is_none() && keys.iter().any(|key| key == "brief") {
-            Some(self.db.read("brief", None).map_err(storage)?.text)
-        } else {
+        self.recent = keys.len() - count;
+        self.brief = if self.query.is_some() {
             None
+        } else {
+            match self.db.read("brief", None) {
+                Ok(note) => {
+                    if !keys.iter().any(|key| key == "brief") {
+                        keys.push("brief".into());
+                    }
+                    Some(note.text)
+                }
+                Err(notes::Error::Missing) => None,
+                Err(e) => return Err(storage(e)),
+            }
         };
         self.keys = keys;
         self.attention = count;
