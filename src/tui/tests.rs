@@ -192,7 +192,7 @@ fn scroll_wrapped_text_resize_and_signal_stop() {
         Ok(serde_json::json!({"answer":"Late answer"}))
     }));
     press(&mut app, &[Char('x')]);
-    assert!(app.cancel.load(Ordering::Relaxed));
+    assert!(app.progress.cancel.load(Ordering::Relaxed));
     finish_turn(&mut app);
     assert_eq!(app.answer, "Stopped.");
 }
@@ -207,7 +207,7 @@ fn a_stopped_article_never_saves_a_late_answer() {
     assert!(draw(&mut app, 90, 24).contains("Write with codex  /  A"));
     press(&mut app, &[Esc]);
     for stop in [true, false] {
-        app.cancel.store(stop, Ordering::Relaxed);
+        app.progress.cancel.store(stop, Ordering::Relaxed);
         app.article = Some(
             crate::knowledge::Article::prepare(&mut app.db, "A", &["Delivery".into()], "Summarize")
                 .unwrap(),
@@ -559,7 +559,7 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
             modifiers: KeyModifiers::NONE,
         };
         if let Some(key) = app.mouse_event(event).unwrap() {
-            press(app, &[key]);
+            assert!(app.handle(key, 80).unwrap().is_none());
         }
     };
     let left = MouseEventKind::Down(MouseButton::Left);
@@ -783,8 +783,8 @@ fn preview_reopens_the_pinned_scan_after_a_restart() {
     crate::inbox::import(&mut db, "Order", &file).unwrap();
     let key = "Order-pdf-1";
     let pdf = db.read(key, None).unwrap();
-    let first = crate::pdf::render(&mut db, &pdf, 1, &AtomicBool::new(false)).unwrap();
-    let expected = crate::pdf::render(&mut db, &pdf, 2, &AtomicBool::new(false)).unwrap();
+    let first = crate::pdf::render(&mut db, &pdf, 1, &Default::default()).unwrap();
+    let expected = crate::pdf::render(&mut db, &pdf, 2, &Default::default()).unwrap();
     db.save_article(
         "Brief",
         0,
@@ -1153,4 +1153,97 @@ fn history_links_come_from_the_displayed_text_and_empty_picker_is_dismissible() 
     assert_eq!(draw(&mut app, 60, 14), history);
     press(&mut app, &[Char(']')]);
     assert!(draw(&mut app, 60, 14).contains("No longer relevant"));
+}
+
+#[test]
+fn drag_is_bounded_to_visible_reader_cells_in_both_directions() {
+    use ratatui::{buffer::Buffer, layout::Rect, style::Style};
+    let mut buffer = Buffer::empty(Rect::new(0, 0, 20, 5));
+    let area = Rect::new(4, 1, 11, 3);
+    buffer.set_string(0, 1, "sideA界e\u{301}       │", Style::default());
+    buffer.set_string(0, 3, "sideFriday     │", Style::default());
+    for (from, to) in [((6, 1), (6, 3)), ((6, 3), (6, 1))] {
+        let mut drag = clipboard::Drag::new(area, from.0, from.1);
+        drag.extend(to.0, to.1);
+        assert_eq!(drag.text(&buffer), "界e\u{301}\n\nFri");
+    }
+    let mut drag = clipboard::Drag::new(area, 4, 1);
+    drag.extend(200, 100);
+    assert_eq!(drag.text(&buffer), "A界e\u{301}\n\nFriday");
+}
+
+fn click_text(app: &mut App, label: &str) {
+    let screen = draw(app, 90, 22);
+    let at = screen[..screen.find(label).unwrap()].chars().count() as u16;
+    let click = MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: at % 90,
+        row: at / 90,
+        modifiers: KeyModifiers::NONE,
+    };
+    if let Some(key) = app.mouse_event(click).unwrap() {
+        assert!(app.handle(key, 90).unwrap().is_none());
+    }
+}
+
+#[test]
+fn click_to_edit_and_choose_evidence_preserves_the_multiline_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "Friday", &[]);
+    save(&mut app.db, "Reply", 0, "Draft", &[]);
+    app.reload(None).unwrap();
+    click_text(&mut app, "a Ask");
+    app.paste("Please check\r\nnow");
+    click_text(&mut app, "check");
+    app.paste("also ");
+    click_text(&mut app, "Tab Agent");
+    click_text(&mut app, "^O Evidence");
+    click_text(&mut app, "› Order");
+    assert_eq!(app.scope(), ["Order", "Reply"]);
+    assert_eq!(app.agent.name, "kiro");
+    assert_eq!(app.input.text, "Please also check\nnow");
+    assert!(app.pending.is_none());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn live_status_stop_edit_and_copy_only_the_reply() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Order", 0, "# Original", &[]);
+    save(&mut app.db, "Order", 1, "# New", &[]);
+    app.reload(None).unwrap();
+    assert_eq!(app.copy_body(), Some("# New"));
+    press(&mut app, &[Char('h')]);
+    assert_eq!(app.copy_body(), Some("# Original"));
+    press(&mut app, &[Char('1'), Char('a')]);
+    app.paste("Which day?");
+    app.start_turn(std::thread::spawn(|| {
+        Ok(serde_json::json!({"answer":"Late reply"}))
+    }));
+    app.progress.opened.store(1, Ordering::Relaxed);
+    assert!(draw(&mut app, 90, 22).contains("Notes opened  1"));
+    click_text(&mut app, "x Stop");
+    assert!(draw(&mut app, 90, 22).contains("Stopping"));
+    finish_turn(&mut app);
+    assert!(app.copy_body().is_none());
+    assert!(draw(&mut app, 90, 22).contains("Stopped"));
+    click_text(&mut app, "E Edit request");
+    assert_eq!(app.input.text, "Which day?");
+    assert!(app.pending.is_none());
+    app.progress = Arc::default();
+    app.start_turn(std::thread::spawn(|| {
+        Ok(serde_json::json!({
+            "answer":"**Friday**\n[[Order@2]]", "warnings":["Check date"],
+            "opened":[{"key":"Order","revision":2}]
+        }))
+    }));
+    press(&mut app, &[Esc]);
+    finish_turn(&mut app);
+    click_text(&mut app, "g Result");
+    let screen = draw(&mut app, 90, 22);
+    assert!(screen.find("Check date").unwrap() < screen.find("Friday").unwrap());
+    assert!(screen.find("Friday").unwrap() < screen.find("Which day?").unwrap());
+    assert_eq!(app.copy_body(), Some("**Friday**\n[[Order@2]]"));
 }

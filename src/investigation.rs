@@ -20,15 +20,7 @@ fn fingerprint(text: &str) -> String {
 }
 
 pub fn ask(dir: &Path, agent: &Agent, keys: &[String], question: &str) -> Result<Value, Failure> {
-    ask_cancellable(
-        dir,
-        agent,
-        keys,
-        question,
-        &AtomicBool::new(false),
-        None,
-        None,
-    )
+    ask_cancellable(dir, agent, keys, question, &Default::default(), None, None)
 }
 
 pub fn ask_cancellable(
@@ -36,10 +28,11 @@ pub fn ask_cancellable(
     agent: &Agent,
     keys: &[String],
     question: &str,
-    cancel: &AtomicBool,
+    progress: &crate::agent::Progress,
     selected: Option<Vec<crate::notes::Note>>,
     writing_skill: Option<&str>,
 ) -> Result<Value, Failure> {
+    let cancel = &progress.cancel;
     if cancel.load(Ordering::Acquire) {
         return Err((5, "agent", "Investigation cancelled.".into()));
     }
@@ -116,9 +109,13 @@ pub fn ask_cancellable(
     let mut pages = Vec::new();
     let mut call = |tool: &str, args: &Value| {
         if images && tool == "page" {
-            return page(&mut db, &scope, &mut pages, args, cancel);
+            let result = page(&mut db, &scope, &mut pages, args, cancel);
+            progress.pages.store(pages.len(), Ordering::Relaxed);
+            return result;
         }
-        scope.call(tool, args)
+        let result = scope.call(tool, args);
+        progress.opened.store(scope.opened.len(), Ordering::Relaxed);
+        result
     };
     let mut result = match agent.name {
         "codex" => codex::turn(

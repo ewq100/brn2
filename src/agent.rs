@@ -1,6 +1,15 @@
 //! A library remembers one model and effort per client. A turn gets a copy.
 use crate::{Failure, Notes, storage, usage};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+
+/// Shared for one turn. Counts come from BRN's successful reads, never model text.
+#[derive(Default)]
+pub struct Progress {
+    pub cancel: AtomicBool,
+    pub opened: AtomicUsize,
+    pub pages: AtomicUsize,
+}
 
 #[derive(Clone)]
 pub struct Agent {

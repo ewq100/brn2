@@ -1,14 +1,14 @@
 //! A new read-only turn over the saved article and its direct, pinned inputs.
 use crate::{Failure, Notes, agent::Agent, investigation, notes::Input, storage};
 use serde_json::{Value, json};
-use std::{path::Path, sync::atomic::AtomicBool};
+use std::path::Path;
 
 pub fn fact_check(
     dir: &Path,
     agent: &Agent,
     key: &str,
     at: Option<i64>,
-    cancel: &AtomicBool,
+    progress: &crate::agent::Progress,
 ) -> Result<Value, Failure> {
     let mut db = Notes::open(dir).map_err(storage)?;
     let article = db.read(key, at).map_err(storage)?;
@@ -38,7 +38,7 @@ pub fn fact_check(
         json!(article.text)
     );
     let mut result =
-        investigation::ask_cancellable(dir, agent, &keys, &question, cancel, Some(notes), None)?;
+        investigation::ask_cancellable(dir, agent, &keys, &question, progress, Some(notes), None)?;
     let revision = article.revision;
     let mut warnings = missed_evidence(&article.inputs, &result);
     let ok = result["answer"].as_str().is_some_and(|s| s.trim() == "OK");

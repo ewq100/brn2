@@ -1,5 +1,6 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
 mod agents;
+mod clipboard;
 mod imports;
 mod input;
 mod links;
@@ -24,10 +25,7 @@ use std::{
     collections::BTreeMap,
     io::{IsTerminal, stdout},
     path::{Path, PathBuf},
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
+    sync::{Arc, atomic::Ordering},
     thread::JoinHandle,
     time::{Duration, Instant},
 };
@@ -68,6 +66,21 @@ struct Question {
 enum Warning {
     Discard,
     Quit,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Outcome {
+    Ready,
+    Failed,
+    Stopped,
+}
+
+struct Response {
+    editable: bool,
+    outcome: Outcome,
+    elapsed: Duration,
+    body: String,
+    report: String,
 }
 
 type Turn = Result<serde_json::Value, Failure>;
@@ -119,8 +132,9 @@ struct App<'a> {
     marked: BTreeMap<String, i64>,
     agent: Agent,
     pending: Option<JoinHandle<Turn>>,
-    cancel: Arc<AtomicBool>,
+    progress: Arc<crate::agent::Progress>,
     answer: String,
+    response: Option<Response>,
     opened: Vec<(String, i64)>,
     article_key: Option<String>,
     #[cfg(target_os = "macos")]
@@ -177,8 +191,9 @@ impl<'a> App<'a> {
             undo: None,
             marked: BTreeMap::new(),
             pending: None,
-            cancel: Arc::default(),
+            progress: Arc::default(),
             answer: String::new(),
+            response: None,
             opened: vec![],
             article_key: None,
             #[cfg(target_os = "macos")]
@@ -310,6 +325,7 @@ impl<'a> App<'a> {
 
     #[cfg(target_os = "macos")]
     fn begin_response(&mut self, job: JoinHandle<Turn>) {
+        self.response = None;
         self.opened.clear();
         self.preview.answer.clear();
         self.preview.index = 0;
@@ -352,15 +368,15 @@ impl<'a> App<'a> {
                 .as_ref()
                 .map(|article| article.prompt.clone())
                 .unwrap_or(question);
-            self.cancel.store(false, Ordering::Relaxed);
-            let stop = Arc::clone(&self.cancel);
+            self.progress = Arc::default();
+            let progress = Arc::clone(&self.progress);
             self.start_turn(std::thread::spawn(move || {
                 crate::investigation::ask_cancellable(
                     &dir,
                     &agent,
                     &keys,
                     &question,
-                    &stop,
+                    &progress,
                     Some(notes),
                     skill,
                 )
@@ -375,7 +391,7 @@ impl<'a> App<'a> {
         Ok(())
     }
 
-    fn finish(&mut self) {
+    fn finish(&mut self) -> bool {
         if let Some(turn) = self.pending.take_if(|job| job.is_finished()) {
             self.opened.clear();
             let request = self.submitted.take();
@@ -384,8 +400,19 @@ impl<'a> App<'a> {
                 .unwrap_or_else(|_| Err((5, "agent", "Agent stopped unexpectedly.".into())));
             #[cfg(target_os = "macos")]
             let article = self.article.take();
-            if self.cancel.load(Ordering::Relaxed) {
+            let mut response = Response {
+                editable: request.is_some(),
+                outcome: Outcome::Ready,
+                elapsed: self.started.elapsed(),
+                body: String::new(),
+                report: String::new(),
+            };
+            if self.progress.cancel.load(Ordering::Relaxed) {
+                response.outcome = Outcome::Stopped;
                 self.answer.push_str("Stopped.");
+                if let Some(request) = request {
+                    self.retry = Some(request);
+                }
             } else {
                 #[cfg(target_os = "macos")]
                 let result = match article {
@@ -396,14 +423,16 @@ impl<'a> App<'a> {
                     Ok(reply) => {
                         if let Some(warnings) = reply["warnings"].as_array() {
                             for warning in warnings.iter().filter_map(|s| s.as_str()) {
-                                self.answer.push_str(&format!("{warning}\n\n"));
+                                response.report.push_str(&format!("{warning}\n\n"));
                             }
                         }
                         if let Some(key) = reply["key"].as_str() {
                             if reply["changed"] == true {
                                 let rev = reply["revision"].as_i64().unwrap();
                                 self.undo = (rev > 1).then(|| (key.to_owned(), rev));
-                                self.answer.push_str(&format!("Saved {key}  ·  v{rev}\n\n"));
+                                response
+                                    .report
+                                    .push_str(&format!("Saved {key}  ·  v{rev}\n\n"));
                                 if self.page == Page::Answer
                                     && self.prompt.is_none()
                                     && self.picker.is_none()
@@ -416,7 +445,7 @@ impl<'a> App<'a> {
                                     self.reading = true;
                                 }
                             } else {
-                                self.answer.push_str("No change saved.\n");
+                                response.report.push_str("No change saved.\n");
                             }
                         }
                         if let (Some(model), Some(route)) =
@@ -464,11 +493,10 @@ impl<'a> App<'a> {
                                 }
                             }
                         }
-                        self.answer.push_str("\n\n");
-                        self.answer
-                            .push_str(reply["answer"].as_str().unwrap_or("No answer."));
+                        response.body = reply["answer"].as_str().unwrap_or_default().to_owned();
                     }
                     Err((_, _, message)) => {
+                        response.outcome = Outcome::Failed;
                         self.answer.push_str(&message);
                         if let Some(request) = request {
                             let hint = match &request.article {
@@ -482,10 +510,40 @@ impl<'a> App<'a> {
                     }
                 }
             }
-            if self.page != Page::Answer {
-                self.notice = "Agent finished   g  View answer".into();
+            self.response = Some(response);
+            if self.page == Page::Answer && self.prompt.is_none() {
+                self.scroll = 0;
             }
+            return true;
         }
+        false
+    }
+
+    fn stopping(&self) -> bool {
+        self.pending.is_some() && self.progress.cancel.load(Ordering::Relaxed)
+    }
+
+    fn copy_body(&self) -> Option<&str> {
+        if self.page == Page::Answer {
+            return self
+                .response
+                .as_ref()
+                .map(|r| r.body.as_str())
+                .filter(|s| !s.is_empty());
+        }
+        self.reader_note().map(|n| n.text.as_str())
+    }
+
+    fn editable_request(&self) -> Option<&Question> {
+        self.retry.as_ref().filter(|q| {
+            self.page == Page::Answer
+                && self
+                    .response
+                    .as_ref()
+                    .is_some_and(|r| r.editable && r.outcome != Outcome::Ready)
+                && q.scope == self.scope()
+                && !q.input.text.is_empty()
+        })
     }
 
     fn prompt(&mut self, mode: Prompt) {
@@ -637,22 +695,26 @@ impl<'a> App<'a> {
         Ok(None)
     }
 
-    fn mouse_event(&mut self, event: MouseEvent) -> Result<Option<KeyCode>, Failure> {
-        use MouseEventKind::{ScrollDown, ScrollUp};
-        use view::Target;
-        let target = self
-            .targets
+    fn target(&self, event: MouseEvent) -> Option<(ratatui::layout::Rect, view::Target)> {
+        self.targets
             .iter()
             .rev()
             .find(|(rect, _)| rect.contains((event.column, event.row).into()))
-            .map(|(_, target)| *target);
+            .copied()
+    }
+
+    fn mouse_event(&mut self, event: MouseEvent) -> Result<Option<KeyEvent>, Failure> {
+        use MouseEventKind::{ScrollDown, ScrollUp};
+        use view::Target;
+        let hit = self.target(event);
+        let target = hit.map(|(_, target)| target);
         let down = event.kind == ScrollDown;
         if matches!(event.kind, ScrollDown | ScrollUp) {
             if self.picker.is_some() {
-                return Ok(Some(if down { Down } else { Up }));
+                return Ok(Some(KeyEvent::from(if down { Down } else { Up })));
             }
             if self.prompt.is_some() {
-                return Ok(Some(if down { PageDown } else { PageUp }));
+                return Ok(Some(KeyEvent::from(if down { PageDown } else { PageUp })));
             }
             if matches!(target, Some(Target::Library | Target::Note(_))) {
                 self.select(if down {
@@ -668,13 +730,33 @@ impl<'a> App<'a> {
                     self.scroll.saturating_sub(3)
                 };
             }
+        } else if event.kind == MouseEventKind::Down(MouseButton::Right)
+            && cfg!(target_os = "macos")
+            && matches!(target, Some(Target::Editor(..)))
+        {
+            if let Some(text) = clipboard::paste() {
+                self.paste(&text);
+            } else {
+                self.notice = "No clipboard text · try Cmd+V".into();
+            }
         } else if event.kind == MouseEventKind::Down(MouseButton::Left) {
             match target {
-                Some(Target::Key(key)) => return Ok(Some(key)),
+                Some(Target::Key(key)) => return Ok(Some(key.into())),
+                Some(Target::Control(c)) => {
+                    return Ok(Some(KeyEvent::new(Char(c), KeyModifiers::CONTROL)));
+                }
+                Some(Target::Editor(start, end)) => {
+                    let col = event.column - hit.unwrap().0.x;
+                    let field = self
+                        .picker
+                        .as_mut()
+                        .map_or(&mut self.input, |p| &mut p.filter);
+                    field.place(start..end, col);
+                }
                 Some(Target::Choice(index)) => {
                     if let Some(picker) = &mut self.picker {
                         picker.selected = index;
-                        return Ok(Some(Enter));
+                        return Ok(Some(Enter.into()));
                     }
                 }
                 Some(Target::Note(index)) => self.select(index)?,
@@ -855,6 +937,12 @@ impl<'a> App<'a> {
             Char('a' | 'w') if self.page == Page::History => {
                 self.notice = "Press 1 to return to the current note before asking".into();
             }
+            Char('y') if cfg!(target_os = "macos") => {
+                self.notice = self.copy_body().map_or_else(
+                    || "Open a note or an answer to copy".into(),
+                    clipboard::copy,
+                );
+            }
             Char('b') => self.sidebar = !self.sidebar,
             Char('m') => self.markdown = !self.markdown,
             Char('t') => self.light = !self.light,
@@ -963,13 +1051,18 @@ impl<'a> App<'a> {
                 }
             }
             Char('x') if self.pending.is_some() => {
-                self.cancel.store(true, Ordering::Relaxed);
-                self.notice = "Stopping agent…".into();
+                self.progress.cancel.store(true, Ordering::Relaxed);
             }
             Char('a' | 'w' | 'F' | 'A') if self.pending.is_some() => {
                 self.page = Page::Answer;
                 self.reading = true;
                 self.scroll = 0;
+            }
+            Char('E') if let Some(request) = self.editable_request() => {
+                let article = request.article.clone();
+                self.agent = Agent::load(&self.db, self.agent.name)?;
+                self.article_key = article;
+                self.prompt(Prompt::Ask);
             }
             Char('A') => {
                 self.agent = Agent::load(&self.db, self.agent.name)?;
@@ -1083,7 +1176,7 @@ pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
     let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
     if let Some(turn) = app.pending {
-        app.cancel.store(true, Ordering::Relaxed);
+        app.progress.cancel.store(true, Ordering::Relaxed);
         let _ = turn.join();
     }
     result.map_err(input_error)
@@ -1092,14 +1185,31 @@ pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
 fn run(app: &mut App) -> std::io::Result<()> {
     let mut terminal = ratatui::try_init()?;
     execute!(stdout(), EnableBracketedPaste, EnableMouseCapture)?;
+    let mut drag: Option<clipboard::Drag> = None;
     loop {
-        app.finish();
+        if app.finish() {
+            drag = None;
+        }
         #[cfg(target_os = "macos")]
         if let Some(result) = app.preview.finish(preview::open) {
+            drag = None;
             app.notice = result.unwrap_or_else(|(_, _, message)| message);
         }
-        app.check_inbox();
-        terminal.draw(|frame| view::draw(frame, app))?;
+        if app.check_inbox() {
+            drag = None;
+        }
+        let frame = terminal.draw(|frame| {
+            view::draw(frame, app);
+            if let Some(selection) = &drag {
+                if app.targets.iter().any(|(rect, target)| {
+                    *rect == selection.area && matches!(target, view::Target::Reader)
+                }) {
+                    view::highlight(frame, app, selection);
+                } else {
+                    drag = None;
+                }
+            }
+        })?;
         let event = loop {
             let timeout = if app.pending.is_some() { 100 } else { 350 };
             if !event::poll(Duration::from_millis(timeout))? {
@@ -1107,26 +1217,58 @@ fn run(app: &mut App) -> std::io::Result<()> {
                 if app.preview.ready() {
                     break None;
                 }
-                if app.pending.is_some() || app.check_inbox() {
+                if app.check_inbox() {
+                    drag = None;
+                    break None;
+                }
+                if app.pending.is_some() {
                     break None;
                 }
                 continue;
             }
             let event = event::read()?;
-            if !matches!(
-                event,
-                Event::Mouse(MouseEvent {
-                    kind: MouseEventKind::Moved | MouseEventKind::Up(_) | MouseEventKind::Drag(_),
-                    ..
-                })
-            ) {
-                break Some(event);
+            if let Event::Mouse(mouse) = event {
+                match mouse.kind {
+                    MouseEventKind::Moved => continue,
+                    MouseEventKind::Drag(MouseButton::Left) if let Some(selection) = &mut drag => {
+                        selection.extend(mouse.column, mouse.row);
+                        break None;
+                    }
+                    MouseEventKind::Up(MouseButton::Left)
+                        if let Some(mut selection) = drag.take() =>
+                    {
+                        selection.extend(mouse.column, mouse.row);
+                        if selection.anchor == selection.end {
+                            app.reading = true;
+                        } else {
+                            let text = selection.text(frame.buffer);
+                            if !text.trim().is_empty() {
+                                app.notice = clipboard::copy(&text);
+                            }
+                        }
+                        break None;
+                    }
+                    MouseEventKind::Drag(_) | MouseEventKind::Up(_) => continue,
+                    MouseEventKind::Down(MouseButton::Left)
+                        if cfg!(target_os = "macos")
+                            && app.mouse
+                            && let Some((rect, view::Target::Reader)) = app.target(mouse) =>
+                    {
+                        // Defer focus until release. Focusing can hide the sidebar
+                        // and reflow the document under the pointer.
+                        drag = Some(clipboard::Drag::new(rect, mouse.column, mouse.row));
+                        continue;
+                    }
+                    _ => {}
+                }
             }
+            drag = None;
+            break Some(event);
         };
         let key = match event {
             Some(Event::Key(key)) if key.kind == KeyEventKind::Press => key,
             Some(Event::Mouse(mouse)) if app.mouse => match app.mouse_event(mouse) {
-                Ok(Some(code)) => KeyEvent::from(code),
+                Ok(Some(key)) => key,
                 Ok(None) => continue,
                 Err((_, _, message)) => {
                     app.notice = message;

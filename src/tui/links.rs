@@ -13,7 +13,7 @@ pub(super) struct Visit {
 pub(super) fn reader_key(c: char) -> bool {
     matches!(
         c,
-        '@' | '1' | 'l' | 'j' | 'k' | 'm' | 't' | 'M' | 'x' | 'v' | 'p'
+        '@' | '1' | 'l' | 'j' | 'k' | 'm' | 't' | 'M' | 'y' | 'x' | 'v' | 'p'
     )
 }
 

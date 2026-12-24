@@ -5,6 +5,9 @@ inspect its PDF, ask a question and carry a cited decision into the next
 session. Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
 The separate Mac app remains parked.
 
+Run `brn2 --version` to identify a build. See the [release history](CHANGELOG.md)
+for changes and the corresponding Git tags.
+
 ## Start on macOS
 
 See the [first-run guide](GETTING_STARTED.md) for a complete example and
@@ -47,10 +50,17 @@ Press **Enter** for Delivery v1 (22 November), **Esc** to return, then **l**,
 **↓**, **Enter** for the latest delivery (30 November). From Request, the
 PDF note links back to the email, so it appears under **Backlink**.
 
-Click a note, a tab or an action in the bottom bar. The wheel moves through
-notes over the library and scrolls the document over the reader. Use **M**
-to turn mouse capture off for terminal text selection. Press **t** for the
-light theme. These settings last for the current session.
+Click a note, tab or action. The wheel moves through notes over the library
+and scrolls text over the reader. Press **t** to switch between dark and
+light themes. Press **M** to toggle mouse capture for native terminal
+selection. Both settings last for the session.
+
+On macOS, drag across text in the reader and release to copy the visible
+selection, including screen line breaks. Press **y** or click **Copy** for
+the entire note or answer with its original Markdown and line breaks.
+Copying an answer leaves out the question and activity details. Click in
+an input field to position the cursor. Right-click inside it or use
+**Cmd+V** to paste at the cursor. Pasting never sends or saves the text.
 
 The reply still offers 22 November. Press **s** to see which lines changed
 in the evidence. Press **f** for the complete sources, including the original
@@ -90,6 +100,8 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | Ctrl+N | Add a line to the agent prompt. Paste preserves line breaks. |
 | PgUp, PgDn | Scroll the selected evidence list while composing. |
 | x, g | Stop the active turn, return to its answer. |
+| E | Edit a failed or stopped question or article request with the same evidence selected. |
+| y | Copy the displayed note revision or the agent’s reply on macOS. |
 | Esc, ?, q | Back, help, quit. |
 
 **Esc** pauses an unsent question or article prompt for this session. BRN
@@ -100,9 +112,12 @@ If an inbox update or another edit changes it before you send, BRN keeps your
 prompt and stops the request. Press **Esc** to pause, **R** to reload the
 marked revisions, then reopen the prompt and check the evidence.
 
-After a failed request, keep the same notes selected. Press **a** to
-edit the question or **w** and enter the same article name to edit its
-instructions. **Tab** changes the client. Only **Enter** sends the retry.
+While the agent works, BRN counts distinct notes and PDF page images
+opened through its tools. Press **Esc** to browse the library, **g** to
+return or **x** to stop. After a failure or stop, select the same notes
+and choose **E Edit request** on the response. You can also press **a**
+or use **w** with the same article name. **Tab** changes the client.
+Review the evidence, then press **Enter** or click **Send** to retry.
 
 Agent requests are independent. To try
 a handoff, mark Request and Delivery, press **w**, name the article Status

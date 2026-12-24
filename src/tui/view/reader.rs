@@ -8,6 +8,9 @@ const HELP: &str = "NAVIGATE
 @               Open a note by name
 b               Hide or show the sidebar
 t               Switch light / dark theme
+Drag            Copy visible text on macOS
+Right click     Paste in a field on macOS
+y               Copy whole note or answer on macOS
 M               Toggle mouse for native selection
 m               Toggle Markdown preview
 1  2  3         Note, sources, revision history
@@ -52,6 +55,7 @@ Tab             Switch agent while composing
 g               Show the latest question and answer
 l               Browse notes opened for this answer
 x               Stop the active agent
+E               Edit a failed or stopped request
 
 ?               Toggle this guide
 q               Quit";
@@ -59,7 +63,7 @@ q               Quit";
 pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     let ask = app.prompt == Some(Prompt::Ask) || app.prompt.is_some_and(Prompt::panel);
     let active = app.reading || !app.sidebar;
-    let accent = if ask {
+    let accent = if ask || app.page == Page::Answer {
         LILAC
     } else if active {
         SKY
@@ -123,10 +127,14 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             lines.push_line(format!("  ◆  {}  ·  v{revision}", label(&key)).fg(INK));
         }
         lines.push_line("");
-        if crate::setup::executable("pdftoppm").is_some() {
-            lines.push_line("A selected PDF can share individual page images.".fg(MUTED));
-        } else {
-            lines.push_line("PDF text only · pdftoppm missing · run brn2 doctor".fg(GOLD));
+        if app.marked.is_empty() && app.note.as_ref().is_some_and(|n| n.pdf.is_some()) {
+            if crate::setup::executable("pdftoppm").is_some() {
+                lines.push_line("A selected PDF can share individual page images.".fg(MUTED));
+            } else {
+                lines.push_line("PDF text only · pdftoppm missing · run brn2 doctor".fg(GOLD));
+            }
+        } else if !app.marked.is_empty() {
+            lines.push_line("Selected PDFs may share page images when available.".fg(MUTED));
         }
         if let Some(key) = &app.article_key {
             lines.push_line(
@@ -178,9 +186,38 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         "Keyboard guide".into()
     } else if app.page == Page::Answer {
-        lines = markdown(&body(&app.answer), app.markdown);
-        if app.pending.is_some() {
-            lines.push_line("Waiting for agent…".fg(LILAC));
+        if let Some(response) = &app.response {
+            subtitle = if response.outcome == Outcome::Ready {
+                format!("{} opened", app.opened.len())
+            } else {
+                "No answer saved".into()
+            };
+            if !response.report.is_empty() {
+                lines.extend(Text::raw(body(&response.report)).fg(GOLD).bold());
+            }
+            if response.outcome == Outcome::Ready {
+                if response.body.trim().is_empty() {
+                    lines.push_line("No answer.".fg(GOLD));
+                } else {
+                    lines.extend(markdown(&body(&response.body), app.markdown));
+                }
+                lines.push_line("");
+                lines.push_line("Request & evidence".fg(LILAC).bold());
+                lines.extend(Text::raw(body(&app.answer)).fg(MUTED));
+            } else {
+                lines.extend(Text::raw(body(&app.answer)));
+            }
+        } else {
+            lines.push_line(
+                format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC),
+            );
+            lines.push_line("");
+            lines.extend(Text::raw(body(&app.answer)));
+            use std::sync::atomic::Ordering;
+            let opened = app.progress.opened.load(Ordering::Relaxed);
+            let pages = app.progress.pages.load(Ordering::Relaxed);
+            subtitle = format!("Notes opened  {opened}  ·  PDF pages  {pages}");
+            lines.push_line("You can browse notes while this runs.".fg(MUTED));
         }
         "Agent response".into()
     } else if let Some(note) = &app.note {
@@ -300,6 +337,19 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         .border_type(BorderType::Rounded)
         .border_style(accent)
         .title(format!(" {name} ").fg(if ask { LILAC } else { INK }).bold());
+    if cfg!(target_os = "macos")
+        && !compact
+        && app.page != Page::Answer
+        && app.prompt.is_none()
+        && app.copy_body().is_some()
+        && Span::raw(&name).width() + 13 <= usize::from(area.width)
+    {
+        block = block.title(Line::from(" y Copy ".fg(SKY).bold()).right_aligned());
+        app.targets.push((
+            Rect::new(area.right() - 9, area.y, 8, 1),
+            Target::Key(Char('y')),
+        ));
+    }
     if !subtitle.is_empty() {
         block = block.title_bottom(format!(" {subtitle} ").fg(MUTED));
     }

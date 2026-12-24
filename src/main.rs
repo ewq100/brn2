@@ -166,13 +166,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                     [rev] => Some(revision(rev)?),
                     _ => return Err(usage()),
                 };
-                return knowledge::fact_check(
-                    dir,
-                    &agent,
-                    key,
-                    at,
-                    &std::sync::atomic::AtomicBool::new(false),
-                );
+                return knowledge::fact_check(dir, &agent, key, at, &Default::default());
             }
             if command == "article" && sources.is_empty() {
                 return Err(usage());

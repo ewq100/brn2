@@ -83,14 +83,14 @@ impl App<'_> {
                 let (key, rev) = (key.to_owned(), note.revision);
                 let dir = self.dir.to_owned();
                 let agent = self.agent.clone();
-                self.cancel.store(false, Ordering::Relaxed);
-                let stop = Arc::clone(&self.cancel);
+                self.progress = Arc::default();
+                let progress = Arc::clone(&self.progress);
                 self.answer = format!(
                     "Check facts  ·  {key}@{rev}  ·  {}  ·  Read only\n\n",
                     agent.name
                 );
                 self.begin_response(std::thread::spawn(move || {
-                    crate::knowledge::fact_check(&dir, &agent, &key, Some(rev), &stop)
+                    crate::knowledge::fact_check(&dir, &agent, &key, Some(rev), &progress)
                 }));
             }
             _ => {}

@@ -85,17 +85,21 @@ impl Input {
                 let Some(range) = rows.get(target) else {
                     return;
                 };
-                let mut x = 0;
-                self.cursor = range.start;
-                for g in self.text[range.clone()].graphemes(true) {
-                    x += cells(g);
-                    if x > col as usize {
-                        break;
-                    }
-                    self.cursor += g.len();
-                }
+                self.place(range.clone(), col);
             }
             _ => {}
+        }
+    }
+
+    pub fn place(&mut self, range: Range<usize>, col: u16) {
+        let mut x = 0;
+        self.cursor = range.start;
+        for g in self.text[range].graphemes(true) {
+            x += cells(g);
+            if x > col as usize {
+                break;
+            }
+            self.cursor += g.len();
         }
     }
 

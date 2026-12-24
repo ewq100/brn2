@@ -5,7 +5,7 @@ Terminal in this folder to start. Each person uses a separate library.
 
 ## Install
 
-This release candidate supports Apple silicon and Intel. The test binary
+This build supports Apple silicon and Intel. The packaged binary
 has an ad hoc signature and has not been notarized. If macOS blocks a
 downloaded binary, build from the [source repository](https://github.com/ewq100/brn2)
 with Rustup and the Xcode command line tools. The same installer works in
@@ -71,9 +71,15 @@ To reset a client, clear the whole field with **Ctrl+U** and press **Enter**.
 BRN checks the combination when you send a request. Run `brn2 agent` to see
 both settings from the command line.
 
-If a request fails, check `brn2 doctor`. Keep the same notes selected
-and press **a** again, or **w** and enter the same article name. Edit the
-prompt or switch clients with **Tab**. Press **Enter** to try again.
+Drag across a passage and release to copy it. Use **y** to copy the whole
+note or answer as Markdown. Click to position the cursor in a prompt and
+right-click to paste. You can edit the text before sending.
+
+While the agent works, **Esc** returns to the library and **g** opens the
+result. If a request fails, check `brn2 doctor`. After a failure or stop,
+keep the same notes selected and click **Edit request** on the response.
+Edit your question or article instructions, switch clients with **Tab**
+if needed, then press **Enter** to try again.
 
 Press **c** to capture your own note and **Ctrl+S** to save. **:** lists
 commands, **?** shows shortcuts, and **q** quits. A paused capture lives

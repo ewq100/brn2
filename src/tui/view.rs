@@ -1,4 +1,4 @@
-use super::{App, Kind, Page, Prompt, search};
+use super::{App, Kind, Outcome, Page, Prompt, search};
 use ratatui::{
     Frame,
     crossterm::event::KeyCode::{self, *},
@@ -13,12 +13,12 @@ pub(super) use reader::sources;
 
 const PAPER: Color = Color::Indexed(233);
 const RAIL: Color = Color::Indexed(235);
-const FOCUS: Color = Color::Indexed(24);
+const FOCUS: Color = Color::Indexed(23);
 const INK: Color = Color::Indexed(255);
 const MUTED: Color = Color::Indexed(146);
 const MINT: Color = Color::Indexed(121);
 const GOLD: Color = Color::Indexed(222);
-const SKY: Color = Color::Indexed(117);
+const SKY: Color = Color::Indexed(80);
 const LILAC: Color = Color::Indexed(183);
 const EDGE: Color = Color::Indexed(60);
 const ROSE: Color = Color::Indexed(210);
@@ -29,13 +29,13 @@ fn light(color: Color) -> Color {
     Color::Indexed(match color {
         PAPER => 231,
         RAIL => 254,
-        FOCUS => 153,
+        FOCUS => 159,
         INK => 234,
         MUTED => 60,
         MINT => 29,
-        GOLD => 130,
-        SKY => 25,
-        LILAC => 97,
+        GOLD => 94,
+        SKY => 30,
+        LILAC => 90,
         EDGE => 146,
         ROSE => 124,
         WARM => 230,
@@ -46,6 +46,8 @@ fn light(color: Color) -> Color {
 #[derive(Clone, Copy)]
 pub(super) enum Target {
     Key(KeyCode),
+    Control(char),
+    Editor(usize, usize),
     Note(usize),
     Choice(usize),
     Reader,
@@ -177,32 +179,73 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     }
 }
 
+pub(super) fn highlight(frame: &mut Frame, app: &App, drag: &super::clipboard::Drag) {
+    let (fg, bg) = if app.light {
+        (light(PAPER), light(SKY))
+    } else {
+        (PAPER, SKY)
+    };
+    drag.highlight(
+        frame.buffer_mut(),
+        ratatui::style::Style::new().fg(fg).bg(bg),
+    );
+}
+
+fn outcome_label(outcome: Outcome) -> (&'static str, Color) {
+    match outcome {
+        Outcome::Ready => ("✓ Done", MINT),
+        Outcome::Failed => ("! Failed", ROSE),
+        Outcome::Stopped => ("■ Stopped", GOLD),
+    }
+}
+
 fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     let running = app.pending.is_some();
     let elapsed = app.started.elapsed();
-    let state = if running {
+
+    let can_act = app.prompt.is_none() && app.page != Page::Linked;
+    let (state, color, action) = if app.stopping() {
+        ("Stopping…".to_owned(), GOLD, None)
+    } else if running {
         let spin = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
             [(elapsed.as_millis() / 100 % 10) as usize];
-        format!("{spin} {}  {}s   x Stop", app.agent.name, elapsed.as_secs())
-    } else if app.prompt == Some(Prompt::Check) {
-        "Read only".to_owned()
-    } else if !app.draft.text.is_empty() {
-        "c Resume draft".to_owned()
+        (
+            format!("{spin} {}  {}s", app.agent.name, elapsed.as_secs()),
+            LILAC,
+            (app.prompt.is_none()).then_some(('x', " x Stop ", ROSE)),
+        )
     } else if app.inbox_changed {
-        "Inbox updated · R Reload".to_owned()
+        ("Inbox updated · R Reload".to_owned(), GOLD, None)
+    } else if app.prompt == Some(Prompt::Ask) && app.article_key.is_some() {
+        ("◆ Write article".to_owned(), GOLD, None)
+    } else if matches!(app.prompt, Some(Prompt::Ask | Prompt::Check)) {
+        ("◇ Read only".to_owned(), LILAC, None)
+    } else if !app.draft.text.is_empty() {
+        ("c Resume draft".to_owned(), GOLD, None)
+    } else if let Some(result) = &app.response
+        && can_act
+    {
+        let (label, color) = outcome_label(result.outcome);
+        (
+            format!("{label}  {}s", result.elapsed.as_secs()),
+            color,
+            (app.page != Page::Answer).then_some(('g', " g Result ", color)),
+        )
     } else if !app.marked.is_empty() {
-        format!("◆ {} marked", app.marked.len())
+        (format!("◆ {} marked", app.marked.len()), MINT, None)
     } else {
-        "● Local".to_owned()
+        ("● Local".to_owned(), MINT, None)
     };
     let show_menu = area.width >= 62 && app.prompt.is_none();
-    let [left, right, menu] = Layout::horizontal([
+    let [left, right, button, menu] = Layout::horizontal([
         Min(1),
-        Length((state.len() + 3) as u16),
+        Length(Span::raw(&state).width() as u16 + 2),
+        Length(action.map_or(0, |(_, text, _)| text.len() as u16 + 1)),
         Length(if show_menu { 15 } else { 0 }),
     ])
     .areas(area);
     let name = label(&app.dir.file_name().unwrap_or_default().to_string_lossy());
+    frame.render_widget(Block::default().bg(RAIL), area);
     frame.render_widget(
         Line::from(vec![
             " ◈ BRN ".fg(PAPER).bg(SKY).bold(),
@@ -214,18 +257,17 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     frame.render_widget(
         Line::from(format!("{state}  "))
             .right_aligned()
-            .fg(if running {
-                LILAC
-            } else if app.unsaved_capture() {
-                GOLD
-            } else {
-                MINT
-            }),
+            .fg(color)
+            .bold(),
         right,
     );
+    if let Some((key, caption, ink)) = action {
+        frame.render_widget(Line::from(caption.fg(PAPER).bg(ink).bold()), button);
+        app.targets.push((button, Target::Key(Char(key))));
+    }
     if show_menu {
         frame.render_widget(
-            Line::from(vec![" ^P ".bg(EDGE).fg(INK).bold(), " Commands".fg(MUTED)]),
+            Line::from(vec![" ^P ".bg(FOCUS).fg(INK).bold(), " Commands".fg(MUTED)]),
             menu,
         );
         app.targets.push((menu, Target::Key(Char(':'))));

@@ -26,6 +26,19 @@ impl Picker {
             ('I', "Inbox location and processing results"),
             ('n', "New note in editor"),
         ];
+        if cfg!(target_os = "macos") && app.copy_body().is_some() {
+            items.push((
+                'y',
+                if app.page == Page::Answer {
+                    "Copy answer"
+                } else {
+                    "Copy note"
+                },
+            ));
+        }
+        if app.editable_request().is_some() {
+            items.push(('E', "Edit request"));
+        }
         if app.page == Page::Answer && !app.opened.is_empty() {
             items.push(('l', "Browse notes opened by the agent"));
         }

@@ -29,9 +29,13 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
             continue;
         }
         let rect = Rect::new(x, area.y, width, 1);
+        let color = match key {
+            Char('a' | 'w' | 'E' | 'F') => LILAC,
+            _ => SKY,
+        };
         frame.render_widget(
             Line::from(vec![
-                name.fg(SKY).bold(),
+                name.fg(color).bold(),
                 " ".into(),
                 action.fg(if footer { MUTED } else { INK }),
             ]),
@@ -112,11 +116,11 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             Prompt::Article => ("Name the article", "Enter Continue   Esc Cancel"),
             Prompt::Ask if app.article_key.is_some() => (
                 "Write article",
-                "Enter Send & save   Esc Pause   Tab Agent   ^O Evidence   ^N New line",
+                "Enter Send & save   Tab Agent   ^O Evidence   Esc Pause   ^N New line",
             ),
             Prompt::Ask => (
                 "Ask",
-                "Enter Send   Esc Pause   Tab Agent   ^O Evidence   ^N New line",
+                "Enter Send   Tab Agent   ^O Evidence   Esc Pause   ^N New line",
             ),
         };
         let color = if !app.notice.is_empty() {
@@ -148,9 +152,13 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         };
         let (rows, index, column) = app.input.rows(editor.width.into());
         let top = (index + 1).saturating_sub(editor.height.into());
-        for (i, range) in rows.iter().skip(top).take(editor.height.into()).enumerate() {
-            let rect = row(editor, i as u16);
+        for i in 0..editor.height {
+            let end = app.input.text.len();
+            let range = rows.get(top + usize::from(i)).cloned().unwrap_or(end..end);
+            let rect = row(editor, i);
             frame.render_widget(Line::from(body(&app.input.text[range.clone()])), rect);
+            app.targets
+                .push((rect, Target::Editor(range.start, range.end)));
         }
         frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
         let mut line = Line::default();
@@ -161,27 +169,46 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             if line.width() + pair.len() > footer.width.into() {
                 continue;
             }
+            let target = match key {
+                "Enter" => Target::Key(Enter),
+                "Tab" => Target::Key(Tab),
+                "Esc" => Target::Key(Esc),
+                _ if let Some(c) = key.strip_prefix('^').and_then(|s| s.chars().next()) => {
+                    Target::Control(c.to_ascii_lowercase())
+                }
+                _ => continue,
+            };
+            let rect = Rect::new(
+                footer.x + line.width() as u16,
+                footer.y,
+                pair.len() as u16,
+                1,
+            );
+            app.targets.push((rect, target));
             line.push_span(key.fg(color).bold());
             line.push_span(format!(" {action}   ").fg(INK));
         }
         frame.render_widget(line, footer);
         return;
     }
+    // Short notices leave the actions in place, so copying a passage never
+    // hides the button for starting a question about it.
+    let notice = label(&app.notice);
+    let inline = bar.height > 1 && Span::raw(&notice).width() + 4 <= usize::from(bar.width);
     if bar.height > 1 {
-        frame.render_widget(
-            Block::bordered()
-                .border_type(BorderType::Rounded)
-                .border_style(EDGE)
-                .bg(RAIL),
-            bar,
-        );
+        let mut block = Block::bordered()
+            .border_type(BorderType::Rounded)
+            .border_style(EDGE)
+            .bg(RAIL);
+        if inline && !notice.is_empty() {
+            block = block.title(format!(" {notice} ").fg(GOLD).bold());
+        }
+        frame.render_widget(block, bar);
     }
     let area = inset(bar, 2, u16::from(bar.height > 1));
-    if !app.notice.is_empty() {
+    if !notice.is_empty() && !inline {
         frame.render_widget(
-            Paragraph::new(label(&app.notice))
-                .fg(GOLD)
-                .wrap(Wrap { trim: false }),
+            Paragraph::new(notice).fg(GOLD).wrap(Wrap { trim: false }),
             area,
         );
     } else if app.page == Page::Linked {
@@ -231,6 +258,23 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                 (Char('r'), "r", "Review"),
             ],
         );
+    } else if app.page == Page::Answer {
+        let mut actions = vec![];
+        if app.pending.is_some() {
+            actions.push((Esc, "Esc", "Browse notes"));
+        } else {
+            if app.editable_request().is_some() {
+                actions.push((Char('E'), "E", "Edit request"));
+            }
+            if app.copy_body().is_some() {
+                actions.push((Char('y'), "y", "Copy answer"));
+            }
+            if app.editable_request().is_none() && !app.scope().is_empty() {
+                actions.push((Char('a'), "a", "Ask"));
+            }
+            actions.push((Char('A'), "A", "Agent settings"));
+        }
+        shortcuts(frame, app, area, &actions);
     } else if app.reading && app.page != Page::Note {
         shortcuts(
             frame,
@@ -396,6 +440,8 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         text.fg(INK)
     };
+    app.targets
+        .push((field, Target::Editor(rows[at].start, rows[at].end)));
     frame.render_widget(Line::from(value), field);
     frame.set_cursor_position((field.x + col, field.y));
     frame.render_widget(

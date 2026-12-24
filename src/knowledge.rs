@@ -3,7 +3,6 @@ use crate::{Failure, Notes, investigation, notes, storage, usage};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 
 pub const WRITING_SKILL: &str = include_str!("knowledge/article.md");
 mod check;
@@ -179,7 +178,7 @@ pub fn article(
         agent,
         sources,
         &article.prompt,
-        &AtomicBool::new(false),
+        &Default::default(),
         None,
         Some(WRITING_SKILL),
     )?;
