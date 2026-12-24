@@ -269,7 +269,7 @@ impl App<'_> {
         {
             let chat = self.page == Page::Chat;
             let name = self.key().map(str::to_owned);
-            let position = (self.reading, self.scroll, std::mem::take(&mut self.find));
+            let position = (self.reading, self.scroll, self.find.pause());
             let revision = self.reader_revision();
             self.reload(name.as_deref())?;
             if chat {

@@ -11,6 +11,8 @@ mod catchup;
 mod chat;
 mod controls;
 mod reader;
+mod reading;
+pub(super) use reading::Find;
 mod review;
 mod work;
 pub(super) use catchup::change_detail;
@@ -303,7 +305,11 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
         Length(if show_menu { 15 } else { 0 }),
     ])
     .areas(area);
-    let name = label(&app.dir.file_name().unwrap_or_default().to_string_lossy());
+    let name = key_label(
+        &app.dir.file_name().unwrap_or_default().to_string_lossy(),
+        left.width,
+        13,
+    );
     frame.render_widget(Block::default().bg(RAIL), area);
     frame.render_widget(
         Line::from(vec![

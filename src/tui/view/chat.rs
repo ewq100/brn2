@@ -414,7 +414,7 @@ fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
 }
 
 pub(in crate::tui) struct Transcript {
-    text: reader::Measured<'static>,
+    text: reading::Measured<'static>,
     markdown: bool,
     focused: Option<usize>,
     answers: Vec<std::ops::Range<usize>>,
@@ -429,7 +429,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         t.text.width != area.width || t.markdown != app.markdown || t.focused != focused
     }) {
         chat.transcript = Some(Transcript {
-            text: reader::Measured::new(area.width),
+            text: reading::Measured::new(area.width),
             markdown: app.markdown,
             focused,
             answers: vec![],

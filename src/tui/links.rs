@@ -1,23 +1,7 @@
 //! Following a citation never changes the library selection or evidence scope.
 use super::{App, Failure, Page, Picker, notes, storage};
 
-#[derive(Default)]
-pub(super) struct Find {
-    pub query: String,
-    pub hit: usize,
-    pub hits: usize,
-    pub follow: bool,
-}
-
-impl Find {
-    pub fn new(query: &str) -> Self {
-        Self {
-            query: query.to_lowercase(),
-            follow: true,
-            ..Self::default()
-        }
-    }
-}
+use super::view::Find;
 
 // Only jump when the words inside the quotation marks occur in the
 // source. Paraphrases and unrelated numbers are not passage anchors.
@@ -242,7 +226,7 @@ impl App<'_> {
             from: self.page,
             reading: self.reading,
             scroll: self.scroll,
-            find: std::mem::take(&mut self.find),
+            find: self.find.pause(),
         });
         self.page = Page::Linked;
         self.reading = true;

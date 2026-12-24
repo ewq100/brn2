@@ -136,7 +136,7 @@ struct App<'a> {
     submitted: Option<Question>,
     retry: Option<Question>,
     warning: Option<Warning>,
-    find: links::Find,
+    find: view::Find,
     full_sources: bool,
     sources: ratatui::text::Text<'static>,
     notice: String,
@@ -197,7 +197,7 @@ impl<'a> App<'a> {
             submitted: None,
             retry: None,
             warning: None,
-            find: links::Find::default(),
+            find: view::Find::default(),
             full_sources: false,
             sources: Default::default(),
             notice: String::new(),
@@ -282,7 +282,7 @@ impl<'a> App<'a> {
         self.page = Page::Note;
         self.scroll = 0;
         self.reading = false;
-        self.find = links::Find::new(self.query.as_deref().unwrap_or_default());
+        self.find = view::Find::new(self.query.as_deref().unwrap_or_default());
         self.sources = Default::default();
         self.history = None;
         self.trail.clear();
@@ -873,7 +873,7 @@ impl<'a> App<'a> {
                         }
                         Prompt::Import => self.queue_import(&text)?,
                         Prompt::Within => {
-                            self.find = links::Find::new(&text);
+                            self.find = view::Find::new(&text);
                             self.reading = true;
                         }
                         Prompt::Search => {

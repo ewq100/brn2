@@ -184,7 +184,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
             title,
         );
         app.page_size = page.height;
-        let (text, _) = reader::viewport(detail.lines.clone(), page, &mut c.scroll, None);
+        let (text, _) = reading::viewport(detail.lines.clone(), page, &mut c.scroll);
         frame.render_widget(text, page);
         app.targets.push((page, Target::Reader));
         return;

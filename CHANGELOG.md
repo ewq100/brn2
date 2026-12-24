@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Long notes reuse their line positions when scrolling and searching.
+  Next and Previous highlight the visible matches as you move.
+
 - Selected questions and article work load the original text on demand.
   Larger chats start with a short index. A correction inside a project
   now points the agent to the updated record, even through a summary.

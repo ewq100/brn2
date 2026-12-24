@@ -529,13 +529,13 @@ fn render_details(
         if links.peek().is_none() {
             break;
         }
-        let end = at + reader::wrapped_height(line, area.width);
+        let end = at + reading::wrapped_height(line, area.width);
         if let Some((_, target)) = links.next_if(|(index, _)| *index == i) {
             rows.push((at..end, target));
         }
         at = end;
     }
-    let (page, max) = reader::viewport(text, area, scroll, None);
+    let (page, max) = reading::viewport(text, area, scroll);
     frame.render_widget(page, area);
     targets.push((area, Target::Reader));
     for (range, target) in rows {

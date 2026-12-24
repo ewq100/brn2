@@ -1,7 +1,6 @@
 use super::*;
 use ratatui::widgets::{BorderType, Scrollbar, ScrollbarState};
 use similar::{ChangeTag, DiffTag, TextDiff};
-use unicode_segmentation::UnicodeSegmentation;
 
 const HELP: &str = "MY WORK
 F2              Tasks and follow-ups · F2 again returns
@@ -151,7 +150,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     app.page_size = text.height.saturating_sub(1).max(1);
     let mut lines: Text = Text::default();
     let mut warning_rows = 0;
-    let mut follow = None;
+    let mut content = None;
     let mut subtitle = String::new();
     let name = if let Some(mode) = app.prompt.filter(|p| p.panel()) {
         agent_panel(app, mode, &mut lines)
@@ -197,17 +196,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         if app.find.query.is_empty() {
             subtitle.push_str("  ·  Read only");
         }
-        follow = show_text(
-            &mut lines,
-            &visit.note.text,
-            &mut app.find,
-            app.markdown,
-            &mut subtitle,
-            &link.key,
-        );
-        if lines.lines.is_empty() {
-            lines.push_line("Empty note".fg(MUTED));
-        }
+        content = Some((&visit.note.text, &link.key));
         format!("{direction}  /  {}", label(&link.key))
     } else if app.page == Page::Inbox {
         lines.push_line("Watching this folder while BRN is open".fg(SKY).bold());
@@ -357,14 +346,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 lines.push_line(label(file).fg(MUTED));
                 lines.push_line("");
             }
-            follow = show_text(
-                &mut lines,
-                &note.text,
-                &mut app.find,
-                app.markdown,
-                &mut subtitle,
-                &key,
-            );
+            content = Some((&note.text, &app.keys[app.index]));
             key
         }
     } else if app.query.is_some() {
@@ -381,7 +363,25 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         lines.push_line("Press : to explore commands.".fg(MUTED));
         "Welcome to BRN 2".into()
     };
-    let (page, max) = viewport(lines, text, &mut app.scroll, follow);
+    let (page, max) = if let Some((raw, key)) = content {
+        let page = app
+            .find
+            .page(lines, raw, app.markdown, text, &mut app.scroll);
+        if !app.find.query.is_empty() {
+            let find = &app.find;
+            let info = if find.hits > 0 {
+                format!("Match {}/{}", find.hit + 1, find.hits)
+            } else if key.to_lowercase().contains(&find.query) {
+                "Name match".into()
+            } else {
+                "No match".into()
+            };
+            subtitle = format!("{info}  ·  {subtitle}");
+        }
+        page
+    } else {
+        reading::viewport(lines, text, &mut app.scroll)
+    };
     let mut block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(accent)
@@ -456,59 +456,6 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-fn show_text(
-    lines: &mut Text<'static>,
-    raw: &str,
-    find: &mut crate::tui::links::Find,
-    markdown_enabled: bool,
-    subtitle: &mut String,
-    key: &str,
-) -> Option<(usize, Line<'static>)> {
-    let mut follow = None;
-    let query = &find.query;
-    find.hits = 0;
-    if query.is_empty() {
-        lines
-            .lines
-            .extend(markdown(&body(raw), markdown_enabled).lines);
-    } else {
-        for line in body(raw).lines() {
-            let mut row = Line::default();
-            let mut pos = 0;
-            for hit in search::ranges(line, query) {
-                row.push_span(line[pos..hit.start].to_owned());
-                let active = find.hits == find.hit;
-                row.push_span(
-                    line[hit.clone()]
-                        .to_owned()
-                        .bg(if active { GOLD } else { MINT })
-                        .fg(PAPER)
-                        .bold(),
-                );
-                if active && find.follow {
-                    follow = Some((lines.lines.len(), row.clone()));
-                }
-                find.hits += 1;
-                pos = hit.end;
-            }
-            row.push_span(line[pos..].to_owned());
-            lines.push_line(if line.starts_with("# ") || line.starts_with("## ") {
-                row.fg(MINT).bold()
-            } else {
-                row.fg(INK)
-            });
-        }
-        if find.hits > 0 {
-            *subtitle = format!("Match {}/{}   ·   {subtitle}", find.hit + 1, find.hits);
-        } else if key.to_lowercase().contains(query.as_str()) {
-            *subtitle = format!("Name match   ·   {subtitle}");
-        } else {
-            *subtitle = format!("No match  ·  {subtitle}");
-        }
-    }
-    follow
-}
-
 // Hit-test complete tokens in the visible rows only. The caller supplies
 // real opened revisions or saved inputs. Prose cannot add a target.
 pub(super) fn citations<'a>(
@@ -546,148 +493,6 @@ pub(super) fn citations<'a>(
         }
     }
     result
-}
-
-// Ratatui scrolls by u16 rows. Locate the first visible line in document
-// coordinates and give the widget only the offset within that line.
-pub(super) fn viewport<'a>(
-    lines: Text<'a>,
-    area: Rect,
-    scroll: &mut usize,
-    follow: Option<(usize, Line)>,
-) -> (Paragraph<'a>, usize) {
-    let mut page = Measured::new(area.width);
-    for (i, line) in lines.lines.into_iter().enumerate() {
-        if let Some((at, prefix)) = &follow
-            && *at == i
-        {
-            *scroll = page.center(prefix, area.height);
-        }
-        page.push(line);
-    }
-    page.viewport(area.height, scroll)
-}
-
-// A completed chat exchange is immutable. Keep its line positions so
-// typing, scrolling and incoming tokens need only redraw visible rows.
-pub(super) struct Measured<'a> {
-    pub width: u16,
-    pub rows: usize,
-    starts: Vec<(usize, Line<'a>)>,
-}
-
-impl<'a> Measured<'a> {
-    pub fn new(width: u16) -> Self {
-        Self {
-            width,
-            rows: 0,
-            starts: Vec::new(),
-        }
-    }
-
-    pub fn center(&self, prefix: &Line, height: u16) -> usize {
-        let mut through = wrapped_height(prefix, self.width);
-        if through > usize::from(u16::MAX) {
-            through = chunks(prefix)
-                .iter()
-                .map(|p| wrapped_height(p, self.width))
-                .sum();
-        }
-        (self.rows + through).saturating_sub(usize::from(height).div_ceil(2))
-    }
-
-    pub fn push(&mut self, line: Line<'a>) {
-        let size = wrapped_height(&line, self.width);
-        if size > usize::from(u16::MAX) {
-            for part in chunks(&line) {
-                let size = wrapped_height(&part, self.width);
-                self.starts.push((self.rows, part));
-                self.rows += size;
-            }
-        } else {
-            self.starts.push((self.rows, line));
-            self.rows += size;
-        }
-    }
-
-    pub fn with_tail(
-        &mut self,
-        tail: Text<'a>,
-        height: u16,
-        scroll: &mut usize,
-    ) -> (Paragraph<'a>, usize) {
-        let (end, rows) = (self.starts.len(), self.rows);
-        for line in tail.lines {
-            self.push(line);
-        }
-        let page = self.viewport(height, scroll);
-        self.starts.truncate(end);
-        self.rows = rows;
-        page
-    }
-
-    fn viewport(&self, height: u16, scroll: &mut usize) -> (Paragraph<'a>, usize) {
-        let height = usize::from(height);
-        let max = self.rows.saturating_sub(height);
-        *scroll = (*scroll).min(max);
-        let first = self
-            .starts
-            .partition_point(|(start, _)| *start <= *scroll)
-            .saturating_sub(1);
-        let offset = self
-            .starts
-            .get(first)
-            .map_or(0, |(start, _)| *scroll - start);
-        let visible = self.starts[first..]
-            .iter()
-            .take(height)
-            .map(|(_, line)| line.clone());
-        let page = Paragraph::new(Text::from_iter(visible))
-            .wrap(Wrap { trim: false })
-            .scroll((offset as u16, 0));
-        (page, max)
-    }
-}
-
-// Even one logical line can be taller than Ratatui's scroll range. Bound
-// each piece by grapheme count, preferring to break between words.
-fn chunks(line: &Line) -> Vec<Line<'static>> {
-    let mut parts = Vec::new();
-    let mut part = Line::default().style(line.style);
-    let mut count = 0;
-    for span in &line.spans {
-        let mut start = 0;
-        for (i, g) in span.content.grapheme_indices(true) {
-            count += 1;
-            if count == u16::MAX || (count > u16::MAX / 2 && g == " ") {
-                let end = i + g.len();
-                part.push_span(Span::styled(
-                    span.content[start..end].to_owned(),
-                    span.style,
-                ));
-                parts.push(part);
-                part = Line::default().style(line.style);
-                start = end;
-                count = 0;
-            }
-        }
-        if start < span.content.len() {
-            part.push_span(Span::styled(span.content[start..].to_owned(), span.style));
-        }
-    }
-    if count > 0 {
-        parts.push(part);
-    }
-    parts
-}
-
-pub(super) fn wrapped_height(line: &Line, width: u16) -> usize {
-    if line.width() <= usize::from(width) {
-        return 1;
-    }
-    Paragraph::new(line.clone())
-        .wrap(Wrap { trim: false })
-        .line_count(width)
 }
 
 pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {

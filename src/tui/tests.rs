@@ -502,6 +502,27 @@ fn end_and_search_reach_the_last_row_beyond_65535() {
 }
 
 #[test]
+fn a_phrase_at_the_boundary_of_two_large_reader_chunks_is_one_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let text = format!(
+        "{}North Pier {}",
+        "x".repeat(32_762),
+        "abcdefghijkl ".repeat(66_000)
+    );
+    save(&mut app.db, "Big", 0, &text, &[]);
+    press(&mut app, &[Char('/')]);
+    app.paste("north pier");
+    press(&mut app, &[Enter]);
+    let screen = draw(&mut app, 42, 10);
+    assert_eq!(app.find.hits, 1, "{screen}");
+    assert!(
+        screen.contains("North") && screen.contains("Pier"),
+        "{screen}"
+    );
+}
+
+#[test]
 fn search_reaches_the_end_of_one_very_long_wrapped_paragraph() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = App::open(dir.path()).unwrap();

@@ -152,7 +152,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     let center = inset(center, 2, 0);
     app.page_size = center.height;
-    let (page, max) = reader::viewport(lines, center, &mut work.scroll, None);
+    let (page, max) = reading::viewport(lines, center, &mut work.scroll);
     frame.render_widget(page, center);
     app.targets.push((center, Target::Reader));
     let caption = if work.explaining {
