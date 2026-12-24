@@ -92,6 +92,7 @@ brn2 --data-dir "$HOME/BRN-restored" resume
 ```
 
 Choose fresh destinations each time. Backups include the database, history
-and saved originals. Copy the backup to another device. Unimported inbox
-files and unsaved editor buffers are separate. To uninstall, remove the
-installed command. Keep your library and backup.
+and saved originals. Copy the backup to another device. Recovery creates
+the Inbox folder if needed. Unimported files and unsaved editor buffers
+are separate. To uninstall, remove the installed command. Keep your
+library and backup.

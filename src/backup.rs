@@ -3,12 +3,20 @@ use rusqlite::{Connection, OpenFlags, backup::NO_PROGRESS};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
-pub fn copy(source: &Path, destination: &Path) -> Result<(), Box<dyn std::error::Error>> {
+pub fn copy(
+    source: &Path,
+    destination: &Path,
+    recovering: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let database = destination.join("brn2.sqlite3");
+    if database.try_exists()? {
+        return Err("Destination already contains a library.".into());
+    }
     let source = Connection::open_with_flags(
         source.join("brn2.sqlite3"),
         OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
-    std::fs::create_dir_all(destination)?;
+    crate::setup::private_dir(destination)?;
     let snapshot = tempfile::NamedTempFile::new_in(destination)?;
     source.backup("main", snapshot.path(), NO_PROGRESS)?;
     {
@@ -32,6 +40,9 @@ pub fn copy(source: &Path, destination: &Path) -> Result<(), Box<dyn std::error:
             }
         }
     }
-    snapshot.persist_noclobber(destination.join("brn2.sqlite3"))?;
+    if recovering {
+        crate::setup::private_dir(&destination.join("Inbox"))?;
+    }
+    snapshot.persist_noclobber(database)?;
     Ok(())
 }

@@ -297,7 +297,8 @@ Both commands check SQLite integrity, foreign keys and every original's
 SHA-256 checksum in the snapshot before placing it in the destination.
 They refuse to overwrite an existing database. Choose a fresh destination for
 each backup. It includes history, imported text and the full bytes of imported
-emails and PDFs. Original files stay where they are. Store important backups on a separate device.
+emails and PDFs. Recovery creates an Inbox when needed. Files waiting to
+be imported stay in the original folder. Store important backups on a separate device.
 
 ## Check a saved draft
 

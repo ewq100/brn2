@@ -49,6 +49,52 @@ fn init_uses_a_private_home_and_doctor_never_creates_a_library() {
 }
 
 #[test]
+fn a_recovered_library_is_ready_for_the_next_capture() {
+    let w = Workspace::new();
+    let root = w.dir.path();
+    user(&w, &["init"], 0);
+    user(&w, &["backup", "Snapshot"], 0);
+    assert!(!root.join("Snapshot/Inbox").exists());
+    user(&w, &["--data-dir", "Recovered", "recover", "Snapshot"], 0);
+    let inbox = root.join("Recovered/Inbox");
+    assert!(inbox.is_dir());
+    #[cfg(unix)]
+    for path in [root.join("Snapshot"), root.join("Recovered"), inbox.clone()] {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o077, 0);
+    }
+    std::fs::write(inbox.join("Teams - Planning - e1.md"), "New booking").unwrap();
+    let scan = user(&w, &["--data-dir", "Recovered", "inbox"], 0);
+    assert_eq!(scan["imported"][0]["key"], "teams-e1");
+    let saved = user(&w, &["--data-dir", "Recovered", "read", "teams-e1"], 0);
+    assert_eq!(saved["text"], "New booking");
+}
+
+#[test]
+fn recovery_preserves_existing_files_and_fails_before_publication_if_inbox_is_blocked() {
+    let w = Workspace::new();
+    let root = w.dir.path();
+    user(&w, &["init"], 0);
+    user(&w, &["backup", "Snapshot"], 0);
+    let restore = ["--data-dir", "Recovered", "recover", "Snapshot"];
+    std::fs::create_dir(root.join("Recovered")).unwrap();
+    let inbox = root.join("Recovered/Inbox");
+    std::fs::write(&inbox, "keep").unwrap();
+    user(&w, &restore, 1);
+    assert!(!root.join("Recovered/brn2.sqlite3").exists());
+    assert_eq!(std::fs::read_to_string(&inbox).unwrap(), "keep");
+    std::fs::remove_file(&inbox).unwrap();
+    std::fs::create_dir(&inbox).unwrap();
+    std::fs::write(inbox.join("pending.md"), "queued").unwrap();
+    user(&w, &restore, 0);
+    assert_eq!(
+        std::fs::read_to_string(inbox.join("pending.md")).unwrap(),
+        "queued"
+    );
+    user(&w, &restore, 1);
+}
+
+#[test]
 fn a_mistyped_workspace_cannot_look_like_empty_search_results() {
     let w = Workspace::new();
     for args in [

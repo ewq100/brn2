@@ -184,7 +184,8 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             } else {
                 (other, dir)
             };
-            backup::copy(src, dest).map_err(|e| (1, "storage", e.to_string()))?;
+            backup::copy(src, dest, command == "recover")
+                .map_err(|e| (1, "storage", e.to_string()))?;
             return Ok(json!({"directory":dest}));
         }
         _ => {}

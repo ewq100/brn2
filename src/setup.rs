@@ -15,7 +15,7 @@ pub fn home() -> Result<PathBuf, Failure> {
     Ok(home.join(".local/share/brn2"))
 }
 
-pub fn init(dir: &Path) -> Result<Value, Failure> {
+pub fn private_dir(path: &Path) -> std::io::Result<()> {
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -23,8 +23,12 @@ pub fn init(dir: &Path) -> Result<Value, Failure> {
         use std::os::unix::fs::DirBuilderExt;
         builder.mode(0o700);
     }
+    builder.create(path)
+}
+
+pub fn init(dir: &Path) -> Result<Value, Failure> {
     let inbox = dir.join("Inbox");
-    builder.create(&inbox).map_err(input_error)?;
+    private_dir(&inbox).map_err(input_error)?;
     Notes::open(dir).map_err(storage)?;
     Ok(json!({"directory":dir,"inbox":inbox}))
 }

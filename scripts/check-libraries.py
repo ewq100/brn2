@@ -52,6 +52,9 @@ def exercise(index):
         brn("backup", "Backup")
         restored = ["--data-dir", "Recovered"]
         brn(*restored, "recover", "Backup")
+        for directory in ("Backup", "Recovered", "Recovered/Inbox"):
+            assert (root / directory).stat().st_mode & 0o077 == 0
+        assert brn(*restored, "inbox")["imported"] == []
         brn(*restored, "original", "email-Order", "Message.eml", "1")
         assert (root / "Message.eml").read_bytes() == raw
         assert "19 November" in brn(*restored, "read", "email-Order")["text"]
