@@ -92,6 +92,15 @@ which BRN keeps only in memory. Provider retention still applies. Recent
 questions and answers go to the client you choose on the next send.
 Asking a question cannot change your notes. **Ctrl+C** quits.
 
+## Keep an answer
+
+Click **Keep** beside a useful answer. Type a name on the first line and
+edit the reply below. Leave the citations beside the claims they support.
+Click **Save** to make a searchable article, or **Cancel** to go back.
+This keeps your draft question in place. Even in a temporary chat, saving
+adds this article to your library. If a cited source changes later, BRN
+flags the article for review.
+
 ## Try a change
 
 In the North Pier demo ask “Change the advertised start in the Programme

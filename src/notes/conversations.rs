@@ -18,6 +18,8 @@ pub struct Exchange {
     pub agent: String,
     pub model: String,
     pub effort: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation: Option<Value>,
     #[serde(default)]
     pub warnings: Vec<String>,
     #[serde(default)]
@@ -342,6 +344,7 @@ mod tests {
             agent: "codex".into(),
             model: "sample".into(),
             effort: "low".into(),
+            generation: None,
             opened: vec![],
             warnings: vec![],
             pages: vec![],

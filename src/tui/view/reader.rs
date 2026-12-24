@@ -12,6 +12,8 @@ l / h           Compare evidence or see task history
 v / p           View the document or receipt on record
 Ctrl S / Esc    Save a form or go back
 
+F5 in chat      Keep the selected or latest answer
+
 CATCH UP IN CHAT
 F3              See changes · F3 again returns
 ↑ ↓   Enter     Choose and inspect with an empty prompt
@@ -704,6 +706,38 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
         return;
     };
     let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
+    if p["origin"] == "conversation" {
+        let edited = if p["edited_by_owner"] == true {
+            "  ·  edited by you"
+        } else {
+            ""
+        };
+        lines.push_line(
+            format!(
+                "Kept from chat  ·  BRN {}{edited}",
+                value(&p["app_version"])
+            )
+            .fg(LILAC)
+            .bold(),
+        );
+        lines.push_line(format!(
+            "{}  ·  {}  ·  {} effort",
+            value(&p["agent"]),
+            value(&p["model"]),
+            value(&p["effort"])
+        ));
+        if p["answer_app_version"].is_string() {
+            lines.push_line(
+                format!(
+                    "Answer in BRN {}  ·  Instructions {}",
+                    value(&p["answer_app_version"]),
+                    short(&p["instructions_version"])
+                )
+                .fg(MUTED),
+            );
+        }
+        return;
+    }
     let skill = &p["skill"];
     let instructions = &p["instructions"];
     lines.push_line(

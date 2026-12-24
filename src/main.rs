@@ -53,6 +53,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 chat AGENT [OPTIONS] [only KEY... | resume ID]  (macOS, saved locally, library scope by default)
   brn2 chats [ID]  (list or read saved conversations)
   brn2 chats search TEXT  (find saved questions and answers on this Mac)
+  brn2 keep ID TURN NAME  (save a cited answer as a new article, locally)
   brn2 apply ID TURN  (accept one reviewed edit or open task, turns start at 1)
   brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
   brn2 article AGENT [OPTIONS] KEY SOURCE...  (macOS, instructions from stdin)
@@ -191,6 +192,17 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             return Ok(
                 json!({"conversation":chat.id, "selection":chat.selection, "turns":chat.turns, "last_change":chat.last_change}),
             );
+        }
+        #[cfg(target_os = "macos")]
+        ("keep", [id, turn, name]) => {
+            let mut db = open()?;
+            let chat = db.conversation(revision(id)?).map_err(storage)?;
+            let exchange = chat.turns.get(positive(turn)? - 1).ok_or((
+                4,
+                "missing",
+                "Answer does not exist.".into(),
+            ))?;
+            return knowledge::keep(&mut db, name, exchange, &exchange.answer);
         }
         ("apply", [id, turn]) => {
             let mut db = open()?;

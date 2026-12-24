@@ -408,7 +408,7 @@ impl<'a> App<'a> {
             if review.editing {
                 review.input_mut().insert(&text);
             }
-        } else if self.page == Page::Chat {
+        } else if self.page == Page::Chat && self.chat.keeping.is_none() {
             self.chat.draft.insert(&text);
         } else {
             self.input.insert(&text);
@@ -421,7 +421,9 @@ impl<'a> App<'a> {
     }
 
     fn can_quit(&mut self) -> bool {
-        let editing = self.review.as_ref().is_some_and(review::Review::dirty) || self.work.dirty();
+        let editing = self.review.as_ref().is_some_and(review::Review::dirty)
+            || self.work.dirty()
+            || self.chat.keeping.is_some();
         if (!self.unsaved_capture() && self.chat.draft.text.is_empty() && !editing)
             || self.warning == Some(Warning::Quit)
         {
@@ -609,7 +611,9 @@ impl<'a> App<'a> {
                 return Ok(None);
             }
             if self.page == Page::Chat {
-                if let Some(c) = &mut self.chat.catchup {
+                if self.chat.keeping.is_some() {
+                    return Ok(Some(KeyEvent::from(if down { PageDown } else { PageUp })));
+                } else if let Some(c) = &mut self.chat.catchup {
                     c.wheel(down);
                 } else {
                     self.chat.scroll_by(down, 3);
@@ -665,7 +669,7 @@ impl<'a> App<'a> {
                         &mut p.filter
                     } else if let Some(review) = &mut self.review {
                         review.input_mut()
-                    } else if self.page == Page::Chat {
+                    } else if self.page == Page::Chat && self.chat.keeping.is_none() {
                         &mut self.chat.draft
                     } else {
                         &mut self.input
@@ -683,6 +687,7 @@ impl<'a> App<'a> {
                     self.follow(self.opened_link(&source.key, source.revision)?)?;
                 }
                 Some(Target::SuggestionReview(index)) => self.review_proposal(Some(index))?,
+                Some(Target::Keep(index)) => self.keep_answer(index),
                 Some(Target::Suggestion(text)) => {
                     if self.chat.draft.text.is_empty() {
                         self.chat.draft.insert(text);
@@ -728,6 +733,10 @@ impl<'a> App<'a> {
         }
         if self.in_work() {
             self.work_key(key, width, warning)?;
+            return Ok(None);
+        }
+        if let Some(index) = self.chat.keeping {
+            self.keep_key(key, width, index)?;
             return Ok(None);
         }
         if code == F(2) && self.prompt.is_none() {
@@ -1233,6 +1242,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
                                     view::Target::Citation(..)
                                         | view::Target::Catch(catchup::Action::Inspect(_))
                                         | view::Target::SuggestionReview(_)
+                                        | view::Target::Keep(_)
                                         | view::Target::WorkSource { .. }
                                 ))
                             ) {
@@ -1267,6 +1277,7 @@ fn run(app: &mut App) -> std::io::Result<()> {
                                         | view::Target::WorkSource { .. }
                                         | view::Target::Citation(..)
                                         | view::Target::SuggestionReview(_)
+                                        | view::Target::Keep(_)
                                 ))
                             )
                             && let Some((rect, _)) = app

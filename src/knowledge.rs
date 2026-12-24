@@ -177,11 +177,94 @@ pub fn article(
         dir,
         agent,
         investigation::Evidence::Pinned(sources, evidence),
-        &article.prompt,
+        &article.prompt(instruction),
         &Default::default(),
         Some(WRITING_SKILL),
     )?;
     article.save(&mut db, result)
+}
+
+// Keep only the owner's chosen wording and the evidence it cites. A chat
+// can be temporary. Its question, other turns and search scope stay out.
+pub fn keep(
+    db: &mut Notes,
+    name: &str,
+    turn: &notes::Exchange,
+    text: &str,
+) -> Result<Value, Failure> {
+    let key = name.trim();
+    let text = text.trim();
+    if key.is_empty()
+        || key.contains(['\n', '\r', '\0'])
+        || key.contains("[[")
+        || key.contains("]]")
+    {
+        return Err((2, "input", "Give the article a name on line one.".into()));
+    }
+    let mut keys = BTreeSet::new();
+    for (name, revision) in crate::references::in_text(text) {
+        if !turn
+            .opened
+            .iter()
+            .any(|s| s.key == name && Some(s.revision) == revision)
+        {
+            return Err((
+                2,
+                "input",
+                format!("Check {name}. Cite only revisions opened for this answer."),
+            ));
+        }
+        keys.insert(name);
+    }
+    if keys.is_empty() {
+        return Err((
+            2,
+            "input",
+            "Keep at least one citation to an opened source.".into(),
+        ));
+    }
+    let pages: Vec<_> = turn
+        .pages
+        .iter()
+        .filter(|p| p["key"].as_str().is_some_and(|k| keys.contains(k)))
+        .collect();
+    let meta = turn.generation.as_ref().unwrap_or(&Value::Null);
+    let details = json!({
+        "origin":"conversation", "app_version":env!("CARGO_PKG_VERSION"),
+        "answer_app_version":meta["app_version"], "instructions_version":meta["instructions_version"],
+        "route":meta["route"],"agent":turn.agent,"model":turn.model,"effort":turn.effort,
+        "edited_by_owner":text != turn.answer.trim()
+    });
+    let body = if text.starts_with("# ") {
+        text.to_owned()
+    } else {
+        format!("# {key}\n\n{text}")
+    };
+    let article = Article {
+        key: key.to_owned(),
+        base: 0,
+        previous: String::new(),
+        sources: keys.into_iter().map(str::to_owned).collect(),
+    };
+    let saved = article
+        .save(
+            db,
+            json!({"answer":body,"opened":turn.opened,"pages":pages,"provenance":details}),
+        )
+        .map_err(|e| {
+            if e.0 != 3 {
+                e
+            } else if db.read(key, None).is_ok() {
+                (3, "stale", "Name taken. Choose a new article name.".into())
+            } else {
+                (
+                    3,
+                    "stale",
+                    format!("Evidence changed. {} Ask again before saving.", e.2),
+                )
+            }
+        })?;
+    Ok(json!({"key":key, "revision":saved["revision"]}))
 }
 
 // A terminal turn only performs reads in the worker thread. The UI applies the
@@ -191,7 +274,6 @@ pub struct Article {
     base: i64,
     previous: String,
     sources: Vec<String>,
-    pub prompt: String,
 }
 
 // Only a checked reply can become a proposal. Keep the exact base and
@@ -228,6 +310,14 @@ impl Update {
 impl Article {
     pub fn base(&self) -> i64 {
         self.base
+    }
+
+    // Send the checked text. A second read could send a concurrent owner edit.
+    pub fn prompt(&self, instruction: &str) -> String {
+        format!(
+            "\nPrevious article (context only): {}\nOwner request: {instruction}",
+            json!(self.previous)
+        )
     }
 
     pub fn prepare(
@@ -282,18 +372,12 @@ impl Article {
                 ));
             }
         }
-        // Include the exact checked text. A second read could send a concurrent owner edit.
-        let prompt = format!(
-            "\nPrevious article (context only): {}\nOwner request: {instruction}",
-            json!(previous)
-        );
         Ok((
             Self {
                 key: key.to_owned(),
                 base,
                 previous,
                 sources: sources.to_vec(),
-                prompt,
             },
             evidence,
         ))

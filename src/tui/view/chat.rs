@@ -2,6 +2,9 @@ use super::*;
 use std::sync::atomic::Ordering;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
+    if let Some(index) = app.chat.keeping {
+        return keep(frame, app, area, index);
+    }
     let compact = area.height < 17;
     let (rows, _, _) = app.chat.draft.rows((area.width - 4).into());
     let size = rows.len().clamp(1, 5) as u16 + if compact { 1 } else { 2 };
@@ -367,6 +370,52 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
+fn keep(frame: &mut Frame, app: &mut App, area: Rect, index: usize) {
+    let [header, hint, field, message, footer] = Layout::vertical([
+        Length(1),
+        Length(1),
+        Min(3),
+        Length(if app.notice.is_empty() { 1 } else { 2 }),
+        Length(1),
+    ])
+    .areas(area);
+    let source = &app.chat.history.turns[index];
+    let title = if app.chat.history.temporary {
+        "Keep in library · temporary chat"
+    } else {
+        "Keep answer as an article"
+    };
+    frame.render_widget(Line::from(format!(" {title}").fg(INK).bold()), header);
+    frame.render_widget(
+        Line::from(" Name on line 1 · edit the answer below".fg(SKY)),
+        hint,
+    );
+    let description = if app.notice.is_empty() {
+        if app.chat.history.temporary {
+            "Only this article will be saved.".to_owned()
+        } else {
+            format!(
+                "{} · Only the sources you cite will be linked.",
+                label(&source.agent)
+            )
+        }
+    } else {
+        label(&app.notice)
+    };
+    frame.render_widget(
+        Paragraph::new(description)
+            .fg(if app.notice.is_empty() { MUTED } else { GOLD })
+            .wrap(Wrap { trim: true }),
+        inset(message, 1, 0),
+    );
+    app.page_size = field.height.saturating_sub(2);
+    controls::editor(frame, app, field, "New article name".into(), SKY);
+    let mut button = super::work::button_row(frame, &mut app.targets, footer, 1);
+    button(" ^S Save ", Target::Control('s'), MINT);
+    button("Esc Cancel", Target::Key(Esc), SKY);
+    button("Enter New line", Target::Key(Enter), MUTED);
+}
+
 pub(in crate::tui) struct Transcript {
     text: reader::Measured<'static>,
     markdown: bool,
@@ -377,6 +426,7 @@ pub(in crate::tui) struct Transcript {
 
 fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     let chat = &mut app.chat;
+    let active = chat.active_index();
     let focused = chat.recall.as_ref().map(|r| r.0);
     if chat.transcript.as_ref().is_none_or(|t| {
         t.text.width != area.width || t.markdown != app.markdown || t.focused != focused
@@ -449,10 +499,11 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         let noun = if count == 1 { "source" } else { "sources" };
         let mut info = format!("{} · {count} {noun}", turn.agent);
         let full = format!("{info} · {} · {}", turn.model, turn.effort);
-        if Span::raw(&full).width() <= area.width.into() {
+        let space = usize::from(area.width).saturating_sub(if count > 0 { 10 } else { 0 });
+        if Span::raw(&full).width() <= space {
             info = full;
         }
-        text.push(Line::from(label(&info).fg(MUTED)));
+        text.push(Line::from(excerpt(&info, space as u16).fg(MUTED)));
         if turn.task.is_some() || turn.proposal.is_some() {
             history.reviews.push((index, text.rows));
             text.push(Line::default());
@@ -529,7 +580,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     // Match the exact, rendered citation against this turn's successful opens.
     // The source picker also covers a citation wrapped across screen lines.
-    let first = history.answers.partition_point(|r| r.end <= chat.scroll);
+    let first = history.answers.partition_point(|r| r.end < chat.scroll);
     for (turn, range) in history
         .answers
         .iter()
@@ -537,6 +588,25 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         .skip(first)
         .take_while(|(_, r)| r.start < chat.scroll + usize::from(area.height))
     {
+        if cfg!(target_os = "macos")
+            && app.pending.is_none()
+            && !chat.history.turns[turn].opened.is_empty()
+            && range.end < chat.scroll + usize::from(area.height)
+        {
+            let rect = Rect::new(
+                area.right() - 9,
+                area.y + (range.end - chat.scroll) as u16,
+                9,
+                1,
+            );
+            let text = if active == Some(turn) {
+                " F5 Keep "
+            } else {
+                "   Keep  "
+            };
+            frame.render_widget(Line::from(text.fg(SKY).bold()), rect);
+            app.targets.push((rect, Target::Keep(turn)));
+        }
         for y in range.start.max(chat.scroll)..range.end.min(chat.scroll + usize::from(area.height))
         {
             let y = area.y + (y - chat.scroll) as u16;

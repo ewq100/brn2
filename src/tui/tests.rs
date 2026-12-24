@@ -1512,6 +1512,73 @@ fn chat_exchange() -> notes::Exchange {
 }
 
 #[test]
+#[cfg(target_os = "macos")]
+fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "22:40", &[]);
+    let mut turn = chat_exchange();
+    turn.answer = "Ferry 22:40 [[Port@1]]".into();
+    turn.question = "Private question".into();
+    turn.pages
+        .push(serde_json::json!({"key":"Port","revision":1,"page":3}));
+    app.open_chat();
+    app.chat.history.temporary = true;
+    app.chat.history.turns.push(turn);
+    app.paste("Unsent follow-up");
+    click_text(&mut app, "Keep");
+    let small = draw(&mut app, 42, 10);
+    for wanted in ["Keep", "Save", "Cancel", "Ferry 22:40"] {
+        assert!(small.contains(wanted), "{small}");
+    }
+    app.paste("Ferry time");
+    press(&mut app, &[Down, Home]);
+    app.paste("Last ");
+    assert!(app.db.read("Ferry time", None).is_err());
+    click_text(&mut app, "Save");
+    assert!(app.page == Page::Chat && app.chat.history.temporary);
+    assert_eq!(app.chat.draft.text, "Unsent follow-up");
+    assert_eq!(app.chat.history.turns[0].answer, "Ferry 22:40 [[Port@1]]");
+    let mut db = Notes::open(dir.path()).unwrap();
+    assert!(db.conversations().unwrap().is_empty());
+    let note = db.read("Ferry time", None).unwrap();
+    assert_eq!(note.text, "# Ferry time\n\nLast Ferry 22:40 [[Port@1]]");
+    assert_eq!(note.inputs[0].pages, [3]);
+    let writing = note.provenance.unwrap();
+    assert_eq!(writing["edited_by_owner"], true);
+    assert!(!writing.to_string().contains("Private question"));
+    press(&mut app, &[Esc, Char('d')]);
+    let info = draw(&mut app, 95, 24);
+    assert!(
+        info.contains("Kept from chat") && info.contains("edited by you"),
+        "{info}"
+    );
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn keep_refuses_an_unopened_citation_and_cancel_preserves_the_original_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "22:40", &[]);
+    save(&mut app.db, "Unopened", 0, "Irrelevant", &[]);
+    app.open_chat();
+    app.chat.history.turns.push(chat_exchange());
+    press(&mut app, &[F(5)]);
+    app.paste("My article");
+    control(&mut app, 's');
+    let screen = draw(&mut app, 90, 22);
+    assert!(
+        screen.contains("Cite only") && screen.contains("My article"),
+        "{screen}"
+    );
+    press(&mut app, &[Esc]);
+    assert!(app.db.read("My article", None).is_err());
+    assert_eq!(app.chat.draft.text, "");
+    assert_eq!(app.chat.history.turns.len(), 1);
+}
+
+#[test]
 fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forward() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = Notes::open(dir.path()).unwrap();

@@ -152,18 +152,22 @@ pub fn ask_cancellable(
     }
     // Capture only BRN's instructions, before adding keys, article text or
     // the owner's request. Keep the actual wording across app upgrades.
-    let provenance = writing_skill.map(|skill| {
+    let provenance = (chat || writing_skill.is_some()).then(|| {
         let client = match agent.name {
             "codex" => json!({"base":codex::BASE,"developer":codex::DEVELOPER}),
             _ => json!({"profile":kiro::PROFILE}),
         };
-        let instructions = json!({"client":client, "evidence":prompt, "tools":tools});
-        json!({
-            "app_version":env!("CARGO_PKG_VERSION"),
-            "instructions_version":fingerprint(&instructions.to_string()),
-            "instructions":instructions,
-            "skill":{"name":"article","version":fingerprint(skill),"text":skill}
-        })
+        let mut instructions = json!({"client":client, "evidence":prompt, "tools":tools});
+        if chat {
+            instructions["guidance"] = json!(crate::conversation::GUIDANCE);
+        }
+        let mut record = json!({"app_version":env!("CARGO_PKG_VERSION"),
+            "instructions_version":fingerprint(&instructions.to_string())});
+        if let Some(skill) = writing_skill {
+            record["instructions"] = instructions;
+            record["skill"] = json!({"name":"article","version":fingerprint(skill),"text":skill});
+        }
+        record
     });
     prompt.push_str(&format!(
         "{introduction}\nQuestion: {}{question}",
@@ -236,7 +240,7 @@ pub fn ask_cancellable(
         for field in ["agent", "model", "effort", "route"] {
             details[field] = result[field].clone();
         }
-        result["provenance"] = details;
+        result[if chat { "generation" } else { "provenance" }] = details;
     }
     if has_pdf && !images {
         warnings.push(

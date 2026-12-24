@@ -71,6 +71,7 @@ to return, then type another question.
 | Ctrl+Q | Review a suggested edit or task. Choose one if there are several. |
 | F2 | Open My work. Press again to return to the same draft. |
 | F3 | Open Catch up for the library. Press again to return to the same draft. |
+| F5 | Keep the latest or selected answer as a cited article. In Catch up F5 refreshes the list. |
 | Ctrl+Z | Review undo of the last edit made in this conversation. |
 | Ctrl+L | Show revisions opened across this conversation, newest turn first. Includes wrapped citations. |
 | Ctrl+G / Ctrl+Y | Preview the last reply’s inspected images / copy its Markdown on Mac. |
@@ -98,6 +99,26 @@ To use several notes, press **Esc**, mark them with **Space**, then
 and each turn uses their current revisions. A single selected-note question
 with **a** also offers **f** to follow up in a temporary chat with that
 selection. Browsing a link or changing the library cursor never adds access.
+
+### Keep a useful answer
+
+Click **Keep** beside the answer, even halfway up a conversation. Name the
+article on line one and edit the answer below. **Save** or **Ctrl+S** makes
+a new article in the library. **Esc** cancels. Both return to your question
+and leave the original answer intact. This runs locally and works offline.
+
+Keep at least one exact `[[name@revision]]` citation. Only sources cited
+in the edited text become dependencies. BRN checks that the agent actually
+opened those versions, records any pages it inspected for them and blocks
+the save if the evidence changed. A later correction flags the article for
+[review](#update-an-article). Review the wording yourself. A valid citation
+can still support a different conclusion.
+
+Even from a temporary chat, **Save** creates a searchable article that a
+future library question can read. The question, conversation and unused
+sources stay out of the article. Writing details record the client, model,
+effort, whether you edited the wording and, for new answers, the BRN version
+and instruction fingerprint. For a personal note use **Capture**.
 
 ### Catch up
 
@@ -762,6 +783,7 @@ printf 'When does the last ferry leave?' | brn2 chat codex
 brn2 chats
 brn2 chats 1
 brn2 chats search 'last ferry'
+brn2 keep 1 1 'Ferry times'
 printf 'What was it before?' | brn2 chat kiro resume 1
 printf 'Which time is advertised?' | brn2 chat codex only Programme Cinema
 ```
@@ -771,6 +793,8 @@ Use the returned `conversation` number instead of 1 in an existing library.
 conversation, including its scope. A null selection means library access.
 `chats search TEXT` returns the conversation ID, one-based turn and a
 preview for each matching exchange. It searches only questions and replies.
+`keep ID TURN NAME` copies a cited answer into a new article without a
+provider call. It refuses to overwrite an existing note.
 Use `ask` with explicit keys for a question without local chat history.
 
 When a reply includes `task`, check its next step, person, date and

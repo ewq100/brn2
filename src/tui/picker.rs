@@ -78,6 +78,15 @@ impl Picker {
         if app.pending.is_some() {
             actions.push(('x', "Stop agent"));
         } else {
+            if cfg!(target_os = "macos")
+                && app
+                    .chat
+                    .context_turns()
+                    .last()
+                    .is_some_and(|t| !t.opened.is_empty())
+            {
+                actions.push(('5', "Keep answer as a cited article"));
+            }
             if app.chat.history.turns.iter().any(|t| t.pending()) {
                 actions.push(('q', "Review suggestions"));
             }

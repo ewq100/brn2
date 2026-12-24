@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Keep a cited answer as a new article without a second agent call.
+  Edit the wording first. The article tracks the sources you kept,
+  who wrote the answer and the BRN version that produced it.
+
 - Update an article from its own sources. The terminal shows the proposed
   changes and rechecks the article and its evidence on Apply. Existing
   article names in Write also get this preview. The CLI still saves directly.

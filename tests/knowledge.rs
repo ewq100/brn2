@@ -300,6 +300,57 @@ fn writing_details_and_article_commit_together_even_if_sqlite_refuses_the_record
 }
 
 #[test]
+fn keeping_an_answer_is_local_and_tracks_only_cited_opens() {
+    let w = Workspace::new();
+    w.run(&["save", "Port", "0"], "Last ferry at 22:40.", 0);
+    w.run(&["save", "Other", "0"], "Unrelated record.", 0);
+    let (turn, _, _) = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Port", "Other"],
+        "The last ferry leaves at 22:40 [[Port@1]].",
+        0,
+        None,
+    );
+    assert_eq!(turn["conversation"], 1);
+    let kept = w.run(&["keep", "1", "1", "Ferry"], "", 0);
+    assert_eq!(kept["revision"], 1);
+    let note = w.run(&["read", "Ferry"], "", 0);
+    assert_eq!(
+        note["text"],
+        "# Ferry\n\nThe last ferry leaves at 22:40 [[Port@1]]."
+    );
+    let sources = w.run(&["sources", "Ferry"], "", 0);
+    assert_eq!(
+        sources["inputs"],
+        json!([{"key":"Port","used":1,"current":1}])
+    );
+    let origin = &sources["provenance"];
+    assert_eq!(origin["origin"], "conversation");
+    assert_eq!(origin["model"], turn["model"]);
+    assert_eq!(origin["agent"], "codex");
+    assert_eq!(origin["answer_app_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(origin["instructions_version"].as_str().unwrap().len(), 64);
+    assert_eq!(origin["edited_by_owner"], false);
+    assert!(!origin.to_string().contains("Other"));
+    w.run(&["keep", "1", "1", "Ferry"], "", 3);
+    w.run(&["save", "Other", "1"], "Changed", 0);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+    w.run(&["save", "Port", "1"], "Gate closed", 0);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"][0]["key"], "Ferry");
+    let blocked = w.run(&["keep", "1", "1", "Another"], "", 3);
+    assert!(blocked["message"].as_str().unwrap().contains("Port"));
+    w.run(&["read", "Another"], "", 4);
+    assert_eq!(
+        w.run(&["chats", "1"], "", 0)["turns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
 fn check_the_original_article_and_evidence_without_editing_anything() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "Original record 22 November", 0);

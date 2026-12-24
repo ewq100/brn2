@@ -221,7 +221,7 @@ impl App<'_> {
         let skill = article.as_ref().map(|_| crate::knowledge::WRITING_SKILL);
         let question = article
             .as_ref()
-            .map(|a| a.prompt.clone())
+            .map(|a| a.prompt(&question))
             .unwrap_or(question);
         self.article = article;
         self.progress = Arc::default();

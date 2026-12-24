@@ -58,6 +58,7 @@ pub(super) enum Target {
     Suggestion(&'static str),
     Citation(usize, usize),
     SuggestionReview(usize),
+    Keep(usize),
     Control(char),
     Editor(usize, usize),
     Note(usize),

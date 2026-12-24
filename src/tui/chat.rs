@@ -12,6 +12,7 @@ pub(super) struct Chat {
     pub scroll: usize,
     pub follow: bool,
     pub recall: Option<(usize, String)>,
+    pub keeping: Option<usize>,
     pub transcript: Option<view::Transcript>,
     #[cfg(target_os = "macos")]
     pub page: usize,
@@ -54,6 +55,7 @@ impl Chat {
             scroll: 0,
             follow: true,
             recall: None,
+            keeping: None,
             transcript: None,
             #[cfg(target_os = "macos")]
             page: 0,
@@ -68,6 +70,13 @@ impl Chat {
             Some((index, _)) => &turns[index..=index],
             None => turns,
         }
+    }
+
+    pub fn active_index(&self) -> Option<usize> {
+        self.recall
+            .as_ref()
+            .map(|(index, _)| *index)
+            .or_else(|| self.history.turns.len().checked_sub(1))
     }
 
     pub fn scroll_by(&mut self, down: bool, rows: usize) {
@@ -89,6 +98,69 @@ impl Chat {
 }
 
 impl App<'_> {
+    pub(super) fn keep_answer(&mut self, index: usize) {
+        let Some(turn) = self.chat.history.turns.get(index) else {
+            return;
+        };
+        if self.pending.is_some() || !cfg!(target_os = "macos") {
+            return;
+        }
+        if turn.opened.is_empty() {
+            self.notice = "No sources opened. Use Capture for a personal note.".into();
+            return;
+        }
+        self.input = Input::default();
+        self.input.text = format!("\n{}", turn.answer.trim());
+        self.chat.keeping = Some(index);
+    }
+
+    pub(super) fn keep_key(
+        &mut self,
+        key: KeyEvent,
+        width: u16,
+        index: usize,
+    ) -> Result<(), Failure> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            Esc => {
+                self.chat.keeping = None;
+                self.input = Input::default();
+            }
+            #[cfg(target_os = "macos")]
+            Char('s') if ctrl => {
+                let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
+                let name = name.trim().to_owned();
+                match crate::knowledge::keep(
+                    &mut self.db,
+                    &name,
+                    &self.chat.history.turns[index],
+                    body,
+                ) {
+                    Ok(_) => {
+                        self.chat.keeping = None;
+                        self.input = Input::default();
+                        self.query = None;
+                        self.reload(Some(&name))?;
+                        self.open_chat();
+                        self.notice = format!("Saved {name}  ·  Esc to read");
+                    }
+                    Err((_, _, message)) => self.notice = message,
+                }
+            }
+            Enter => self.input.insert("\n"),
+            Char('u' | 'w' | 'k') if ctrl => self.input.erase(key.code),
+            PageUp | PageDown => {
+                let direction = if key.code == PageUp { Up } else { Down };
+                for _ in 0..self.page_size {
+                    self.input.edit(direction, usize::from(width - 4));
+                }
+            }
+            code if !ctrl => self.input.edit(code, usize::from(width - 4)),
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub(super) fn resume_chat(
         &mut self,
         id: i64,
@@ -211,6 +283,7 @@ impl App<'_> {
                 }
             }
             Enter => self.send_chat()?,
+            F(5) => self.chat_command('5')?,
             Tab if self.pending.is_none() => self.switch_agent()?,
             PageUp | PageDown => self
                 .chat
@@ -231,6 +304,7 @@ impl App<'_> {
         let chat = &self.chat.history;
         match c {
             '3' => self.catch_key(F(3)).map(|_| ())?,
+            '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
             '7' => self.catch_action(catchup::Action::Find)?,
             '9' => self.catch_action(catchup::Action::Saves)?,
             '0' => self.catch_action(catchup::Action::Quote)?,

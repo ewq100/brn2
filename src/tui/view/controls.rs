@@ -64,7 +64,7 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
 pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: String, color: Color) {
     let input = if let Some(review) = &app.review {
         review.input()
-    } else if app.page == Page::Chat {
+    } else if app.page == Page::Chat && app.chat.keeping.is_none() {
         &app.chat.draft
     } else {
         &app.input
@@ -623,6 +623,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             continue;
         };
         let hotkey = match key {
+            'm' if matches!(picker.kind, Kind::ChatActions) => "F2".into(),
+            '0' if matches!(picker.kind, Kind::ChatActions) => "F10".into(),
+            c if matches!(picker.kind, Kind::ChatActions) && c.is_ascii_digit() => format!("F{c}"),
             c if matches!(picker.kind, Kind::ChatActions) => format!("^{}", c.to_ascii_uppercase()),
             ' ' => "Space".to_owned(),
             c => c.to_string(),
