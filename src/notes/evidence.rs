@@ -41,9 +41,9 @@ impl Notes {
 
     pub fn attention(&self) -> Result<Attention, Error> {
         let mut stmt = self.0.prepare(
-            "SELECT input_key, used, current, stale, key, revision FROM inputs
-             JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
-             USING (key, revision) WHERE stale ORDER BY input_key",
+            "SELECT input_key, used, current, stale, key, revision FROM inputs i
+             WHERE revision = (SELECT max(revision) FROM revisions WHERE key=i.key)
+               AND stale ORDER BY input_key",
         )?;
         let mut result = Attention::new();
         let mut rows = stmt.query([])?;

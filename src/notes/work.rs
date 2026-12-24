@@ -201,8 +201,7 @@ impl Notes {
     pub fn note_previews(&self, excluding: Option<&str>) -> Result<Vec<(Source, String)>, Error> {
         let mut query = self.0.prepare(
             "SELECT r.key, r.revision, substr(r.body,1,320) FROM revisions r
-             JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
-             USING(key,revision) LEFT JOIN work_records w USING(key,revision)
+             JOIN heads USING(key,revision) LEFT JOIN work_records w USING(key,revision)
              WHERE w.key IS NULL AND r.key IS NOT ?1 ORDER BY r.rowid DESC",
         )?;
         Ok(query

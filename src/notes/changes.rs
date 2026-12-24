@@ -133,7 +133,7 @@ impl Notes {
     // a picker should not load every document's contents.
     pub fn editable_keys(&self) -> Result<Vec<String>, Error> {
         let mut stmt = self.0.prepare(
-            "SELECT key FROM (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
+            "SELECT key FROM heads
              LEFT JOIN mail_sources USING (key,revision)
              LEFT JOIN pdf_documents USING (key,revision)
              LEFT JOIN work_records USING (key,revision)

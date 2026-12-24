@@ -221,14 +221,12 @@ impl Notes {
             .map(|task| (task.key.as_str(), task.status))
             .collect();
         let mut stmt = self.0.prepare(
-            "SELECT r.key, r.revision, CASE WHEN p.pages>1 THEN octet_length(r.body) ELSE 0 END, p.pages,
-               EXISTS(SELECT 1 FROM inputs WHERE key=r.key AND revision=r.revision AND stale),
-               strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,w.recorded_at),'localtime')
-             FROM revisions r JOIN (SELECT key, max(revision) AS revision FROM revisions GROUP BY key)
-             USING(key, revision) LEFT JOIN pdf_documents p USING(key, revision)
-             LEFT JOIN work_records w USING(key, revision)
-             LEFT JOIN revision_log l USING(key,revision)
-             ORDER BY r.rowid DESC",
+            "SELECT r.key, r.revision, CASE WHEN p.pages>1 THEN
+               (SELECT octet_length(body) FROM revisions WHERE key=r.key AND revision=r.revision)
+               ELSE 0 END, p.pages,
+               EXISTS(SELECT 1 FROM inputs WHERE key=r.key AND revision=r.revision AND stale)
+             FROM heads r LEFT JOIN pdf_documents p USING(key,revision)
+             ORDER BY r.last_save DESC",
         )?;
         let mut rows = stmt.query([])?;
         let mut recent = Vec::new();
@@ -239,10 +237,7 @@ impl Notes {
             let size = row.get::<_, u32>(2)? as usize;
             let pages: Option<u32> = row.get(3)?;
             let changed: bool = row.get(4)?;
-            let mut item = json!({"key":key, "revision":revision});
-            if let Some(saved) = row.get::<_, Option<String>>(5)? {
-                item["saved_local"] = json!(saved);
-            }
+            let mut item = Value::Null;
             if let Some(status) = statuses.get(key.as_str()) {
                 item["work_status"] = json!(status);
             }
@@ -255,10 +250,10 @@ impl Notes {
                     stale.push(key.clone());
                 }
             }
-            scope.register(key.clone(), item, size);
             if recent.len() < 10 || key == "brief" {
-                recent.push(key);
+                recent.push(key.clone());
             }
+            scope.register(key, revision, item, size);
         }
         let work = super::work::overview(&tasks);
         let changes = self.changes_in_snapshot(super::catchup::Period::New, tasks, false)?;
@@ -304,7 +299,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let db = Notes::open(home.path()).unwrap();
         db.0.execute_batch(
-            "INSERT INTO revisions VALUES ('Cedar',1,'22:40'),('Link',1,'See [[Cedar]]');",
+            "INSERT INTO revisions VALUES ('Cedar',1,'22:40'),('Link',1,'See [[Cedar]]');
+             UPDATE revision_log SET recorded_at='2024-01-03T12:00:00.000Z' WHERE key='Cedar';",
         )
         .unwrap();
         let mut scope = crate::scope::Scope::default();
@@ -332,6 +328,13 @@ mod tests {
         );
         let response = ask("read", json!({"keys":["Cedar"]}));
         assert_eq!(response["notes"][0]["text"], "22:40");
+        assert!(
+            response["notes"][0]["saved_local"]
+                .as_str()
+                .unwrap()
+                .starts_with("2024-01-")
+        );
+        assert!(response["notes"][0].get("stale").is_none());
         assert_eq!(response["notes"][0]["backlinks"], json!(["Link"]));
         assert_eq!(scope.opened.len(), 1);
         assert_eq!(scope.opened["Cedar"], 1);

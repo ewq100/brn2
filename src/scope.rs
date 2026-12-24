@@ -45,9 +45,16 @@ fn read(mut note: Value, requested: Option<usize>) -> Option<Value> {
     Some(note)
 }
 
+// Most library notes need only a version number. Leave the metadata null
+// until a note has a special property or the client actually reads it.
+struct Entry {
+    revision: i64,
+    data: Value,
+}
+
 #[derive(Default)]
 pub struct Scope {
-    notes: BTreeMap<String, Value>,
+    notes: BTreeMap<String, Entry>,
     has_pdf: bool,
     long_pdf: bool,
     pub opened: BTreeMap<String, i64>,
@@ -64,50 +71,57 @@ impl Scope {
         (self.has_pdf, self.long_pdf)
     }
 
-    pub fn register(&mut self, key: String, note: Value, bytes: usize) {
-        let pages = note["pdf"]["pages"].as_u64().unwrap_or(0);
+    pub fn register(&mut self, key: String, revision: i64, data: Value, bytes: usize) {
+        let pages = data["pdf"]["pages"].as_u64().unwrap_or(0);
         self.has_pdf |= pages > 0;
         self.long_pdf |= pages > 1 && bytes > PDF_PREVIEW_LIMIT;
-        self.notes.insert(key, note);
+        self.notes.insert(key, Entry { revision, data });
     }
 
     pub fn add(&mut self, mut note: Value) {
         let key = note["key"].as_str().unwrap().to_owned();
-        let mut visible = json!({"key":key, "revision":note["revision"]});
-        visible["text"] = note["text"].take();
-        if let Some(saved) = note.get("saved_local") {
-            visible["saved_local"] = saved.clone();
-        }
-        if let Some(status) = note.get("work_status") {
-            visible["work_status"] = status.clone();
+        let revision = note["revision"].as_i64().unwrap();
+        let mut visible = Value::Null;
+        for field in ["text", "saved_local", "work_status", "pdf"] {
+            if let Some(value) = note.get_mut(field) {
+                visible[field] = value.take();
+            }
         }
         if note.get("stale_inputs").is_some() {
             visible["stale"] = json!(true);
         }
-        if let Some(pdf) = note.get("pdf") {
-            visible["pdf"] = pdf.clone();
-        }
         let bytes = visible["text"].as_str().map_or(0, str::len);
-        self.register(key, visible, bytes);
+        self.register(key, revision, visible, bytes);
     }
 
     // Explicit and pinned evidence already contains the selected text. For
     // Library turns keep only frozen metadata and load immutable bodies on demand.
     fn note(&self, db: Option<&Connection>, key: &str) -> Option<Value> {
-        let mut note = self.notes.get(key)?.clone();
+        let entry = self.notes.get(key)?;
+        let mut note = entry.data.clone();
+        note["key"] = json!(key);
+        note["revision"] = json!(entry.revision);
         if let Some(db) = db {
-            let text: String = db
-                .prepare_cached("SELECT body FROM revisions WHERE key=?1 AND revision=?2")
+            let (text, saved): (String, Option<String>) = db
+                .prepare_cached(
+                    "SELECT body,
+                     strftime('%Y-%m-%d %H:%M',coalesce(l.recorded_at,w.recorded_at),'localtime')
+                     FROM revisions LEFT JOIN revision_log l USING(key,revision)
+                     LEFT JOIN work_records w USING(key,revision) WHERE key=?1 AND revision=?2",
+                )
                 .ok()?
-                .query_row((key, note["revision"].as_i64()?), |r| r.get(0))
+                .query_row((key, entry.revision), |r| Ok((r.get(0)?, r.get(1)?)))
                 .ok()?;
             note["text"] = Value::String(text);
+            if let Some(saved) = saved {
+                note["saved_local"] = Value::String(saved);
+            }
         }
         Some(note)
     }
 
     pub fn revision(&self, key: &str) -> Option<i64> {
-        self.notes.get(key)?["revision"].as_i64()
+        Some(self.notes.get(key)?.revision)
     }
 
     fn candidates(
@@ -124,7 +138,7 @@ impl Scope {
             });
         }
         for (k, n) in &self.notes {
-            visit(k, n["text"].as_str().unwrap());
+            visit(k, n.data["text"].as_str().unwrap());
         }
         Ok(())
     }
@@ -172,8 +186,8 @@ impl Scope {
         let mut hits = Vec::new();
         for (_, key) in ranked.into_iter().skip(offset).take(SEARCH_LIMIT) {
             let n = &self.notes[&key];
-            let mut hit = json!({"key":key, "revision":n["revision"]});
-            if n.get("pdf").is_some()
+            let mut hit = json!({"key":key, "revision":n.revision});
+            if n.data.get("pdf").is_some()
                 && let Some((_, pages)) = sections(&self.note(db, &key)?)
             {
                 let matching: Vec<_> = pages
@@ -237,7 +251,9 @@ impl Scope {
                         note["revision"].as_i64().unwrap(),
                     );
                 }
-                json!({"notes":notes})
+                let mut result = json!({});
+                result["notes"] = Value::Array(notes);
+                result
             }
             _ => denied,
         }

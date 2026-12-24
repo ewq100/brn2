@@ -296,7 +296,9 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let mut inputs = Vec::new();
     let (base, edit) = match (command, rest) {
         ("search", []) => {
-            return Ok(json!({"matches":summary(open()?.search(key).map_err(storage)?)}));
+            let mut result = json!({});
+            result["matches"] = summary(open()?.search(key).map_err(storage)?);
+            return Ok(result);
         }
         ("inbox", []) => {
             let batch = inbox::sync(&mut open()?, Path::new(key))?;

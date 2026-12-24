@@ -232,6 +232,9 @@ impl Notes {
             PRIMARY KEY (key, revision),
             FOREIGN KEY (key, revision) REFERENCES revisions
         ) STRICT;
+        CREATE TEMP VIEW heads AS
+            SELECT key, max(revision) AS revision, max(rowid) AS last_save
+            FROM revisions GROUP BY key;
         CREATE TEMP VIEW inputs AS
             SELECT key, revision, input_key, input_revision AS used,
                    (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current,
@@ -481,7 +484,7 @@ impl Notes {
         if query.is_empty() {
             let mut stmt = self
                 .0
-                .prepare("SELECT key,max(revision) FROM revisions GROUP BY key ORDER BY key")?;
+                .prepare("SELECT key,revision FROM heads ORDER BY key")?;
             return Ok(stmt
                 .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<Result<_, _>>()?);
@@ -502,7 +505,9 @@ impl Notes {
 
     pub fn recent(&self) -> Result<Vec<(String, i64)>, Error> {
         let mut stmt = self.0.prepare(
-            "SELECT key, max(revision) FROM revisions GROUP BY key ORDER BY max(rowid) DESC LIMIT 10",
+            "SELECT key, revision FROM revisions r
+             WHERE revision = (SELECT max(revision) FROM revisions WHERE key=r.key)
+             ORDER BY rowid DESC LIMIT 10",
         )?;
         Ok(stmt
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
