@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Save a list of notes as a project from **Library ▾**. Resuming a chat
+  keeps its original list even after you edit or forget a project.
+  Small windows now get full-screen lists with clickable Back.
+
 - Fact checks flag a historical result if the article or its evidence
   changed, including during review. Instruction IDs for kept answers stay
   the same across dates when the instructions are unchanged.

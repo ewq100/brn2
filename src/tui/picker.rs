@@ -4,7 +4,14 @@ use ratatui::crossterm::event::KeyCode::{self, *};
 pub(super) enum Kind {
     Commands,
     ChatActions,
-    Scope,
+    Scope(Vec<super::projects::Choice>),
+    Members,
+    Project {
+        name: Option<String>,
+        keys: std::collections::BTreeSet<String>,
+    },
+    ProjectName(Vec<String>),
+    ForgetProject(String),
     Chats(Vec<(i64, Option<usize>)>),
     Documents,
     WorkNote(Vec<super::notes::work::Source>),
@@ -59,7 +66,7 @@ impl Picker {
                 actions.push(('9', "All saves in this change"));
             }
         }
-        if app.pending.is_none() && app.chat.history.selection.is_none() {
+        if app.pending.is_none() && app.chat.history.scope.keys().is_none() {
             actions.push((
                 '3',
                 if app.chat.catchup.is_some() {
@@ -343,6 +350,14 @@ impl Picker {
 
     pub fn refilter(&mut self, db: &super::Notes) -> Result<(), super::Failure> {
         self.selected = 0;
+        if matches!(self.kind, Kind::ProjectName(_)) {
+            self.entries[0].0 = if db.project(self.filter.text.trim()).is_ok() {
+                "Name taken · Choose another".into()
+            } else {
+                "Save and open".into()
+            };
+            return Ok(());
+        }
         let needle = self.filter.text.trim().to_lowercase();
         if let Kind::Chats(locations) = &mut self.kind {
             (*locations, self.entries) = if needle.is_empty() {

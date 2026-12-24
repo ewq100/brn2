@@ -24,11 +24,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         format!(" ◈ BRN  {} ", env!("CARGO_PKG_VERSION"))
     };
-    let scope = key_label(
-        &app.chat.scope(),
-        header.width,
-        if narrow { 34 } else { 55 },
-    );
+    let actions = if narrow { " Actions " } else { " ^P Actions " };
     let mode = if app.chat.history.temporary {
         "Temporary"
     } else {
@@ -38,12 +34,13 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Length(Span::raw(&brand).width() as u16),
         Min(1),
         Length(11),
-        Length(12),
+        Length(actions.len() as u16),
     ])
     .areas(header);
     frame.render_widget(Line::from(brand.fg(PAPER).bg(SKY).bold()), left);
     let folder = app.dir.file_name().unwrap_or_default().to_string_lossy();
-    let shown = format!("  {scope} ▾");
+    let scope = key_label(&app.chat.scope(), middle.width, 4);
+    let shown = format!(" {scope} ▾ ");
     let library = if !narrow && middle.width > Span::raw(&shown).width() as u16 + 10 {
         format!(
             "   /   {}",
@@ -66,7 +63,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         right,
     );
     app.targets.push((right, Target::Control('t')));
-    frame.render_widget(Line::from(" ^P Actions ".fg(LILAC).bold()), menu);
+    frame.render_widget(Line::from(actions.fg(LILAC).bold()), menu);
     app.targets.push((menu, Target::Control('p')));
 
     let checking = app.pending.is_some();
@@ -83,7 +80,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         if !checking {
             action("My work", Target::Key(F(2)), MINT);
-            if app.chat.history.selection.is_none() {
+            if app.chat.history.scope.keys().is_none() {
                 action(
                     if app.work.unseen {
                         "Catch up •"
@@ -203,8 +200,20 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             format!("Next send shares recent chat with {}", agent.name),
             GOLD,
         )
-    } else if let Some(keys) = &app.chat.history.selection {
-        (format!("Only  ·  {}", label(&keys.join("  ·  "))), SKY)
+    } else if let Some(keys) = app.chat.history.scope.keys() {
+        app.targets.push((status, Target::Control('o')));
+        let short = keys
+            .iter()
+            .take(6)
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        let all = format!("Only  ·  {}", label(&short));
+        if keys.len() > 6 || Span::raw(&all).width() + 2 > status.width.into() {
+            (format!("{} notes only  ·  View scope ▾", keys.len()), SKY)
+        } else {
+            (all, SKY)
+        }
     } else if app.chat.history.temporary {
         ("No BRN history · provider rules apply".into(), GOLD)
     } else if let Some(edit) = &app.chat.history.last_change {
@@ -310,7 +319,7 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
             ("Track a task", Target::Work(crate::tui::work::Action::Add)),
         ]
     } else {
-        let last = if app.chat.history.selection.is_none()
+        let last = if app.chat.history.scope.keys().is_none()
             && app.work.items.iter().any(|r| r.outstanding())
         {
             "What am I waiting for?"
@@ -319,7 +328,7 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         vec![
             ("What’s happening?", Target::Suggestion("What’s happening?")),
-            if app.chat.history.selection.is_none() {
+            if app.chat.history.scope.keys().is_none() {
                 ("What changed since I last checked?", Target::Key(F(3)))
             } else {
                 (
@@ -343,7 +352,7 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     if super::work::welcome(frame, app, area, at + 1) {
         return;
     }
-    if at + 1 < area.height && !empty && app.chat.history.selection.is_none() {
+    if at + 1 < area.height && !empty && app.chat.history.scope.keys().is_none() {
         let current = app
             .keys
             .iter()

@@ -77,7 +77,7 @@ fn byline(desk: &Desk, r: &Record) -> Line<'static> {
 }
 
 pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, at: u16) -> bool {
-    if app.chat.history.selection.is_some() || at + 2 >= area.height {
+    if app.chat.history.scope.keys().is_some() || at + 2 >= area.height {
         return false;
     }
     let visible = app

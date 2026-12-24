@@ -50,7 +50,8 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 work done KEY BASE [--on DATE] [--version REV] [--evidence KEY REV] [--note TEXT]
   brn2 work reopen|cancel KEY BASE [REASON]
   brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
-  brn2 chat AGENT [OPTIONS] [only KEY... | resume ID]  (macOS, saved locally, library scope by default)
+  brn2 project list | save NAME KEY... | forget NAME
+  brn2 chat AGENT [OPTIONS] [only KEY... | project NAME | resume ID]  (macOS, saved locally, library scope by default)
   brn2 chats [ID]  (list or read saved conversations)
   brn2 chats search TEXT  (find saved questions and answers on this Mac)
   brn2 keep ID TURN NAME  (save a cited answer as a new article, locally)
@@ -175,6 +176,16 @@ fn input_error(e: io::Error) -> Failure {
 fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let open = || Notes::open(dir).map_err(storage);
     match (command, args) {
+        ("project", [op]) if op == "list" => {
+            return Ok(json!({"projects":open()?.projects().map_err(storage)?}));
+        }
+        ("project", [op, name, keys @ ..]) if op == "save" => {
+            return Ok(json!(open()?.save_project(name, keys.to_vec())?));
+        }
+        ("project", [op, name]) if op == "forget" => {
+            open()?.forget_project(name)?;
+            return Ok(json!({"forgot":name}));
+        }
         ("chats", []) => {
             let chats = open()?
                 .conversations()
@@ -190,7 +201,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         ("chats", [id]) => {
             let chat = open()?.conversation(revision(id)?).map_err(storage)?;
             return Ok(
-                json!({"conversation":chat.id, "selection":chat.selection, "turns":chat.turns, "last_change":chat.last_change}),
+                json!({"conversation":chat.id, "selection":chat.scope.keys(), "project":chat.scope.project_name(), "turns":chat.turns, "last_change":chat.last_change}),
             );
         }
         #[cfg(target_os = "macos")]

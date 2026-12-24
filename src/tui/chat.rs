@@ -26,7 +26,7 @@ impl Chat {
         let Some(c) = &self.catchup else {
             return prompt;
         };
-        if self.history.selection.is_some() {
+        if self.history.scope.keys().is_some() {
             return prompt;
         }
         if let Some(item) = c.focus() {
@@ -89,7 +89,10 @@ impl Chat {
     }
 
     pub fn scope(&self) -> String {
-        match self.history.selection.as_deref() {
+        if let Some(name) = self.history.scope.project_name() {
+            return name.to_owned();
+        }
+        match self.history.scope.keys() {
             None => "Library".into(),
             Some([name]) => name.clone(),
             Some(keys) => format!("{} notes", keys.len()),
@@ -218,7 +221,7 @@ impl App<'_> {
         {
             let history = &self.chat.history;
             let prompt = self.chat.turn_prompt(text);
-            let selected = history.selection.clone();
+            let selected = history.scope.clone();
             self.chat.catchup = None;
             let agent = self.agent.clone();
             let dir = self.dir.to_owned();
@@ -229,7 +232,7 @@ impl App<'_> {
             self.chat.error.clear();
             self.started = Instant::now();
             self.pending = Some(std::thread::spawn(move || {
-                crate::conversation::answer(&dir, &agent, selected.as_deref(), &prompt, &progress)
+                crate::conversation::answer(&dir, &agent, selected.keys(), &prompt, &progress)
             }));
         }
         Ok(())
@@ -359,14 +362,7 @@ impl App<'_> {
                     _ => self.picker = Some(Picker::notes(Kind::Suggestions(indices), labels)),
                 }
             }
-            'o' => {
-                let mut options = vec!["All library notes".to_string()];
-                if !self.marked.is_empty() {
-                    options.push(format!("Marked only · {}", self.marked.len()));
-                }
-                options.extend(self.db.keys().map_err(storage)?);
-                self.picker = Some(Picker::notes(Kind::Scope, options));
-            }
+            'o' => self.pick_scope()?,
             't' if self.chat.history.turns.is_empty() => {
                 self.chat.history.temporary = !self.chat.history.temporary;
             }
@@ -380,7 +376,7 @@ impl App<'_> {
             }
             't' | 'd' => {
                 self.chat = Chat::new(Conversation {
-                    selection: chat.selection.clone(),
+                    scope: chat.scope.clone(),
                     temporary: chat.temporary ^ (c == 't'),
                     ..Conversation::default()
                 });
@@ -396,23 +392,5 @@ impl App<'_> {
             _ => {}
         }
         Ok(())
-    }
-
-    pub(super) fn set_scope(&mut self, at: usize, name: String) {
-        let selection = match at {
-            0 => None,
-            1 if !self.marked.is_empty() => Some(self.marked.keys().cloned().collect()),
-            _ => Some(vec![name]),
-        };
-        if self.chat.history.selection != selection {
-            let draft = std::mem::take(&mut self.chat.draft);
-            self.chat = Chat::new(Conversation {
-                selection,
-                temporary: self.chat.history.temporary,
-                ..Conversation::default()
-            });
-            self.chat.draft = draft;
-            self.notice = "New scope · starting fresh".into();
-        }
     }
 }

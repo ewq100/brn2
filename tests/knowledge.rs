@@ -713,6 +713,36 @@ fn unchanged_rechecks_the_article_and_its_sources_after_the_turn() {
 }
 
 #[test]
+fn resuming_a_project_uses_its_original_members_and_their_current_text() {
+    let w = Workspace::new();
+    w.run(&["save", "Desk", "0"], "Draft schedule [[Secret]]", 0);
+    w.run(&["save", "Secret", "0"], "Unrelated personal details", 0);
+    let name = "North pier";
+    let args = ["chat", "codex", "project", name];
+    w.run(&args, "When?", 4);
+    w.run(&["project", "save", name, "Desk"], "", 0);
+    let (_, turn, evidence) = simulate(&w, &args, &["Desk"], "Early [[Desk@1]]", 0, None);
+    assert!(turn.contains(name) && !turn.contains("Secret"));
+    assert!(evidence.contains("Draft schedule"));
+    w.run(&["project", "save", name, "Desk", "Secret"], "", 0);
+    w.run(&["save", "Desk", "1"], "Replacement schedule", 0);
+    let resume = ["chat", "codex", "resume", "1"];
+    let (reply, turn, evidence) = simulate(&w, &resume, &["Secret"], "Missing", 0, None);
+    assert!(evidence.contains("unavailable") && !turn.contains("Secret"));
+    assert_eq!(reply["opened"], json!([]));
+    let (_, _, evidence) = simulate(&w, &args, &["Secret"], "New chat", 0, None);
+    assert!(evidence.contains("Unrelated personal details"));
+    w.run(&["project", "forget", name], "", 0);
+    let (_, _, evidence) = simulate(&w, &resume, &["Desk"], "Now [[Desk@2]]", 0, None);
+    assert!(evidence.contains("Replacement schedule"));
+    let history = w.run(&["chats", "1"], "", 0);
+    assert_eq!(history["selection"], json!(["Desk"]));
+    assert_eq!(history["project"], name);
+    assert_eq!(history["turns"][0]["opened"][0]["revision"], 1);
+    assert_eq!(history["turns"][2]["opened"][0]["revision"], 2);
+}
+
+#[test]
 fn conversations_resume_after_recovery_and_never_become_evidence() {
     let w = Workspace::new();
     w.run(&["save", "Programme", "0"], "North Pier, 21:00", 0);

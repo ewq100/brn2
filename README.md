@@ -52,7 +52,7 @@ Start typing immediately or paste a draft. **What changed since I last
 checked?** opens [Catch up](#catch-up) locally. The other suggestions
 fill the prompt. **Enter** sends your draft to the displayed client. By default the client
 can **search and read all current notes and inspect PDF pages** in this
-library. **Ctrl+O** narrows the scope to one note or the notes you marked.
+library. **Ctrl+O** narrows the scope to a project, a note or the notes you marked.
 A change of scope starts a fresh conversation. The typed draft stays visible.
 
 Try “What’s happening?”, “When is the last ferry at North Pier?”, “What was
@@ -65,7 +65,7 @@ to return, then type another question.
 | --- | --- |
 | Enter / Ctrl+N | Send / insert a line break. A paste never sends. |
 | Tab | Switch between Codex and Kiro. The next send includes recent chat context. |
-| Ctrl+O | Choose library, a single note or the current marks. |
+| Ctrl+O | Choose Library, a project, a single note or the current marks. |
 | Ctrl+P | Browse conversation actions, including capture and import. |
 | Ctrl+E | Edit a document in this scope. Use End to reach the end of the question line. |
 | Ctrl+Q | Review a suggested edit or task. Choose one if there are several. |
@@ -106,6 +106,31 @@ To use several notes, press **Esc**, mark them with **Space**, then
 and each turn uses their current revisions. A single selected-note question
 with **a** also offers **f** to follow up in a temporary chat with that
 selection. Browsing a link or changing the library cursor never adds access.
+
+### Save a project
+
+Click **Library ▾** or press **Ctrl+O**. Choose **New project**, click
+notes to include them, then **Next**, give it a name and **Save and open**.
+You can type to filter the list. **Enter** toggles a note and **F5**
+continues. Any marks in the library start checked and stay unchanged.
+
+The name at the top shows the active scope. Open it to see **View notes
+in this chat**, **Edit project** or **Forget project**. A project is a
+shortcut to a list of notes. It neither moves the notes nor makes them
+private from Library questions. The selected client receives the project
+name and can read the listed notes. A link cannot expand access.
+
+Each saved chat keeps the list it started with. Resume reopens that list
+and reads current versions. To use a changed list, select the project
+again. Forgetting the project removes the shortcut and keeps your notes
+and conversations.
+
+```sh
+brn2 project save "North Pier" Programme "Port notice"
+brn2 project list
+printf 'When does the ferry leave?' | brn2 chat codex project "North Pier"
+brn2 project forget "North Pier"
+```
 
 ### Keep a useful answer
 

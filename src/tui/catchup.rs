@@ -98,7 +98,7 @@ impl CatchUp {
 
 impl App<'_> {
     fn show_changes(&mut self, period: Period) -> Result<(), Failure> {
-        if self.chat.history.selection.is_some() {
+        if self.chat.history.scope.keys().is_some() {
             self.notice = "Catch up is available in All library notes.".into();
             return Ok(());
         }

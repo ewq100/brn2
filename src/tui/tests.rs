@@ -748,11 +748,15 @@ fn narrow_pickers_keep_suffixes_and_choose_the_full_key() {
     save(&mut app.db, "Card", 0, &format!("[[{key}]]"), &[]);
     app.reload(None).unwrap();
     press(&mut app, &[Char('l')]);
-    assert!(draw(&mut app, 42, 10).contains("→ Link  outlook-7a…ment-pdf-3"));
+    let linked = draw(&mut app, 42, 10);
+    assert!(
+        linked.contains("→ Link  outlook-7ae9…ipment-pdf-3"),
+        "{linked}"
+    );
     press(&mut app, &[Esc, Char('a')]);
     control(&mut app, 'o');
     app.paste("monthly");
-    let compact = "outlook-7ae99d-…y-shipment-pdf-3";
+    let compact = "outlook-7ae99d-mo…hly-shipment-pdf-3";
     assert!(draw(&mut app, 42, 10).contains(compact));
     press(&mut app, &[Enter]);
     assert_eq!(app.scope(), ["Card", key]);
@@ -1584,7 +1588,7 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
     let mut db = Notes::open(dir.path()).unwrap();
     save(&mut db, "Port", 0, "22:40", &[]);
     let mut chat = notes::Conversation {
-        selection: Some(vec!["Port".into()]),
+        scope: notes::ChatScope::Notes(vec!["Port".into()]),
         ..Default::default()
     };
     for i in 0..27 {
@@ -1866,13 +1870,16 @@ fn conversation_citations_use_actual_opens_and_keep_the_draft() {
     control(&mut app, 'o');
     app.paste("Unopened");
     press(&mut app, &[Enter]);
-    assert_eq!(app.chat.history.selection, Some(vec!["Unopened".into()]));
+    assert_eq!(
+        app.chat.history.scope,
+        notes::ChatScope::Notes(vec!["Unopened".into()])
+    );
     assert!(app.chat.history.turns.is_empty());
     assert_eq!(app.chat.draft.text, "What was it before?");
     control(&mut app, 'u');
     control(&mut app, 'r');
     press(&mut app, &[Enter]);
-    assert!(app.chat.history.selection.is_none());
+    assert!(app.chat.history.scope.keys().is_none());
     assert_eq!(app.chat.history.turns.len(), 1);
     assert!(draw(&mut app, 90, 22).contains("Sources changed since the last answer"));
 }
@@ -1891,8 +1898,8 @@ fn switching_scope_and_temporary_mode_starts_fresh_without_relabeling_history() 
     control(&mut app, 'o');
     press(&mut app, &[Down, Enter]);
     assert_eq!(
-        app.chat.history.selection,
-        Some(vec!["Port".into(), "Programme".into()])
+        app.chat.history.scope,
+        notes::ChatScope::Notes(vec!["Port".into(), "Programme".into()])
     );
     app.db
         .remember(&mut app.chat.history, chat_exchange())
@@ -1905,7 +1912,7 @@ fn switching_scope_and_temporary_mode_starts_fresh_without_relabeling_history() 
         .unwrap();
     control(&mut app, 'o');
     press(&mut app, &[Enter]);
-    assert!(app.chat.history.selection.is_none());
+    assert!(app.chat.history.scope.keys().is_none());
     assert!(app.chat.history.temporary && app.chat.history.turns.is_empty());
     assert_eq!(app.db.conversations().unwrap().len(), 1);
     control(&mut app, 'r');
@@ -1967,7 +1974,10 @@ fn a_library_answer_can_continue_without_widening_or_saving_the_selection() {
     press(&mut app, &[Char('g')]);
     click_text(&mut app, "Follow up");
     assert!(app.page == Page::Chat);
-    assert_eq!(app.chat.history.selection, Some(vec!["Port".into()]));
+    assert_eq!(
+        app.chat.history.scope,
+        notes::ChatScope::Notes(vec!["Port".into()])
+    );
     assert!(app.chat.history.temporary);
     let first = &app.chat.history.turns[0];
     assert_eq!(first.question, "When?");
@@ -2213,7 +2223,7 @@ fn a_local_passage_edit_keeps_the_article_sources_and_undo_restores_the_original
         )
         .unwrap();
     app.open_chat();
-    app.chat.history.selection = Some(vec!["Plan".into()]);
+    app.chat.history.scope = notes::ChatScope::Notes(vec!["Plan".into()]);
     control(&mut app, 'e');
     press(&mut app, &[Enter, Enter, Home]);
     app.paste("Last ");
@@ -2268,7 +2278,7 @@ fn the_edit_picker_prioritizes_opened_documents_and_excludes_originals_and_out_o
         )
         .unwrap();
     app.open_chat();
-    app.chat.history.selection = Some(vec![
+    app.chat.history.scope = notes::ChatScope::Notes(vec![
         "Mail".into(),
         "Other".into(),
         "Scan".into(),
@@ -2283,7 +2293,7 @@ fn the_edit_picker_prioritizes_opened_documents_and_excludes_originals_and_out_o
         app.choose_passage(key.into(), Some(1)).unwrap();
         assert!(app.picker.is_none() && app.review.is_none());
     }
-    app.chat.history.selection = Some(vec!["Mail".into(), "Scan".into()]);
+    app.chat.history.scope = notes::ChatScope::Notes(vec!["Mail".into(), "Scan".into()]);
     control(&mut app, 'e');
     assert!(app.picker.is_none() && app.notice.contains("editable"));
 }
@@ -2851,7 +2861,7 @@ fn compact_catch_up_works_by_keyboard_and_cannot_clear_a_different_scope() {
     press(&mut app, &[Left, Left, F(4)]);
     assert!(draw(&mut app, 42, 10).contains("You're caught up"));
     press(&mut app, &[F(6), Esc]);
-    app.set_scope(1, "Agenda-0".into());
+    app.set_scope(notes::ChatScope::Notes(vec!["Agenda-0".into()]));
     press(&mut app, &[F(3)]);
     let screen = draw(&mut app, 90, 22);
     assert!(!screen.contains("Agenda-14"));
@@ -2922,7 +2932,7 @@ fn a_catch_up_question_can_refer_to_the_visible_change_without_sending_the_old_t
     let prompt = app.chat.turn_prompt("What was saved here?");
     assert!(prompt.contains("local saves on") && prompt.contains("Programme"));
     app.paste("What changed?");
-    app.set_scope(1, "Other".into());
+    app.set_scope(notes::ChatScope::Notes(vec!["Other".into()]));
     let prompt = app.chat.turn_prompt(&app.chat.draft.text);
     assert!(!prompt.contains("Programme") && !prompt.contains("local saves on"));
     assert!(prompt.contains("What changed?"));
@@ -3000,4 +3010,62 @@ fn quoting_a_change_is_an_explicit_editable_draft_and_never_opens_or_sends_anoth
         app.db.catch_up(notes::catchup::Period::New).unwrap().items[0].saves,
         2
     );
+}
+
+#[test]
+fn build_edit_and_forget_a_project_from_the_question_without_losing_a_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    for key in ["Desk", "Permit", "Personal"] {
+        save(&mut app.db, key, 0, "Demo", &[]);
+    }
+    app.open_chat();
+    app.paste("What changed?");
+    click_text(&mut app, "Library ▾");
+    click_text(&mut app, "New project");
+    click_text(&mut app, "Desk");
+    click_text(&mut app, "Permit");
+    assert!(draw(&mut app, 42, 10).contains("2 selected"));
+    click_text(&mut app, "Next");
+    app.paste("Pier");
+    click_text(&mut app, "Save and open");
+    assert_eq!(app.chat.scope(), "Pier");
+    assert!(app.chat.history.allows("Permit") && !app.chat.history.allows("Personal"));
+    assert_eq!(app.chat.draft.text, "What changed?");
+    assert!(app.marked.is_empty());
+    assert!(app.db.conversations().unwrap().is_empty());
+    assert!(draw(&mut app, 42, 10).contains("Pier"));
+    control(&mut app, 'o');
+    click_text(&mut app, "Edit project");
+    click_text(&mut app, "Permit");
+    press(&mut app, &[Esc]);
+    assert!(app.chat.history.allows("Permit"));
+    assert_eq!(app.db.project("Pier").unwrap().keys.len(), 2);
+    control(&mut app, 't');
+    control(&mut app, 'o');
+    click_text(&mut app, "Edit project");
+    click_text(&mut app, "Permit");
+    click_text(&mut app, "Save");
+    assert!(!app.chat.history.allows("Permit"));
+    assert!(app.chat.history.temporary);
+    drop(app);
+    let mut app = App::open(dir.path()).unwrap();
+    app.open_chat();
+    control(&mut app, 'o');
+    app.paste("Pier");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.chat.scope(), "Pier");
+    assert_eq!(app.db.project("Pier").unwrap().keys, ["Desk"]);
+    control(&mut app, 'o');
+    click_text(&mut app, "View notes in this chat");
+    let menu = draw(&mut app, 42, 10);
+    assert!(menu.contains("Desk") && !menu.contains("Personal"));
+    click_text(&mut app, "Esc Back");
+    assert!(app.picker.is_none());
+    control(&mut app, 'o');
+    click_text(&mut app, "Forget project");
+    click_text(&mut app, "Keep notes");
+    assert!(app.db.projects().unwrap().is_empty());
+    assert!(app.chat.history.allows("Desk") && !app.chat.history.allows("Personal"));
+    assert_eq!(app.db.keys().unwrap().len(), 3);
 }

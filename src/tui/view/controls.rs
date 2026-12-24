@@ -505,14 +505,18 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
 
 pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let picker = app.picker.as_ref().unwrap();
-    let width = (area.width - 4).min(68);
-    let height = (area.height - 2).min(16);
-    let popup = Rect::new(
-        (area.width - width) / 2,
-        (area.height - height) / 3,
-        width,
-        height,
-    );
+    let popup = if area.width < 52 || area.height < 13 {
+        area
+    } else {
+        let width = (area.width - 4).min(68);
+        let height = (area.height - 2).min(16);
+        Rect::new(
+            (area.width - width) / 2,
+            (area.height - height) / 3,
+            width,
+            height,
+        )
+    };
     app.targets.clear();
     let caption = match picker.kind {
         Kind::Commands => "Commands",
@@ -535,7 +539,11 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::FindWork(_) => "Find work",
         Kind::Passages { .. } => "Choose a passage",
         Kind::Suggestions(_) => "Review a suggestion",
-        Kind::Scope => "Scope · changing starts fresh",
+        Kind::Scope(_) => "Scope · changing starts fresh",
+        Kind::Members => "Only these notes · Open to read",
+        Kind::Project { .. } => "Choose notes",
+        Kind::ProjectName(_) => "Name this project",
+        Kind::ForgetProject(_) => "Forget project?",
         Kind::Open => "Open note",
         Kind::Evidence => "Toggle evidence",
         Kind::Links(_) if app.in_work() => "Documents & evidence",
@@ -546,31 +554,48 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     let count = picker.matches.len();
     let empty_links = matches!(&picker.kind, Kind::Links(links) if links.is_empty());
-    let hint = if count == 0 {
-        " Esc Back ".fg(MUTED)
-    } else if picker
-        .link_at(picker.selected)
-        .is_some_and(|link| !links::available(link))
-    {
-        " Unavailable   ↑↓ Move   Esc Back ".fg(GOLD)
-    } else {
-        " ↑↓ Move   Enter Select   Esc Back ".fg(MUTED)
+    let badge = match &picker.kind {
+        Kind::Project { keys, .. } => format!("{} selected", keys.len()),
+        Kind::ProjectName(_) | Kind::ForgetProject(_) => String::new(),
+        _ => count.to_string(),
     };
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(SKY)
         .bg(RAIL)
         .title(format!(" {caption} ").bold().fg(SKY))
-        .title(Line::from(format!(" {count} ").fg(MUTED)).right_aligned())
-        .title_bottom(hint);
+        .title(Line::from(format!(" {badge} ").fg(MUTED)).right_aligned());
     frame.render_widget(Clear, popup);
     frame.render_widget(block, popup);
     let inner = inset(popup, 2, 1);
+    let foot = Rect::new(inner.x, popup.bottom() - 1, inner.width, 1);
+    let mut actions = vec![];
+    if let Kind::Project { name, keys } = &picker.kind {
+        if count > 0 {
+            actions.push(("Enter", "Toggle", Target::Key(Enter)));
+        }
+        if !keys.is_empty() {
+            let next = if name.is_some() { "Save" } else { "Next" };
+            actions.push(("F5", next, Target::Key(F(5))));
+        }
+    } else if count > 0 {
+        if count > 1 {
+            actions.push(("↓", "Next", Target::Key(Down)));
+        }
+        if picker.link_at(picker.selected).is_none_or(links::available) {
+            actions.push(("Enter", "Select", Target::Key(Enter)));
+        }
+    }
+    actions.push(("Esc", "Back", Target::Key(Esc)));
+    frame.render_widget(Clear, foot);
+    hints(frame, &mut app.targets, foot, SKY, actions);
     frame.render_widget(Line::from("› ".fg(SKY).bold()), row(inner, 0));
     let field = Rect::new(inner.x + 2, inner.y, inner.width - 2, 1);
     let (rows, at, col) = picker.filter.rows(field.width.into());
     let text = &picker.filter.text[rows[at].clone()];
-    let value = if picker.filter.text.is_empty() && matches!(picker.kind, Kind::Chats(_)) {
+    let value = if picker.filter.text.is_empty() && matches!(picker.kind, Kind::ProjectName(_)) {
+        "Project name…".fg(MUTED)
+    } else if picker.filter.text.is_empty() && matches!(picker.kind, Kind::Chats(_)) {
         "Search questions and answers…".fg(MUTED)
     } else if picker.filter.text.is_empty() {
         "Type to filter…".fg(MUTED)
@@ -604,7 +629,11 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         frame.render_widget(Line::from(empty.fg(MUTED)), row(inner, 2));
     }
-    let scope = app.scope();
+    let scope = if matches!(picker.kind, Kind::Evidence) {
+        app.scope()
+    } else {
+        vec![]
+    };
     for index in offset..count.min(offset + visible) {
         let rect = row(inner, (index - offset + 2) as u16);
         let (name, key) = picker.entry(index).unwrap();
@@ -655,7 +684,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             frame.render_widget(Line::from(status.fg(ink)).right_aligned(), right);
             continue;
         }
-        let icon = if matches!(picker.kind, Kind::Evidence) && scope.contains(name) {
+        let icon = if let Kind::Project { keys, .. } = &picker.kind {
+            if keys.contains(name) { "✓ " } else { "○ " }
+        } else if scope.contains(name) {
             "◆ "
         } else if selected {
             "› "

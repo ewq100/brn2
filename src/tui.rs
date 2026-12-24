@@ -9,6 +9,7 @@ mod links;
 mod picker;
 #[cfg(target_os = "macos")]
 mod preview;
+mod projects;
 mod review;
 use crate::text as search;
 mod view;
@@ -503,7 +504,43 @@ impl<'a> App<'a> {
             Kind::Changes => {
                 self.catch_action(catchup::Action::Inspect(picker.matches[picker.selected]))?
             }
-            Kind::Scope => self.set_scope(picker.matches[picker.selected], name),
+            Kind::Scope(mut choices) => {
+                let i = picker.matches[picker.selected];
+                if i < choices.len() {
+                    self.choose_scope(choices.swap_remove(i))?;
+                } else {
+                    self.set_scope(notes::ChatScope::Notes(vec![name]));
+                }
+            }
+            Kind::Members => {
+                let mut link = self.opened_link(&name, 1)?;
+                link.revision = link.current;
+                self.follow(link)?;
+            }
+            Kind::Project { .. } => {
+                let mut picker = picker;
+                if let Kind::Project { keys, .. } = &mut picker.kind
+                    && !keys.remove(&name)
+                {
+                    keys.insert(name);
+                }
+                self.picker = Some(picker);
+            }
+            Kind::ProjectName(ref keys) => {
+                let name = picker.filter.text.trim();
+                if name.is_empty() || self.db.project(name).is_ok() {
+                    self.picker = Some(picker);
+                } else {
+                    let project = self.db.save_project(name, keys.clone())?;
+                    self.set_scope(notes::ChatScope::Project(project));
+                }
+            }
+            Kind::ForgetProject(project) => {
+                if picker.matches[picker.selected] == 1 {
+                    self.db.forget_project(&project)?;
+                    self.notice = "Name removed · Chat scope unchanged".into();
+                }
+            }
             Kind::Documents => self.choose_passage(name, None)?,
             Kind::WorkNote(sources) => {
                 self.choose_work_note(sources[picker.matches[picker.selected]].clone(), name)
@@ -701,6 +738,10 @@ impl<'a> App<'a> {
         let mut code = key.code;
         if let Some(picker) = &mut self.picker {
             match code {
+                F(5) if matches!(picker.kind, Kind::Project { .. }) => {
+                    self.finish_project()?;
+                    return Ok(None);
+                }
                 Enter => {
                     let Some(chosen) = self.choose()? else {
                         return Ok(None);

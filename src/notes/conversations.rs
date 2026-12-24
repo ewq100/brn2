@@ -47,9 +47,7 @@ impl Exchange {
 #[derive(Default)]
 pub struct Conversation {
     pub id: Option<i64>,
-    // None grants read-only library discovery. An explicit selection stays
-    // restricted even after a restart or if another note appears in the inbox.
-    pub selection: Option<Vec<String>>,
+    pub scope: super::ChatScope,
     pub turns: Vec<Exchange>,
     pub temporary: bool,
     pub last_change: Option<super::Change>,
@@ -62,7 +60,7 @@ pub struct Match {
     pub preview: String,
 }
 
-fn invalid(e: serde_json::Error) -> rusqlite::Error {
+pub(super) fn invalid(e: serde_json::Error) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(1, rusqlite::types::Type::Text, Box::new(e))
 }
 
@@ -142,7 +140,7 @@ impl Notes {
         }
         Ok(Conversation {
             id: Some(id),
-            selection: serde_json::from_str(&scope).map_err(invalid)?,
+            scope: serde_json::from_str(&scope).map_err(invalid)?,
             turns,
             last_change,
             temporary: false,
@@ -160,7 +158,7 @@ impl Notes {
             return Ok(());
         }
         let item = serde_json::to_string(chat.turns.last().unwrap()).unwrap();
-        let scope = serde_json::to_string(&chat.selection).unwrap();
+        let scope = serde_json::to_string(&chat.scope).unwrap();
         if let Some(id) = chat.id {
             let count = self.0.execute(
                 "UPDATE conversations SET updated = datetime('now'),

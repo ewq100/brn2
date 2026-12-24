@@ -39,8 +39,8 @@ fn invalid(message: &str) -> Failure {
 
 impl Conversation {
     pub fn allows(&self, key: &str) -> bool {
-        self.selection
-            .as_ref()
+        self.scope
+            .keys()
             .is_none_or(|keys| keys.iter().any(|k| k == key))
     }
 

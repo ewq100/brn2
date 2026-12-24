@@ -77,8 +77,11 @@ Sign in through the official Codex or Kiro client to send a question.
 **Tab** changes the client. **Enter** sends. The default **Library**
 scope allows that client
 to search and read all current notes and inspect PDF pages. **Ctrl+O**
-can limit access to one note or the notes marked in the library.
-Changing scope starts fresh.
+can limit access to one note or the notes marked in the library. Click
+**Library ▾** → **New project**, select **Programme** and **Port notice**,
+then click **Next** and name it. Choose **Save and open**. A project
+remembers the list. Earlier chats keep their own lists. Choose **All
+library notes** to return to the whole library. A scope change starts fresh.
 
 Try “When is the last ferry?”, “What was it before?” and “Could we do
 20:45?” Click a citation or use **Ctrl+L** and **Enter**. Try **Find here**

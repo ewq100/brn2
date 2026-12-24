@@ -395,7 +395,7 @@ impl App<'_> {
             && let Ok(exchange) = crate::conversation::completed(q.input.text, reply)
         {
             response.follow_up = Some(notes::Conversation {
-                selection: Some(q.scope),
+                scope: notes::ChatScope::Notes(q.scope),
                 temporary: true,
                 turns: vec![exchange],
                 ..Default::default()

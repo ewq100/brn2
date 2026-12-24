@@ -8,9 +8,11 @@ mod changes;
 mod conversations;
 mod evidence;
 mod links;
+mod projects;
 pub mod work;
 pub use changes::{Change, Proposal};
 pub use conversations::{Conversation, Exchange};
+pub use projects::{ChatScope, Project};
 
 #[derive(Debug)]
 pub enum Error {
@@ -171,6 +173,9 @@ impl Notes {
         ) STRICT;
         CREATE TABLE IF NOT EXISTS agent_settings (
             agent TEXT PRIMARY KEY, model TEXT NOT NULL, effort TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS projects (
+            name TEXT PRIMARY KEY, keys TEXT NOT NULL CHECK(json_type(keys) = 'array')
         ) STRICT;
         CREATE TABLE IF NOT EXISTS conversations (
             id INTEGER PRIMARY KEY,
