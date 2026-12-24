@@ -259,35 +259,40 @@ impl<'a> App<'a> {
     fn reload(&mut self, prefer: Option<&str>) -> Result<(), Failure> {
         self.work.reload(&self.db, None)?;
         self.inbox_changed = false;
-        let (mut keys, count) = if let Some(q) = &self.query {
-            (self.db.search(q)?.into_iter().map(|(k, _)| k).collect(), 0)
-        } else {
-            let mut keys: Vec<_> = self.db.attention()?.into_keys().map(|(k, _)| k).collect();
-            let count = keys.len();
-            for (key, _) in self.db.recent()? {
-                if !keys.contains(&key) {
-                    keys.push(key);
-                }
+        if let Some(q) = &self.query {
+            let hits = self.db.search(q)?;
+            let index = prefer.map_or(Some(0), |key| hits.iter().position(|(k, _)| k == key));
+            if let Some(index) = index {
+                self.keys = hits.into_iter().map(|(key, _)| key).collect();
+                self.attention = 0;
+                self.recent = 0;
+                self.brief = None;
+                return self.select(index);
             }
-            (keys, count)
-        };
-        self.recent = keys.len() - count;
-        self.brief = if self.query.is_some() {
-            None
-        } else {
-            match self.db.read("brief", None) {
-                Ok(note) => {
-                    if !keys.iter().any(|key| key == "brief") {
-                        keys.push("brief".into());
-                    }
-                    Some(note.text)
-                }
-                Err(notes::Error::Missing) => None,
-                Err(e) => return Err(e.into()),
+            self.query = None;
+            self.notice = "Search cleared to keep the updated note open".into();
+        }
+        let mut keys: Vec<_> = self.db.attention()?.into_keys().map(|(k, _)| k).collect();
+        self.attention = keys.len();
+        for (key, _) in self.db.recent()? {
+            if !keys.contains(&key) {
+                keys.push(key);
             }
-        };
+        }
+        self.recent = keys.len() - self.attention;
+        // Incoming files can displace an open note from Recent. Keep it
+        // reachable alongside the brief without changing the recent count.
+        if let Some(key) = prefer
+            && !keys.iter().any(|k| k == key)
+            && !matches!(self.db.latest(key), Err(notes::Error::Missing))
+        {
+            keys.push(key.to_owned());
+        }
+        self.brief = self.db.brief_preview()?;
+        if self.brief.is_some() && !keys.iter().any(|key| key == "brief") {
+            keys.push("brief".into());
+        }
         self.keys = keys;
-        self.attention = count;
         let index = prefer
             .and_then(|key| self.keys.iter().position(|k| k == key))
             .unwrap_or(0);

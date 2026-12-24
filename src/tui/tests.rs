@@ -1163,6 +1163,47 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
 }
 
 #[test]
+fn reload_keeps_the_open_note_after_new_arrivals_or_a_changed_search_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    save(&mut app.db, "Treasury", 0, "Alpha", &[]);
+    press(&mut app, &[Char('R')]);
+    for i in 0..14 {
+        save(
+            &mut app.db,
+            &format!("Arrival-{i:02}"),
+            0,
+            "Recently saved",
+            &[],
+        );
+    }
+    press(&mut app, &[Char('R')]);
+    assert_eq!(app.key(), Some("Treasury"));
+    let screen = draw(&mut app, 105, 32);
+    assert!(
+        screen.contains("Alpha") && screen.contains("RECENT  10"),
+        "{screen}"
+    );
+    press(&mut app, &[Char('/')]);
+    app.paste("Alpha");
+    press(&mut app, &[Enter]);
+    save(&mut app.db, "Treasury", 1, "Corrected", &[]);
+    save(&mut app.db, "Other", 0, "New Alpha", &[]);
+    press(&mut app, &[Char('R')]);
+    assert_eq!(app.key(), Some("Treasury"));
+    assert!(app.query.is_none());
+    assert_eq!(app.note.as_ref().unwrap().text, "Corrected");
+    press(&mut app, &[Char('/'), Enter, End]);
+    let last = draw(&mut app, 96, 13);
+    assert!(
+        last.contains("Treasury") && last.contains("16 / 16"),
+        "{last}"
+    );
+    click_text(&mut app, "Arrival-12");
+    assert_eq!(app.key(), Some("Arrival-12"));
+}
+
+#[test]
 fn home_keeps_an_older_brief_after_all_ten_recent_notes() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = Notes::open(dir.path()).unwrap();

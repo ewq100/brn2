@@ -395,7 +395,9 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         rows.push((" No notes".fg(MUTED).into(), None));
     }
     let mut selected = 0;
-    for (i, key) in app.keys.iter().enumerate() {
+    let height = usize::from(area.height);
+    let start = (app.index + 1).saturating_sub(height);
+    for (i, key) in app.keys.iter().enumerate().skip(start).take(height) {
         if i == app.attention && app.query.is_none() && app.recent > 0 {
             rows.push((Line::default(), None));
             rows.push((
@@ -410,16 +412,13 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
             " ▸ ".fg(SKY)
         } else if i < app.attention {
             " ! ".fg(GOLD)
-        } else if app.query.is_none() && i == app.attention + app.recent {
+        } else if app.query.is_none() && i >= app.attention + app.recent {
             " ◇ ".fg(LILAC)
         } else {
             " · ".fg(MUTED)
         };
-        let name = if let Some(task) = app
-            .work
-            .items
-            .iter()
-            .find(|r| &r.key == key && r.key.starts_with("Work-"))
+        let name = if key.starts_with("Work-")
+            && let Some(task) = app.work.items.iter().find(|r| &r.key == key)
         {
             let mark = match task.status {
                 crate::notes::work::Status::Done => "✓",

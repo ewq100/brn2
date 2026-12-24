@@ -525,6 +525,12 @@ impl Notes {
             .collect())
     }
 
+    pub fn brief_preview(&self) -> Result<Option<String>, Error> {
+        Ok(self.0.prepare_cached(
+            "SELECT substr(body,1,1024) FROM revisions WHERE key='brief' ORDER BY revision DESC LIMIT 1",
+        )?.query_row([], |r| r.get(0)).optional()?)
+    }
+
     pub fn recent(&self) -> Result<Vec<(String, i64)>, Error> {
         let mut stmt = self.0.prepare(
             "SELECT key, revision FROM revisions r

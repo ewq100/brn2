@@ -13,6 +13,9 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Reload keeps the open note even if newer arrivals fill Recent or an
+  edit removes a search match. Long results draw just the visible rows.
+
 - **Include originals** in Check facts follows summaries to the exact
   records and pages they used. Inspect the longer list before sending.
   The command line offers the same check with `fact-check … --trace`.
