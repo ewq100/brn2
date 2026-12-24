@@ -53,6 +53,12 @@ pub struct Conversation {
     pub last_change: Option<super::Change>,
 }
 
+#[derive(Deserialize)]
+pub struct Pair {
+    pub question: String,
+    pub answer: String,
+}
+
 #[derive(Serialize)]
 pub struct Match {
     pub id: i64,
@@ -67,17 +73,40 @@ pub(super) fn invalid(e: serde_json::Error) -> rusqlite::Error {
 impl Notes {
     // Decode one conversation at a time. Search only what the owner typed
     // and the agent answered, never model settings, warnings or linked notes.
-    pub fn recall(&self, query: &str) -> Result<Vec<Match>, Error> {
-        #[derive(Deserialize)]
-        struct Pair {
-            question: String,
-            answer: String,
-        }
+    pub fn recall(
+        &self,
+        query: &str,
+        scope: Option<&super::ChatScope>,
+    ) -> Result<Vec<Match>, Error> {
         let needle = query.trim().to_lowercase();
-        let mut stmt = self
-            .0
-            .prepare("SELECT id,turns FROM conversations ORDER BY updated DESC,id DESC")?;
-        let mut rows = stmt.query([])?;
+        let scope = scope.map(|scope| serde_json::to_string(scope).unwrap());
+        if needle.is_empty() {
+            let mut stmt = self.0.prepare(
+                "SELECT id, json_array_length(turns),
+                   CASE WHEN ?1 IS NOT NULL THEN json_extract(turns, '$[#-1].question')
+                     ELSE strftime('%m-%d %H:%M', updated, 'localtime') || '  ' ||
+                       json_extract(turns, '$[0].question') ||
+                       CASE WHEN json_array_length(turns) > 1
+                         THEN '  ·  ' || json_extract(turns, '$[#-1].question') ELSE '' END
+                   END
+                 FROM conversations WHERE ?1 IS NULL OR scope=?1
+                 ORDER BY updated DESC,id DESC",
+            )?;
+            return Ok(stmt
+                .query_map([scope], |r| {
+                    Ok(Match {
+                        id: r.get(0)?,
+                        turn: r.get::<_, u32>(1)? as usize,
+                        preview: r.get(2)?,
+                    })
+                })?
+                .collect::<Result<_, _>>()?);
+        }
+        let mut stmt = self.0.prepare(
+            "SELECT id,turns FROM conversations WHERE ?1 IS NULL OR scope=?1
+             ORDER BY updated DESC,id DESC",
+        )?;
+        let mut rows = stmt.query([scope])?;
         let mut matches = Vec::new();
         while let Some(row) = rows.next()? {
             let id = row.get(0)?;
@@ -100,17 +129,29 @@ impl Notes {
         Ok(matches)
     }
 
-    pub fn conversations(&self) -> Result<Vec<(i64, String)>, Error> {
-        let mut stmt = self.0.prepare(
-            "SELECT id, strftime('%m-%d %H:%M', updated, 'localtime') || '  ' ||
-               json_extract(turns, '$[0].question') ||
-               CASE WHEN json_array_length(turns) > 1
-                 THEN '  ·  ' || json_extract(turns, '$[#-1].question') ELSE '' END
-             FROM conversations ORDER BY updated DESC, id DESC",
-        )?;
-        Ok(stmt
-            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
-            .collect::<Result<_, _>>()?)
+    pub fn recall_pair(
+        &self,
+        id: i64,
+        turn: usize,
+        scope: &super::ChatScope,
+    ) -> Result<Option<Pair>, Error> {
+        // Fetch just the selected exchange. Recheck scope at the point of use.
+        let pair: Option<String> = self
+            .0
+            .query_row(
+                "SELECT json_extract(turns,?3) FROM conversations WHERE id=?1 AND scope=?2",
+                rusqlite::params![
+                    id,
+                    serde_json::to_string(scope).unwrap(),
+                    format!("$[{turn}]")
+                ],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        Ok(pair
+            .map(|p| serde_json::from_str(&p).map_err(invalid))
+            .transpose()?)
     }
 
     pub fn conversation(&self, id: i64) -> Result<Conversation, Error> {
@@ -211,7 +252,7 @@ mod tests {
         };
         db.remember(&mut private, exchange("In memory")).unwrap();
         assert_eq!(private.turns[0].question, "In memory");
-        assert!(db.conversations().unwrap().is_empty());
+        assert!(db.recall("", None).unwrap().is_empty());
         let mut left = Conversation::default();
         db.remember(&mut left, exchange("Start")).unwrap();
         let mut right = db.conversation(left.id.unwrap()).unwrap();
@@ -222,7 +263,7 @@ mod tests {
         ));
         let mut reopened = Notes::open(home.path()).unwrap();
         let saved = reopened.conversation(left.id.unwrap()).unwrap();
-        let title = &reopened.conversations().unwrap()[0].1;
+        let title = &reopened.recall("", None).unwrap()[0].preview;
         assert!(title.contains("Start") && title.contains("First edit"));
         assert_eq!(saved.turns.len(), 2);
         assert_eq!(saved.turns[1].question, "First edit");

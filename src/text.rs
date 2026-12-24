@@ -75,3 +75,17 @@ pub fn excerpt(text: &str, needle: &str, before: usize, after: usize) -> Option<
     }
     Some(result)
 }
+
+// Local quotations and context sent to clients use the same excerpts.
+pub fn passage(text: &str, needle: Option<&str>) -> String {
+    if let Some(hit) = needle.and_then(|s| excerpt(text, s, 160, 440)) {
+        return hit;
+    }
+    let mut chars = text.char_indices();
+    match (chars.nth(300), chars.nth_back(299)) {
+        (Some((head, _)), Some((tail, _))) => {
+            format!("{} […] {}", &text[..head], &text[tail..])
+        }
+        _ => text.to_owned(),
+    }
+}

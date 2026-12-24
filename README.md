@@ -77,7 +77,7 @@ to return, then type another question.
 | Ctrl+G / Ctrl+Y | Preview the last reply’s inspected images / copy its Markdown on Mac. |
 | PgUp / PgDn / Ctrl+B | Scroll the conversation / return to the latest reply. |
 | Ctrl+X | Stop an active turn. Incomplete replies stay out of history. |
-| Ctrl+R / Ctrl+D | Search or resume saved conversations / start fresh in the same scope. |
+| Ctrl+R / Ctrl+D | Resume a chat or quote one in a draft / start fresh in the same scope. |
 | Ctrl+T | Start a temporary chat, or switch back to a fresh saved chat. |
 | Esc / Q | Go to the library / return from the library with your draft intact. |
 | Ctrl+C | Quit. Repeat to discard an unsent question. |
@@ -100,6 +100,14 @@ match to return to that exchange in its original scope. **Copy**, **Sources**
 and inspected pages now refer to that answer. Your next question includes
 excerpts of the selected exchange, even in a long conversation. Click
 **Latest** to clear that focus and keep your draft. Searching stays local.
+
+Already typing? **Resume** becomes **Recall**. Choose an earlier exchange
+to add an editable quote below your question. Only saved conversations
+with the same scope appear, including the same project name and note list.
+**Remove quote** or **Ctrl+R** takes an intact quote off the end of the draft.
+Changing scope does this too. After you edit the quote, it counts as draft
+text. Check the draft before sending. BRN asks the agent to check current
+sources when you refer to an earlier answer.
 
 To use several notes, press **Esc**, mark them with **Space**, then
 **Q**, **Ctrl+O** and choose **Marked only**. The allowed names stay fixed,

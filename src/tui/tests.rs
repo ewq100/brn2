@@ -1701,7 +1701,7 @@ fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_d
     assert_eq!(app.chat.draft.text, "Unsent follow-up");
     assert_eq!(app.chat.history.turns[0].answer, "Ferry 22:40 [[Port@1]]");
     let mut db = Notes::open(dir.path()).unwrap();
-    assert!(db.conversations().unwrap().is_empty());
+    assert!(db.recall("", None).unwrap().is_empty());
     let note = db.read("Ferry time", None).unwrap();
     assert_eq!(note.text, "# Ferry time\n\nLast Ferry 22:40 [[Port@1]]");
     assert_eq!(note.inputs[0].pages, [3]);
@@ -1816,6 +1816,74 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
     assert!(app.next_page().is_none());
     #[cfg(target_os = "macos")]
     assert!(!app.chat.turn_prompt("Why?").contains("Saffron"));
+}
+
+#[test]
+fn recall_into_a_draft_uses_only_the_same_project_and_never_switches_chats() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let scope = |name: &str, keys: &[&str]| {
+        notes::ChatScope::Project(notes::Project {
+            name: name.into(),
+            keys: keys.iter().map(|k| k.to_string()).collect(),
+        })
+    };
+    let current = scope("North", &["Port"]);
+    for (from, answer) in [
+        (
+            current.clone(),
+            format!("{} Saffron gate [[Port@1]]", "very long ".repeat(600)),
+        ),
+        (scope("South", &["Port"]), "Saffron other project".into()),
+        (
+            scope("North", &["Port", "New"]),
+            "Saffron changed list".into(),
+        ),
+        (notes::ChatScope::Library, "Saffron whole library".into()),
+    ] {
+        let mut history = notes::Conversation {
+            scope: from,
+            ..Default::default()
+        };
+        let mut earlier = chat_exchange();
+        earlier.answer = answer;
+        app.db.remember(&mut history, earlier).unwrap();
+        app.db.remember(&mut history, chat_exchange()).unwrap();
+    }
+    app.set_scope(current.clone());
+    app.chat.history.temporary = true;
+    app.paste("Was that confirmed?");
+    click_text(&mut app, "Recall");
+    app.paste("SAFFRON");
+    let list = draw(&mut app, 42, 10);
+    assert!(list.contains("Saffron") && list.contains("Quote"), "{list}");
+    assert_eq!(app.picker.as_ref().unwrap().matches.len(), 1);
+    press(&mut app, &[Esc]);
+    assert_eq!(app.chat.draft.text, "Was that confirmed?");
+    control(&mut app, 'r');
+    app.paste("saffron");
+    click_text(&mut app, "Saffron");
+    assert_eq!(app.chat.history.scope, current);
+    assert!(app.chat.history.temporary && app.chat.history.turns.is_empty());
+    assert!(app.chat.draft.text.starts_with("Was that confirmed?"));
+    assert!(
+        app.chat.draft.text.contains("How late?")
+            && app.chat.draft.text.contains("Saffron gate [[Port@1]]")
+    );
+    assert!(app.chat.draft.text.len() < 1000 && app.pending.is_none());
+    let narrow = draw(&mut app, 42, 10);
+    assert!(
+        narrow.contains("Remove quote") && narrow.contains("Earlier chat"),
+        "{narrow}"
+    );
+    assert_eq!(app.db.recall("", None).unwrap().len(), 4);
+    click_text(&mut app, "Remove quote");
+    assert_eq!(app.chat.draft.text, "Was that confirmed?");
+    control(&mut app, 'r');
+    app.paste("saffron");
+    press(&mut app, &[Enter]);
+    app.set_scope(notes::ChatScope::Library);
+    assert_eq!(app.chat.draft.text, "Was that confirmed?");
 }
 
 #[test]
@@ -2069,7 +2137,7 @@ fn switching_scope_and_temporary_mode_starts_fresh_without_relabeling_history() 
     press(&mut app, &[Enter]);
     assert!(app.chat.history.scope.keys().is_none());
     assert!(app.chat.history.temporary && app.chat.history.turns.is_empty());
-    assert_eq!(app.db.conversations().unwrap().len(), 1);
+    assert_eq!(app.db.recall("", None).unwrap().len(), 1);
     control(&mut app, 'r');
     press(&mut app, &[Enter]);
     assert!(!app.chat.history.temporary);
@@ -2097,7 +2165,7 @@ fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
     finish_turn(&mut app);
     assert_eq!(app.chat.draft.text, "What changed?");
     assert!(!draw(&mut app, 80, 22).contains("Unverified stream"));
-    assert!(app.db.conversations().unwrap().is_empty());
+    assert!(app.db.recall("", None).unwrap().is_empty());
     assert!(app.chat.history.turns.is_empty());
     app.chat.sending = Some(std::mem::take(&mut app.chat.draft));
     app.paste("New draft");
@@ -2107,7 +2175,7 @@ fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
     finish_turn(&mut app);
     assert_eq!(app.chat.draft.text, "New draft");
     assert!(app.chat.error.contains("What changed?"));
-    assert!(app.db.conversations().unwrap().is_empty());
+    assert!(app.db.recall("", None).unwrap().is_empty());
 }
 
 #[test]
@@ -2136,7 +2204,7 @@ fn a_library_answer_can_continue_without_widening_or_saving_the_selection() {
     let first = &app.chat.history.turns[0];
     assert_eq!(first.question, "When?");
     assert!(first.warnings[0].contains("citations"));
-    assert!(app.db.conversations().unwrap().is_empty());
+    assert!(app.db.recall("", None).unwrap().is_empty());
 }
 
 #[test]
@@ -2268,7 +2336,7 @@ fn late_evidence_changes_block_apply_even_in_a_temporary_conversation() {
     press(&mut app, &[Char('a')]);
     assert!(draw(&mut app, 90, 22).contains("Evidence changed for Port"));
     assert_eq!(other.read("Programme", None).unwrap().revision, 1);
-    assert!(other.conversations().unwrap().is_empty());
+    assert!(other.recall("", None).unwrap().is_empty());
 }
 
 #[test]
@@ -2318,7 +2386,7 @@ fn temporary_edits_keep_the_text_and_credit_without_the_question_or_its_evidence
     control(&mut app, 'q');
     press(&mut app, &[Char('a')]);
     let mut check = Notes::open(dir.path()).unwrap();
-    assert!(check.conversations().unwrap().is_empty());
+    assert!(check.recall("", None).unwrap().is_empty());
     let note = check.read("Programme", None).unwrap();
     assert_eq!(note.text, "Friday 20:30.");
     let change = note.change.unwrap();
@@ -2882,7 +2950,7 @@ fn a_temporary_chat_can_save_a_task_without_storing_the_request_or_its_origin() 
     click_text(&mut app, "View task");
     assert!(app.in_work() && app.work.form.is_none());
     let mut app = library(dir.path());
-    assert!(app.db.conversations().unwrap().is_empty());
+    assert!(app.db.recall("", None).unwrap().is_empty());
     assert_eq!(app.db.work_list().unwrap().len(), 1);
     let row = app.db.work_record("Work-1").unwrap();
     assert!(row.work.suggested_in.is_none());
@@ -3179,7 +3247,7 @@ fn build_edit_and_forget_a_project_from_the_question_without_losing_a_draft() {
     assert!(app.chat.history.allows("Permit") && !app.chat.history.allows("Personal"));
     assert_eq!(app.chat.draft.text, "What changed?");
     assert!(app.marked.is_empty());
-    assert!(app.db.conversations().unwrap().is_empty());
+    assert!(app.db.recall("", None).unwrap().is_empty());
     assert!(draw(&mut app, 42, 10).contains("Pier"));
     control(&mut app, 'o');
     click_text(&mut app, "Edit project");

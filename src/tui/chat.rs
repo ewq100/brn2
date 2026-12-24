@@ -12,6 +12,7 @@ pub(super) struct Chat {
     pub scroll: usize,
     pub follow: bool,
     pub recall: Option<(usize, String)>,
+    quote: Option<String>,
     pub keeping: Option<usize>,
     pub transcript: Option<view::Transcript>,
     #[cfg(target_os = "macos")]
@@ -55,6 +56,7 @@ impl Chat {
             scroll: 0,
             follow: true,
             recall: None,
+            quote: None,
             keeping: None,
             transcript: None,
             #[cfg(target_os = "macos")]
@@ -77,6 +79,30 @@ impl Chat {
             .as_ref()
             .map(|(index, _)| *index)
             .or_else(|| self.history.turns.len().checked_sub(1))
+    }
+
+    pub fn has_quote(&self) -> bool {
+        self.quote
+            .as_ref()
+            .is_some_and(|q| self.draft.text.ends_with(q))
+    }
+
+    pub fn remove_quote(&mut self) {
+        if let Some(q) = self.quote.take()
+            && self.draft.text.ends_with(&q)
+        {
+            self.draft.toggle_quote(&q);
+        }
+    }
+
+    pub fn history_action(&self) -> (&'static str, &'static str) {
+        if self.has_quote() {
+            ("Remove quote", "Remove quote from earlier chat")
+        } else if self.draft.text.is_empty() {
+            ("Resume", "Resume · search saved questions and answers")
+        } else {
+            ("Recall", "Recall · quote an earlier answer in this scope")
+        }
     }
 
     pub fn scroll_by(&mut self, down: bool, rows: usize) {
@@ -164,6 +190,23 @@ impl App<'_> {
         Ok(())
     }
 
+    pub(super) fn quote_chat(&mut self, id: i64, turn: usize, needle: &str) -> Result<(), Failure> {
+        let Some(t) = self.db.recall_pair(id, turn, &self.chat.history.scope)? else {
+            self.notice = "That answer is outside this scope.".into();
+            return Ok(());
+        };
+        let quote = |s: &str| crate::text::passage(s, Some(needle)).replace('\n', "\n> ");
+        let body = format!(
+            "\n> Earlier chat · {}\n> Asked · {}",
+            quote(&t.answer),
+            quote(&t.question)
+        );
+        self.chat.draft.text.push_str(&body);
+        self.chat.quote = Some(body);
+        self.notice = "Quote added to your draft. Nothing sent.".into();
+        Ok(())
+    }
+
     pub(super) fn resume_chat(
         &mut self,
         id: i64,
@@ -247,6 +290,7 @@ impl App<'_> {
             Ok(exchange) => {
                 self.chat.page = 0;
                 self.chat.recall = None;
+                self.chat.quote = None;
                 if let Err(e) = self.db.remember(&mut self.chat.history, exchange) {
                     self.chat.history.temporary = true;
                     self.chat.error = format!(
@@ -356,11 +400,19 @@ impl App<'_> {
             't' if self.chat.history.turns.is_empty() => {
                 self.chat.history.temporary = !self.chat.history.temporary;
             }
-            'r' | 't' | 'd' if !self.chat.draft.text.is_empty() => {
+            't' | 'd' if !self.chat.draft.text.is_empty() => {
                 self.notice = "Send or clear the draft first.".into();
             }
+            'r' if self.chat.has_quote() => self.chat.remove_quote(),
             'r' => {
-                let mut picker = Picker::notes(Kind::Chats(vec![]), vec![]);
+                let quote_in = (!self.chat.draft.text.is_empty()).then(|| chat.scope.clone());
+                let mut picker = Picker::notes(
+                    Kind::Chats {
+                        locations: vec![],
+                        quote_in,
+                    },
+                    vec![],
+                );
                 picker.refilter(&self.db)?;
                 self.picker = Some(picker);
             }

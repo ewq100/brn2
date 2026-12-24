@@ -55,9 +55,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
   changes and rechecks the article and its evidence on Apply. Existing
   article names in Write also get this preview. The CLI still saves directly.
 
-- Resume finds words inside saved questions and answers. Open the match
-  to check its sources or ask a follow-up. Long conversations now reuse
-  the on-screen layout while you type.
+- Resume finds words inside saved questions and answers. Open a match
+  to check its sources or ask a follow-up. With a draft, Recall quotes
+  a passage from the same scope without switching conversations. Long
+  conversations reuse their on-screen layout while you type.
 
 - Sources compares corrections behind a summary. Browse evidence opens
   the recorded or newer version. Library questions can follow these

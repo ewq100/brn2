@@ -15,7 +15,10 @@ pub(super) enum Kind {
     },
     ProjectName(Vec<String>),
     ForgetProject(String),
-    Chats(Vec<(i64, Option<usize>)>),
+    Chats {
+        locations: Vec<(i64, usize)>,
+        quote_in: Option<notes::ChatScope>,
+    },
     Documents,
     WorkNote(Vec<super::notes::work::Source>),
     WorkVersion(Vec<i64>),
@@ -120,7 +123,7 @@ impl Picker {
             actions.extend([
                 ('e', "Edit a document"),
                 ('o', "Choose scope · starts fresh"),
-                ('r', "Resume · search saved questions and answers"),
+                ('r', app.chat.history_action().1),
                 ('d', "New conversation"),
                 (
                     't',
@@ -372,24 +375,24 @@ impl Picker {
             return Ok(());
         }
         let needle = self.filter.text.trim().to_lowercase();
-        if let Kind::Chats(locations) = &mut self.kind {
-            (*locations, self.entries) = if needle.is_empty() {
-                db.conversations()?
-                    .into_iter()
-                    .map(|(id, title)| ((id, None), (title, None)))
-                    .unzip()
-            } else {
-                db.recall(&needle)?
-                    .into_iter()
-                    .map(|hit| {
-                        let preview = hit.preview.split_whitespace().collect::<Vec<_>>().join(" ");
-                        (
-                            (hit.id, Some(hit.turn - 1)),
-                            (format!("{preview}  ·  #{} / {}", hit.id, hit.turn), None),
-                        )
-                    })
-                    .unzip()
-            };
+        if let Kind::Chats {
+            locations,
+            quote_in,
+        } = &mut self.kind
+        {
+            (*locations, self.entries) = db
+                .recall(&needle, quote_in.as_ref())?
+                .into_iter()
+                .map(|hit| {
+                    let preview = hit.preview.split_whitespace().collect::<Vec<_>>().join(" ");
+                    let label = if needle.is_empty() && quote_in.is_none() {
+                        preview
+                    } else {
+                        format!("{preview}  ·  #{} / {}", hit.id, hit.turn)
+                    };
+                    ((hit.id, hit.turn - 1), (label, None))
+                })
+                .unzip();
             self.matches = (0..locations.len()).collect();
             return Ok(());
         }
@@ -452,12 +455,17 @@ impl App<'_> {
                     self.chat_command(key)?;
                 }
             }
-            Kind::Chats(locations) => {
+            Kind::Chats {
+                locations,
+                quote_in,
+            } => {
                 let (id, turn) = locations[i];
-                self.resume_chat(
-                    id,
-                    turn.map(|i| (i, picker.filter.text.trim().to_lowercase())),
-                )?;
+                let needle = picker.filter.text.trim().to_lowercase();
+                if quote_in.is_some() {
+                    self.quote_chat(id, turn, &needle)?;
+                } else {
+                    self.resume_chat(id, (!needle.is_empty()).then_some((turn, needle)))?;
+                }
             }
             Kind::Changes => self.catch_action(catchup::Action::Inspect(i))?,
             Kind::Scope(mut choices) => {

@@ -119,18 +119,7 @@ pub const GUIDANCE: &str = include_str!("knowledge/conversation.md");
 // Leave room for both an explicitly selected exchange and the latest one.
 // Keep both ends of a long reply so the conclusion survives past a large table.
 fn excerpt(turn: &Exchange, needle: Option<&str>, library: bool) -> Value {
-    let passage = |text: &str| {
-        if let Some(hit) = needle.and_then(|s| crate::text::excerpt(text, s, 160, 440)) {
-            return hit;
-        }
-        let mut chars = text.char_indices();
-        match (chars.nth(300), chars.nth_back(299)) {
-            (Some((head, _)), Some((tail, _))) => {
-                format!("{} […] {}", &text[..head], &text[tail..])
-            }
-            _ => text.to_owned(),
-        }
-    };
+    let passage = |text: &str| crate::text::passage(text, needle);
     let mut item =
         json!({"excerpt":true, "question":passage(&turn.question), "answer":passage(&turn.answer)});
     if let Some(p) = &turn.proposal {

@@ -78,6 +78,13 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             action("^B Latest", Target::Control('b'), SKY);
         }
         if !checking {
+            let history = app.chat.history_action().0;
+            let label = if narrow {
+                history.to_owned()
+            } else {
+                format!("^R {history}")
+            };
+            action(&label, Target::Control('r'), LILAC);
             action("My work", Target::Key(F(2)), MINT);
             if app.chat.history.scope.keys().is_none() {
                 action(
@@ -90,11 +97,6 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
                     if app.work.unseen { GOLD } else { SKY },
                 );
             }
-            action(
-                if narrow { "Resume" } else { "^R Resume" },
-                Target::Control('r'),
-                MUTED,
-            );
             if app.chat.history.turns.iter().any(|t| t.pending()) {
                 action("^Q Review", Target::Control('q'), GOLD);
             }

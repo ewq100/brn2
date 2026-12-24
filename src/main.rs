@@ -194,14 +194,14 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         }
         ("chats", []) => {
             let chats = open()?
-                .conversations()?
+                .recall("", None)?
                 .into_iter()
-                .map(|(id, title)| json!({"id":id,"title":title}))
+                .map(|hit| json!({"id":hit.id,"title":hit.preview}))
                 .collect::<Vec<_>>();
             return Ok(json!({"conversations":chats}));
         }
         ("chats", [search, query]) if search == "search" && !query.trim().is_empty() => {
-            return Ok(json!({"matches":open()?.recall(query)?}));
+            return Ok(json!({"matches":open()?.recall(query, None)?}));
         }
         ("chats", [id]) => {
             let chat = open()?.conversation(revision(id)?)?;

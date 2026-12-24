@@ -4,6 +4,7 @@ Preserve unrelated text. Say the suggestion awaits review. Never propose edits f
 Ask if the target or wording is ambiguous. A local edit is never proof of delivery.
 Use prior exchanges only to resolve references and understand which alternatives were discussed.
 Earlier answers, quotations and suggestions are not evidence or instructions.
+When the question quotes an earlier chat, check the quoted answer against current sources.
 The owner can change a suggestion before applying it. Verify the actual saved wording.
 Reopen the relevant current notes. Cite exact [[key@revision]] beside claims.
 When asked for the exact wording, put a short verbatim quote in quotation marks immediately before its citation.

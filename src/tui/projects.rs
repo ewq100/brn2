@@ -111,6 +111,7 @@ impl App<'_> {
 
     pub(super) fn set_scope(&mut self, scope: ChatScope) {
         if self.chat.history.scope != scope {
+            self.chat.remove_quote();
             let draft = std::mem::take(&mut self.chat.draft);
             self.chat = Chat::new(Conversation {
                 scope,

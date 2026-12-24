@@ -524,7 +524,10 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let caption = match picker.kind {
         Kind::Commands => "Commands",
         Kind::ChatActions => "Conversation",
-        Kind::Chats(_) => "Resume a conversation",
+        Kind::Chats {
+            quote_in: Some(_), ..
+        } => "Quote a chat · same scope",
+        Kind::Chats { .. } => "Resume a conversation",
         Kind::Documents => "Edit a document",
         Kind::WorkNote(_)
             if app
@@ -574,6 +577,13 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let inner = inset(popup, 2, 1);
     let foot = Rect::new(inner.x, popup.bottom() - 1, inner.width, 1);
     let mut actions = vec![];
+    let quoting = matches!(
+        picker.kind,
+        Kind::Chats {
+            quote_in: Some(_),
+            ..
+        }
+    );
     if let Kind::Project { name, keys } = &picker.kind {
         if count > 0 {
             actions.push(("Enter", "Toggle", Target::Key(Enter)));
@@ -587,7 +597,8 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             actions.push(("↓", "Next", Target::Key(Down)));
         }
         if picker.link_at(picker.selected).is_none_or(links::available) {
-            actions.push(("Enter", "Select", Target::Key(Enter)));
+            let action = if quoting { "Quote" } else { "Select" };
+            actions.push(("Enter", action, Target::Key(Enter)));
         }
     }
     actions.push(("Esc", "Back", Target::Key(Esc)));
@@ -599,7 +610,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let text = &picker.filter.text[rows[at].clone()];
     let value = if picker.filter.text.is_empty() && matches!(picker.kind, Kind::ProjectName(_)) {
         "Project name…".fg(MUTED)
-    } else if picker.filter.text.is_empty() && matches!(picker.kind, Kind::Chats(_)) {
+    } else if picker.filter.text.is_empty() && matches!(picker.kind, Kind::Chats { .. }) {
         "Search questions and answers…".fg(MUTED)
     } else if picker.filter.text.is_empty() {
         "Type to filter…".fg(MUTED)
@@ -626,7 +637,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             row(inner, 3),
         );
     } else if count == 0 {
-        let empty = if matches!(picker.kind, Kind::Chats(_)) && picker.filter.text.is_empty() {
+        let empty = if quoting && picker.filter.text.is_empty() {
+            "  No saved chats in this scope"
+        } else if matches!(picker.kind, Kind::Chats { .. }) && picker.filter.text.is_empty() {
             "  No saved conversations"
         } else {
             "  No matches"
@@ -697,7 +710,14 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             "  "
         };
         let Some(key) = key else {
-            let name = key_label(name, rect.width, 2);
+            // A chat excerpt starts near the search hit. Clipping the
+            // middle could hide the very words the owner typed.
+            let name =
+                if matches!(picker.kind, Kind::Chats { .. }) && !picker.filter.text.is_empty() {
+                    label(name)
+                } else {
+                    key_label(name, rect.width, 2)
+                };
             frame.render_widget(Line::from(vec![icon.fg(SKY), name.fg(INK)]), rect);
             continue;
         };
