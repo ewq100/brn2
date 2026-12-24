@@ -25,6 +25,7 @@ fn client_composed_a_name_but_the_read_citation_and_kept_article_use_the_saved_k
         None,
     );
     assert!(evidence.contains("Z-518") && !evidence.contains("Wrong locker"));
+    assert_eq!(turn["through"], 2);
     assert_eq!(
         turn["answer"],
         format!("Põhja café uses Z-518 [[{key}@1]].")
@@ -884,7 +885,8 @@ fn resuming_a_project_uses_its_original_members_and_their_current_text() {
     let args = ["chat", "codex", "project", name];
     w.run(&args, "When?", 4);
     w.run(&["project", "save", name, "Desk"], "", 0);
-    let (_, turn, evidence) = simulate(&w, &args, &["Desk"], "Early [[Desk@1]]", 0, None);
+    let (answer, turn, evidence) = simulate(&w, &args, &["Desk"], "Early [[Desk@1]]", 0, None);
+    assert!(answer.get("through").is_none());
     assert!(turn.contains(name) && !turn.contains("Secret"));
     assert!(evidence.contains("Draft schedule"));
     w.run(&["project", "save", name, "Desk", "Secret"], "", 0);

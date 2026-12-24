@@ -298,19 +298,21 @@ impl App {
             }
             // A correction behind a summary may never have been opened in
             // this conversation. Label it separately and respect the selection.
-            for (key, current) in updates {
+            let first_update = links.len();
+            for (key, (current, relation)) in updates {
                 if self.chat.history.allows(&key) {
                     links.push(notes::Link {
                         key,
                         revision: current,
                         current,
-                        relation: notes::Relation::Updated,
+                        relation,
                     });
                 }
             }
             if links.is_empty() {
                 self.notice = "No sources opened yet.".into();
             } else {
+                links.rotate_left(first_update);
                 self.picker = Some(Picker::links(links));
             }
             return Ok(());

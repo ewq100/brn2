@@ -16,6 +16,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 - **Replies** follows email headers between saved messages, even after
   a subject change. Agents can check replies within the selected notes.
   Existing libraries index their saved email headers once on upgrade.
+  New whole-library answers flag a later reply to their evidence, even
+  when the email sits behind a summary. You choose whether to recheck.
 
 - **Actions** stays visible in the library at 42 columns. Open it by
   mouse to reach writing, imports, settings and the conversation.

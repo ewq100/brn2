@@ -286,6 +286,9 @@ pub fn ask_cancellable(
     if !parts.is_empty() {
         result["parts"] = Value::Array(parts);
     }
+    if let Some(through) = scope.through {
+        result["through"] = json!(through);
+    }
     if let Some(mut details) = provenance {
         for field in ["agent", "model", "effort", "route", "parts"] {
             if let Some(value) = result.get(field) {

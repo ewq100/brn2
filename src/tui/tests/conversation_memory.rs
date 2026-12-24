@@ -603,3 +603,56 @@ fn build_edit_and_forget_a_project_from_the_question_without_losing_a_draft() {
     assert!(app.chat.history.allows("Desk") && !app.chat.history.allows("Personal"));
     assert_eq!(app.db.keys().unwrap().len(), 3);
 }
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_new_reply_behind_a_cited_guide_can_be_checked_without_rewriting_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Notes::open(dir.path()).unwrap();
+    let import = |db: &mut Notes, key: &str, headers: &str| {
+        let path = dir.path().join(format!("{key}.eml"));
+        std::fs::write(&path, format!(
+            "From: Depot <depot@test.invalid>\r\nMessage-ID: <{key}@x>\r\n{headers}\r\n\r\nDispatch."
+        )).unwrap();
+        crate::inbox::import(db, key, &path).unwrap();
+    };
+    import(&mut db, "Slip", "");
+    save(&mut db, "Port", 0, "22:40", &[("Slip", 1)]);
+    import(&mut db, "Old", "In-Reply-To: <Slip@x>");
+    let mut scope = crate::scope::Scope::default();
+    db.library_evidence(&mut scope).unwrap();
+    // The correction arrived while the answer was being written.
+    import(&mut db, "Change", "In-Reply-To: <Slip@x>");
+    let mut turn = chat_exchange();
+    turn.through = scope.through;
+    db.remember(&mut notes::Conversation::default(), turn)
+        .unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    app.resume_chat(1, None).unwrap();
+    let screen = draw(&mut app, 42, 10);
+    assert!(
+        screen.contains("New email reply") && screen.contains("Recheck"),
+        "{screen}"
+    );
+    app.paste("My draft");
+    click_at_size(&mut app, "Inspect", 42, 10);
+    let list = draw(&mut app, 42, 10);
+    assert!(
+        list.contains("Reply  Change") && !list.contains("Old"),
+        "{list}"
+    );
+    click_at_size(&mut app, "Change", 42, 10);
+    assert_eq!(app.reader_revision(), Some(("Change".into(), 1)));
+    press(&mut app, &[Esc]);
+    assert_eq!(app.chat.draft.text, "My draft");
+    assert_eq!(db.conversation(1).unwrap().turns[0].opened.len(), 1);
+    assert!(db.attention().unwrap().is_empty());
+
+    let mut restricted = notes::Conversation {
+        scope: notes::ChatScope::Notes(vec!["Port".into()]),
+        ..Default::default()
+    };
+    db.remember(&mut restricted, chat_exchange()).unwrap();
+    app.resume_chat(2, None).unwrap();
+    assert!(!draw(&mut app, 42, 10).contains("Recheck"));
+}

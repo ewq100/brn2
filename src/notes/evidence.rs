@@ -173,6 +173,32 @@ impl Notes {
         Self::newer_sources(&self.0, key, revision)
     }
 
+    // Unlike a revision, a reply is a separate note. A later one may
+    // be worth reading without making a single claim in the answer false.
+    pub fn replies_since(
+        &self,
+        source: &super::Source,
+        through: i64,
+    ) -> Result<Vec<super::Source>, Error> {
+        let mut stmt = ancestry(
+            &self.0,
+            "SELECT DISTINCT reply,reply_revision
+             FROM tree JOIN mail_replies m ON m.key=k AND m.revision=v
+             JOIN revision_log l ON l.key=reply AND l.revision=reply_revision
+             WHERE l.id>?3 AND reply_revision=(
+                SELECT max(revision) FROM revisions WHERE key=reply
+             )",
+        )?;
+        Ok(stmt
+            .query_map(params![source.key, source.revision, through], |r| {
+                Ok(super::Source {
+                    key: r.get(0)?,
+                    revision: r.get(1)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
     // Check an opened revision without loading the report again or exposing input names.
     pub fn evidence_status(&self, key: &str, opened: i64) -> Result<(i64, bool), Error> {
         let mut stmt = self.0.prepare_cached(
@@ -358,6 +384,11 @@ impl Notes {
     pub fn library_evidence(&self, scope: &mut Scope) -> Result<Value, Error> {
         let _snapshot = self.0.unchecked_transaction()?;
         scope.full_library = true;
+        scope.through = Some(self.0.query_row(
+            "SELECT coalesce(max(id),0) FROM revision_log",
+            [],
+            |r| r.get(0),
+        )?);
         let tasks = self.work_list()?;
         let statuses: std::collections::BTreeMap<_, _> = tasks
             .iter()

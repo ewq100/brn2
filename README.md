@@ -119,6 +119,13 @@ instead. **Sources** distinguishes **Cited** from other notes **Opened** by
 the agent. **Updated** points to a changed original in scope that wasn't
 opened. A change is a reason to check a claim. It may still be true.
 
+For new whole-library answers, BRN also watches for direct replies to
+the emails behind the answer, even through a summary. **New email reply**
+uses the local save order when the question began. Open **Sources** to
+inspect a reply without asking an agent. Older answers without that
+checkpoint still track revisions. Restricted chats keep their original
+selection.
+
 ### Compare two versions
 
 Click **Compare** or press **C** in a note, in History or on an opened

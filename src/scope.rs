@@ -88,6 +88,7 @@ pub struct Scope {
     long_pdf: bool,
     // Only the whole library has change times and reverse evidence paths.
     pub full_library: bool,
+    pub through: Option<i64>,
     pub comparison: Option<crate::references::Quote>,
     pub opened: BTreeMap<String, i64>,
     pub parts: BTreeMap<String, (u64, std::collections::BTreeSet<u64>)>,

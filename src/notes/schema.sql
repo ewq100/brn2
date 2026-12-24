@@ -127,6 +127,15 @@ CREATE TEMP VIEW heads AS
     SELECT key, max(revision) AS revision, max(rowid) AS last_save
     FROM revisions GROUP BY key;
 
+-- A relationship between two saved mail revisions. The reader chooses
+-- which revisions are visible, including when a chat froze an earlier one.
+CREATE TEMP VIEW mail_replies AS
+    SELECT m.key, m.revision, r.key AS reply, r.revision AS reply_revision
+    FROM mail_sources m JOIN mail_ids original ON original.hash=m.hash
+    JOIN mail_ids child ON child.parent=original.message
+    JOIN mail_sources r ON r.hash=child.hash
+    WHERE m.key<>r.key AND m.hash<>r.hash;
+
 -- For a library-wide query start at superseded sources, following
 -- their dependents once. UNION deduplicates shared paths.
 CREATE TEMP VIEW outdated AS

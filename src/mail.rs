@@ -52,13 +52,10 @@ pub struct Related {
 // A question may have frozen an older revision before a later import.
 pub fn related(db: &Connection, key: &str, revision: i64) -> Result<Vec<Related>> {
     db.prepare_cached(
-        "SELECT other.key,other.revision,coalesce(m.parent=source.message,0)
-         FROM mail_sources origin
-         JOIN mail_ids source ON source.hash=origin.hash
-         JOIN mail_ids m ON m.parent=source.message OR m.message=source.parent
-         JOIN mail_sources other ON other.hash=m.hash
-         WHERE origin.key=?1 AND origin.revision=?2 AND other.key<>?1 AND m.hash<>source.hash
-         ORDER BY other.key",
+        "SELECT reply,reply_revision,1 FROM mail_replies WHERE key=?1 AND revision=?2
+         UNION ALL
+         SELECT key,revision,0 FROM mail_replies WHERE reply=?1 AND reply_revision=?2
+         ORDER BY 1",
     )?
     .query_map(params![key, revision], |r| {
         Ok(Related {

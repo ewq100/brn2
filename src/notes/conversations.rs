@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-use super::{Quote, Source};
+use super::{Quote, Relation, Source};
 
 #[derive(Serialize, Deserialize)]
 pub struct Exchange {
@@ -21,6 +21,10 @@ pub struct Exchange {
     pub warnings: Vec<String>,
     #[serde(default)]
     pub opened: Vec<Source>,
+    // Local save order when the library question began. A restricted
+    // selection cannot acquire a newly imported message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub through: Option<i64>,
     // Both endpoints of an intact comparison attached by the owner.
     // Quoted lines never grant read or edit access to either revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,12 +64,19 @@ impl Exchange {
         self.opened.iter().filter(move |s| !cited || self.cites(s))
     }
 
-    pub fn changed_sources(&self, db: &Notes) -> Result<BTreeMap<String, i64>, Error> {
+    pub fn changed_sources(&self, db: &Notes) -> Result<BTreeMap<String, (i64, Relation)>, Error> {
         let mut changes = BTreeMap::new();
         for source in self.evidence() {
             let (now, stale) = db.evidence_status(&source.key, source.revision)?;
             if now != source.revision {
-                changes.insert(source.key.clone(), now);
+                changes.insert(source.key.clone(), (now, Relation::Updated));
+            }
+            if let Some(through) = self.through {
+                for reply in db.replies_since(source, through)? {
+                    changes
+                        .entry(reply.key)
+                        .or_insert((reply.revision, Relation::Reply));
+                }
             }
             // An answer may compare an old summary with the corrected original.
             if stale {
@@ -75,7 +86,7 @@ impl Exchange {
                         .iter()
                         .any(|s| s.key == i.key && s.revision == i.current)
                     {
-                        changes.insert(i.key, i.current);
+                        changes.insert(i.key, (i.current, Relation::Updated));
                     }
                 }
             }
@@ -268,6 +279,7 @@ mod tests {
             model: "sample".into(),
             effort: "low".into(),
             generation: None,
+            through: None,
             opened: vec![],
             comparison: None,
             warnings: vec![],

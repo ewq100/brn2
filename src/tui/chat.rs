@@ -6,7 +6,7 @@ use notes::{Conversation, Quote};
 struct SourceCheck {
     turn: usize,
     version: (i64, u64),
-    changed: Option<BTreeMap<String, i64>>,
+    changed: Option<BTreeMap<String, (i64, notes::Relation)>>,
 }
 
 pub(super) struct Chat {
@@ -102,7 +102,7 @@ impl Chat {
         &mut self,
         db: &Notes,
         desk: &work::Desk,
-    ) -> Option<&BTreeMap<String, i64>> {
+    ) -> Option<&BTreeMap<String, (i64, notes::Relation)>> {
         let turn = self.active_index()?;
         let &(external, local, _) = desk.clock.as_ref()?;
         let version = (external, local);
@@ -118,6 +118,33 @@ impl Chat {
             });
         }
         self.check.as_ref()?.changed.as_ref()
+    }
+
+    pub fn source_notice(&mut self, db: &Notes, desk: &work::Desk, narrow: bool) -> Option<String> {
+        let turn = self.active_index()?;
+        let Some(updates) = self.changed_sources(db, desk) else {
+            return Some("Couldn’t check sources".into());
+        };
+        if updates.is_empty() {
+            return None;
+        }
+        let replies = updates
+            .values()
+            .filter(|(_, kind)| *kind == notes::Relation::Reply)
+            .count();
+        Some(if replies == updates.len() {
+            if replies == 1 {
+                "New email reply".into()
+            } else {
+                format!("{replies} new email replies")
+            }
+        } else if narrow {
+            "Sources changed".into()
+        } else if self.recall.is_some() {
+            format!("Sources changed since turn {}", turn + 1)
+        } else {
+            "Sources changed since the last answer".into()
+        })
     }
 
     pub fn has_quote(&self) -> bool {
@@ -355,7 +382,7 @@ impl App {
                     } else {
                         "last"
                     };
-                    self.chat.draft.insert(&format!("Recheck the {which} answer against current sources. Only discuss changes relevant to that question."));
+                    self.chat.draft.insert(&format!("Recheck the {which} answer against current sources. Give the answer and cite what changed in two sentences."));
                 } else {
                     self.notice = "Send or clear your draft before rechecking.".into();
                 }
