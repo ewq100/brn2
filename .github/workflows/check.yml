@@ -17,7 +17,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check the Mac installer, real PDFs and 100 independent libraries
+        if: runner.os == 'macOS' && github.event_name == 'push'
+        run: |
+          if ! command -v pdftoppm || ! command -v pdftotext; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install poppler
+          fi
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          ./check-release
       - run: ./check
+        if: runner.os != 'macOS' || github.event_name != 'push'
       - name: Verify real PDF extraction, terminal import and interrupted processing
         if: runner.os == 'Linux'
         run: |

@@ -362,6 +362,8 @@ cargo test --frozen --test cli late_edit -- --nocapture
 ```
 
 The same [check](check) runs locally and in [CI](.github/workflows/check.yml).
+On pushes to `main`, the macOS runner also builds the universal archive
+and runs the full release check. The archive stays on the runner.
 [AGENTS.md](AGENTS.md) is the short guide for coding agents.
 
 ## Replay the supplier handoff
