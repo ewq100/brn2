@@ -10,6 +10,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
 | `./check-knowledge --visual both` | Save an article from the sample email, checkbox and scanned gate with each client | 2 |
 | `./check-knowledge --refresh both` | Refresh the citation for an unchanged decision in both client directions | 4 |
+| `./check-knowledge --case codex review-6` | Diagnose one read-only question with one client | 1 |
 | `./check-knowledge --live both` | Two-way handoff and three questions per client | 10 |
 | `./check-knowledge --live both full` | Two-way handoff and all 48 questions per client | 100 |
 
@@ -19,6 +20,14 @@ use signed-in subscriptions. Each turn can make several tool and model calls.
 There is no automatic retry or substitute provider. A full run includes the
 sample. No real library, model judge, answer key or case ID goes in the prompt.
 The harness keeps no provider logs. Inspect failures in the terminal.
+
+For a single diagnostic, choose `codex` or `kiro` and an exact, case-sensitive
+ID from [core.json](core.json) or a [link topic](links.json) with suffix
+`-A` or `-B`. Quote IDs with spaces, as in
+`./check-knowledge --case kiro 'Tidepool map'`. This runs one question with
+the same prompt, evidence checks and note budget as the full run. It skips
+article handoffs. Record the outcome separately. A successful diagnostic
+leaves the original timeout or miss in the official 50-task score.
 
 The PDF check uses `.local/poppler/bin` when installed there, otherwise PATH.
 The ordinary app uses PATH. For this checkout with local Poppler, launch it with

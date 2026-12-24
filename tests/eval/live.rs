@@ -352,6 +352,45 @@ Gate 7 [[Order-pdf-1@1]] page 2";
     assert!(misses.is_empty(), "Review visual misses for {misses:?}");
 }
 
+fn diagnostic_case(agent: &str, id: &str) -> Result<Value, String> {
+    if !matches!(agent, "codex" | "kiro") {
+        return Err("Select one client, codex or kiro.".into());
+    }
+    questions()
+        .into_iter()
+        .find(|case| case["id"] == id)
+        .ok_or_else(|| format!("Unknown read-only case ID {id:?}. Use an exact ID."))
+}
+
+#[test]
+fn diagnostic_requires_one_client_and_an_exact_read_only_id() {
+    for case in questions() {
+        let id = case["id"].as_str().unwrap();
+        assert_eq!(diagnostic_case("codex", id).unwrap(), case);
+    }
+    assert_eq!(
+        diagnostic_case("kiro", "review-6").unwrap()["group"],
+        "review"
+    );
+    for id in ["", "review", "Review-6", "review-6 ", "Cedar", "handoff"] {
+        assert!(diagnostic_case("codex", id).is_err());
+    }
+    for agent in ["both", "other"] {
+        assert!(diagnostic_case(agent, "review-6").is_err());
+    }
+}
+
+#[test]
+#[ignore = "subscription usage, run through ./check-knowledge --case"]
+fn live_single_case() -> Result<(), String> {
+    let agent = std::env::var("BRN_EVAL_AGENT").unwrap_or_default();
+    let id = std::env::var("BRN_EVAL_CASE").unwrap_or_default();
+    let case = diagnostic_case(&agent, &id)?;
+    println!("Single-case diagnostic only. The original benchmark score stands.");
+    assert!(ask(&agent, &case), "Diagnostic failed for {agent} {id:?}");
+    Ok(())
+}
+
 #[test]
 #[ignore = "subscription usage, run through ./check-knowledge --live"]
 fn live_questions() {
