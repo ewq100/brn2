@@ -40,8 +40,9 @@ approval workflows.
 - For product direction, storage or agent experiments, see [the plan](PLAN.md)
   and its [next change](PLAN.md#next-change).
 - Run `./check` from a fresh clone. After setup, `./check --offline` runs the same checks.
-- Start at [the CLI](src/main.rs) for commands, [notes](src/notes.rs) for persistence
-  and [the journeys](tests/cli.rs) for behavior across restarts.
+- Start at [the CLI](src/main.rs) for commands, [notes](src/notes.rs) for reads,
+  [revisions](src/notes/revisions.rs) for saves and [the journeys](tests/cli.rs)
+  for behavior across restarts.
 - Reproduce a bug with a small failing example. Verify the outcome through the
   cheapest observable interface. For persistence, reopen and read the result.
   For CLI changes, run the real binary. Use synthetic data in temporary directories.

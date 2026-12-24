@@ -24,16 +24,24 @@ fn ancestry<'a>(
     ))
 }
 
+// A new revision immediately invalidates any evidence derived from its
+// own target. Check at save time and before spending a client turn.
+pub(super) fn independent(
+    db: &Connection,
+    key: &str,
+    source: &str,
+    revision: i64,
+) -> Result<(), Error> {
+    if ancestry(db, "SELECT 1 FROM tree WHERE k=?3")?.exists(params![source, revision, key])? {
+        return Err(Error::Circular(source.to_owned(), key.to_owned()));
+    }
+    Ok(())
+}
+
 impl Notes {
-    // Saving a new version of the target would immediately invalidate
-    // this input. The ancestry of a pinned revision cannot change.
+    #[cfg(target_os = "macos")]
     pub fn check_independent(&self, key: &str, source: &str, revision: i64) -> Result<(), Error> {
-        if ancestry(&self.0, "SELECT 1 FROM tree WHERE k=?3")?
-            .exists(params![source, revision, key])?
-        {
-            return Err(Error::Circular(source.to_owned(), key.to_owned()));
-        }
-        Ok(())
+        independent(&self.0, key, source, revision)
     }
 
     // Visit the saved edges, including any inspected pages on parallel

@@ -302,13 +302,11 @@ impl Notes {
         guards: &[Source],
         reviewed: bool,
     ) -> Result<i64, Failure> {
-        let mut inputs = Vec::with_capacity(note.inputs.len());
-        for i in &note.inputs {
-            if reviewed && i.current != i.used {
-                self.check_independent(&change.key, &i.key, i.current)?;
-            }
-            inputs.push((i.key.as_str(), if reviewed { i.current } else { i.used }));
-        }
+        let inputs: Vec<_> = note
+            .inputs
+            .iter()
+            .map(|i| (i.key.as_str(), if reviewed { i.current } else { i.used }))
+            .collect();
         let comparison = note
             .comparison
             .as_ref()

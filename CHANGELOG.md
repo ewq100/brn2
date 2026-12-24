@@ -13,6 +13,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- A task can no longer cite a summary of itself as proof of delivery.
+  An independent receipt that links to the task still works.
 - Find an old conversation using separate clues from a question and its
   answer. Click **All words** in **Resume** or **Recall**.
 - Chat search uses a small date index to avoid sorting entire transcripts.

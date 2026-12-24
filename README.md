@@ -389,8 +389,10 @@ reminders, mail or files.
 
 Your account of sending something can close your task. Only the recipient
 can confirm receipt. BRN checks version references and changes to the
-linked sources. You decide what the evidence establishes. A separate
-email with a different key needs your review and a new link.
+linked sources. A receipt can mention the task. Its saved evidence must
+be independent of the task, even through summaries. You decide what
+the evidence establishes. A separate email with a different key needs
+your review and a new link.
 
 | In My work | Keyboard |
 | --- | --- |

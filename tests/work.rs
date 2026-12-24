@@ -4,6 +4,39 @@ use common::Workspace;
 use serde_json::json;
 
 #[test]
+fn a_summary_of_the_task_cannot_be_its_own_receipt() {
+    let w = Workspace::new();
+    w.run(&["work", "add", "Printer", "Send programme"], "", 0);
+    for (name, source) in [("Draft", "Printer"), ("Summary", "Draft")] {
+        w.run(
+            &["save", name, "0", "--if-current", source, "1"],
+            "Scheduled",
+            0,
+        );
+    }
+    let done = |name: &str, status| {
+        w.run(
+            &["work", "done", "Printer", "1", "--evidence", name, "1"],
+            "",
+            status,
+        )
+    };
+    let denied = done("Summary", 2);
+    let reason = denied["message"].as_str().unwrap();
+    assert!(reason.contains("Summary") && reason.contains("Printer"));
+    assert_eq!(w.run(&["work", "show", "Printer"], "", 0)["revision"], 1);
+    assert_eq!(w.run(&["attention"], "", 0)["attention"], json!([]));
+
+    w.run(
+        &["save", "Receipt", "0"],
+        "Shop received job 8623 for [[Printer@1]].",
+        0,
+    );
+    assert_eq!(done("Receipt", 0)["status"], "done");
+    assert_eq!(w.run(&["work", "show", "Printer"], "", 0)["status"], "done");
+}
+
+#[test]
 fn the_print_job_follows_receipts_and_corrections_without_changing_the_programme() {
     let w = Workspace::new();
     w.run(&["save", "Programme", "0"], "Friday at 21:00.", 0);
