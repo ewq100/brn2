@@ -109,7 +109,7 @@ impl App<'_> {
         let previous = self.work.clock.clone();
         self.work.reload(&self.db, None)?;
         self.inbox_changed |= previous != self.work.clock;
-        let report = self.db.catch_up(period).map_err(storage)?;
+        let report = self.db.catch_up(period)?;
         self.chat.catchup = Some(CatchUp {
             period,
             report,
@@ -205,8 +205,7 @@ impl App<'_> {
                     let day = (c.period != Period::New).then_some(c.report.day.as_str());
                     let (versions, choices) = self
                         .db
-                        .saves(item, day)
-                        .map_err(storage)?
+                        .saves(item, day)?
                         .into_iter()
                         .map(|(v, at)| (v, format!("v{v}   {at}")))
                         .unzip();

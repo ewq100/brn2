@@ -1,6 +1,6 @@
 //! Freeze all named evidence before starting a provider. The opened list is
 //! built here from successful reads, never from citations in a model answer.
-use crate::{Failure, Notes, agent::Agent, codex, pdf, scope, storage, summary, usage};
+use crate::{Failure, Notes, agent::Agent, codex, pdf, scope, summary, usage};
 use base64::Engine;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -52,12 +52,12 @@ pub fn ask_cancellable(
         return Err(usage());
     }
     let mut scope = scope::Scope::default();
-    let mut db = Notes::open(dir).map_err(storage)?;
+    let mut db = Notes::open(dir)?;
     let discovery = matches!(evidence, Evidence::Chat(None));
     let chat = matches!(evidence, Evidence::Chat(_));
     let introduction = match evidence {
         Evidence::Chat(None) => {
-            let overview = db.library_evidence(&mut scope).map_err(storage)?;
+            let overview = db.library_evidence(&mut scope)?;
             let count = scope.len();
             if count == 0 {
                 return Err((
@@ -91,7 +91,7 @@ pub fn ask_cancellable(
             }
             scope = match evidence {
                 Evidence::Pinned(_, notes) => notes,
-                _ => db.snapshot(keys).map_err(storage)?,
+                _ => db.snapshot(keys)?,
             };
             if chat
                 && keys.len() > scope::READ_LIMIT
@@ -178,7 +178,7 @@ pub fn ask_cancellable(
         record
     });
     if chat {
-        let today = db.local_date(0).map_err(storage)?;
+        let today = db.local_date(0)?;
         prompt.push_str(&format!("Local date {today}.\n"));
     }
     prompt.push_str(&format!(

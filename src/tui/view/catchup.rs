@@ -2,7 +2,6 @@ use super::*;
 use crate::{
     Failure, Notes,
     notes::catchup::{Item, Period},
-    storage,
     tui::catchup::{Action, CatchUp},
 };
 
@@ -102,7 +101,7 @@ pub(in crate::tui) fn change_detail(db: &mut Notes, row: &Item) -> Result<Text<'
     let read = |db: &mut Notes, v| {
         db.read(&row.key, Some(v))
             .map(|n| body(&n.text))
-            .map_err(storage)
+            .map_err(Failure::from)
     };
     let new = read(db, row.revision)?;
     if let Some(v) = row.previous {

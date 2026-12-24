@@ -127,11 +127,11 @@ impl Desk {
     }
 
     pub fn reload(&mut self, db: &Notes, prefer: Option<&str>) -> Result<(), Failure> {
-        let clock = db.work_clock().map_err(storage)?;
-        self.items = db.work_list().map_err(storage)?;
+        let clock = db.work_clock()?;
+        self.items = db.work_list()?;
         self.today = clock.2.clone();
-        self.unseen = db.has_changes(&self.items, &self.today).map_err(storage)?;
-        self.tomorrow = db.local_date(1).map_err(storage)?;
+        self.unseen = db.has_changes(&self.items, &self.today)?;
+        self.tomorrow = db.local_date(1)?;
         self.clock = Some(clock);
         if let Some(record) = prefer.and_then(|key| self.items.iter().find(|r| r.key == key)) {
             if !self.in_context(record) {
@@ -296,7 +296,7 @@ impl App<'_> {
             let Some(current) = self.work.current() else {
                 return Ok(());
             };
-            let fresh = self.db.work_record(&current.key).map_err(storage)?;
+            let fresh = self.db.work_record(&current.key)?;
             if fresh.revision != current.revision
                 || fresh.status != current.status
                 || fresh.document_revision != current.document_revision
@@ -320,15 +320,12 @@ impl App<'_> {
             fields[1].insert(work.waiting_for.as_deref().unwrap_or(""));
             fields[2].insert(work.by.as_deref().unwrap_or(""));
         } else if mode == Mode::Complete {
-            fields[1].insert(&self.db.local_date(0).map_err(storage)?);
+            fields[1].insert(&self.db.local_date(0)?);
         }
         let (document, version) = if let Some(row) = &item {
             (row.work.document.clone(), row.document_revision)
         } else if let Some(key) = &self.work.related {
-            (
-                Some(key.clone()),
-                Some(self.db.evidence_status(key, 1).map_err(storage)?.0),
-            )
+            (Some(key.clone()), Some(self.db.evidence_status(key, 1)?.0))
         } else {
             (None, None)
         };
@@ -386,7 +383,7 @@ impl App<'_> {
         let (key, base) = if let Some(row) = &form.item {
             (row.key.clone(), row.revision)
         } else {
-            (self.db.next_work_key().map_err(storage)?, 0)
+            (self.db.next_work_key()?, 0)
         };
         let head = match mode {
             Mode::Complete => form.item.as_ref().and_then(|r| r.document_revision),
@@ -398,17 +395,12 @@ impl App<'_> {
             Ok(saved) => saved,
             Err((3, _, _)) => {
                 self.notice = if let Some(s) = &form.evidence
-                    && self
-                        .db
-                        .evidence_status(&s.key, s.revision)
-                        .map_err(storage)?
-                        .0
-                        != s.revision
+                    && self.db.evidence_status(&s.key, s.revision)?.0 != s.revision
                 {
                     "Receipt changed. Choose evidence again."
                 } else if matches!(mode, Mode::Edit | Mode::Add)
                     && let Some((key, v)) = form.document.as_ref().zip(head)
-                    && self.db.evidence_status(key, v).map_err(storage)?.0 != v
+                    && self.db.evidence_status(key, v)?.0 != v
                 {
                     "Document changed. Choose it again."
                 } else {
@@ -467,8 +459,7 @@ impl App<'_> {
             };
             let (sources, labels): (Vec<_>, Vec<_>) = self
                 .db
-                .note_previews(excluded)
-                .map_err(storage)?
+                .note_previews(excluded)?
                 .into_iter()
                 .map(|(source, text)| {
                     let mut lines = text.lines().map(str::trim).filter(|s| !s.is_empty());
@@ -571,10 +562,7 @@ impl App<'_> {
                 .zip(done.and_then(|c| c.version).or(r.document_revision))
                 .map(|(key, revision)| Source { key, revision });
             if r.status == Status::Review {
-                let changed = self
-                    .db
-                    .changed_inputs(&r.key, r.revision)
-                    .map_err(storage)?;
+                let changed = self.db.changed_inputs(&r.key, r.revision)?;
                 links.extend(changed.iter().map(notes::Link::from));
             }
             for source in receipt.into_iter().chain(document) {
@@ -616,7 +604,7 @@ impl App<'_> {
                 let f = self.work.form.as_mut().unwrap();
                 let i = if f.mode == Mode::Complete { 1 } else { 2 };
                 f.fields[i] = Input::default();
-                f.fields[i].insert(&self.db.local_date(days).map_err(storage)?);
+                f.fields[i].insert(&self.db.local_date(days)?);
                 f.focus = i;
                 f.changed = true;
             }
@@ -736,7 +724,7 @@ impl App<'_> {
             Char('p') => self.inspect_work(true, None)?,
             Char('h') => {
                 if let Some(row) = self.work.current() {
-                    self.work.history = Some(self.db.work_history(&row.key).map_err(storage)?);
+                    self.work.history = Some(self.db.work_history(&row.key)?);
                     self.work.scroll = 0;
                 }
             }

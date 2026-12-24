@@ -5,7 +5,7 @@ use crate::{
     agent::{Agent, Progress},
     investigation::{self, Evidence},
     notes::{ChatScope, Conversation, Exchange},
-    storage, usage,
+    usage,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -214,11 +214,11 @@ pub fn completed(question: String, mut reply: Value) -> Result<Exchange, Failure
 }
 
 pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {
-    let db = Notes::open(dir).map_err(storage)?;
+    let db = Notes::open(dir)?;
     let (agent, args) = Agent::parse(&db, args)?;
     let mut chat = match args {
         [] => Conversation::default(),
-        [cmd, id] if cmd == "resume" => db.conversation(crate::revision(id)?).map_err(storage)?,
+        [cmd, id] if cmd == "resume" => db.conversation(crate::revision(id)?)?,
         [cmd, keys @ ..] if cmd == "only" && !keys.is_empty() => Conversation {
             scope: ChatScope::Notes(keys.to_vec()),
             ..Conversation::default()
@@ -243,8 +243,7 @@ pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {
     )?;
     let calls = reply["calls"].clone();
     let tokens = reply["tokens"].clone();
-    db.remember(&mut chat, completed(question.to_owned(), reply)?)
-        .map_err(storage)?;
+    db.remember(&mut chat, completed(question.to_owned(), reply)?)?;
     let mut result = json!(chat.turns.last());
     result["conversation"] = json!(chat.id);
     result["turn"] = json!(chat.turns.len());

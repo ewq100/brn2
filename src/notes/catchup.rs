@@ -5,7 +5,7 @@ use super::{
     Error, Notes,
     work::{Record, Status},
 };
-use crate::{Failure, revision, storage, usage};
+use crate::{Failure, revision, usage};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -396,7 +396,7 @@ impl Notes {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| storage(e.into()))?;
+            .map_err(Error::from)?;
         let inserted = tx
             .execute(
                 "INSERT INTO reviews (through,as_of,day)
@@ -407,12 +407,12 @@ impl Notes {
                AND strftime('%Y-%m-%dT%H:%M:%fZ',?3)=?3 AND julianday(?3)<=julianday('now')",
                 params![base, through, as_of],
             )
-            .map_err(|e| storage(e.into()))?;
+            .map_err(Error::from)?;
         if inserted == 0 {
             return Err(outdated());
         }
         let id = tx.last_insert_rowid();
-        tx.commit().map_err(|e| storage(e.into()))?;
+        tx.commit().map_err(Error::from)?;
         Ok(id)
     }
 
@@ -423,7 +423,7 @@ impl Notes {
                 "DELETE FROM reviews WHERE id=?1 AND id=(SELECT max(id) FROM reviews)",
                 [id],
             )
-            .map_err(|e| storage(e.into()))?;
+            .map_err(Error::from)?;
         if count == 0 {
             return Err(outdated());
         }
@@ -455,5 +455,5 @@ pub fn run(db: &mut Notes, args: &[String]) -> Result<Value, Failure> {
         }
         _ => return Err(usage()),
     };
-    Ok(json!(db.catch_up(period).map_err(storage)?))
+    Ok(json!(db.catch_up(period)?))
 }

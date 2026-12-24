@@ -1,5 +1,5 @@
 //! Generate one article. Only BRN can pick the target, base revision and dependencies.
-use crate::{Failure, Notes, investigation, notes, storage, usage};
+use crate::{Failure, Notes, investigation, notes, usage};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -70,11 +70,7 @@ fn validate(
                 let (key, revision) = expected[reference];
                 // A rendered PDF page may establish facts missing from its text.
                 if pages.iter().any(|(source, _)| source == key)
-                    || !conflicts(
-                        &db.read(key, Some(revision)).map_err(storage)?.text,
-                        day,
-                        month,
-                    )
+                    || !conflicts(&db.read(key, Some(revision))?.text, day, month)
                 {
                     continue 'claims;
                 }
@@ -171,7 +167,7 @@ pub fn article(
     sources: &[String],
     instruction: &str,
 ) -> Result<Value, Failure> {
-    let mut db = Notes::open(dir).map_err(storage)?;
+    let mut db = Notes::open(dir)?;
     let (article, evidence) = Article::prepare(&mut db, key, sources, instruction)?;
     let result = investigation::ask_cancellable(
         dir,
@@ -310,7 +306,7 @@ impl Update {
             self.pages,
             &self.details,
         )
-        .map_err(storage)
+        .map_err(Failure::from)
     }
 }
 
@@ -365,11 +361,11 @@ impl Article {
                 (note.revision, note.text)
             }
             Err(notes::Error::Missing) => (0, String::new()),
-            Err(e) => return Err(storage(e)),
+            Err(e) => return Err(e.into()),
         };
 
         // Avoid spending a turn on a source that already needs review.
-        let evidence = db.snapshot(sources).map_err(storage)?;
+        let evidence = db.snapshot(sources)?;
         for source in sources {
             if evidence.stale(source) {
                 return Err((
@@ -458,13 +454,13 @@ impl Article {
         result.as_object_mut().unwrap().remove("provenance");
         let inputs = match db.read(&key, None) {
             Ok(note) if note.revision == base => note.inputs,
-            Ok(_) => return Err(storage(notes::Error::Stale(key))),
+            Ok(_) => return Err(Failure::from(notes::Error::Stale(key))),
             Err(notes::Error::Missing) if base == 0 => {
                 return Err(invalid(
                     "UNCHANGED requires an existing article. Ask for a new article with citations.",
                 ));
             }
-            Err(e) => return Err(storage(e)),
+            Err(e) => return Err(e.into()),
         };
         let stale: Vec<_> = inputs
             .iter()

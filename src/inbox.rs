@@ -1,5 +1,5 @@
 //! Only deliberate imports and the chosen inbox. Leave the capture folder and the helper's receipts alone.
-use crate::{Edit, Failure, Notes, email, input_error, notes, pdf, storage, usage};
+use crate::{Edit, Failure, Notes, email, input_error, notes, pdf, usage};
 use sha2::Digest;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,7 +39,7 @@ fn import_file(
     let previous = match db.read(key, None) {
         Ok(note) => Some(note),
         Err(notes::Error::Missing) => None,
-        Err(e) => return Err(storage(e)),
+        Err(e) => return Err(e.into()),
     };
     let conflict = (
         3,
@@ -47,10 +47,7 @@ fn import_file(
         "This key has local edits or a different source. Import under another key.".into(),
     );
     if scanning && let Some(note) = &previous {
-        let last = db
-            .last_import(key)
-            .map_err(storage)?
-            .ok_or_else(|| conflict.clone())?;
+        let last = db.last_import(key)?.ok_or_else(|| conflict.clone())?;
         if last.revision != note.revision || last.file.as_deref() != Some(source) {
             // Copies can move with a recovered library. Compare the last import
             // without replacing annotations, reversing Undo or changing the path.
@@ -87,7 +84,7 @@ fn import_file(
         if scanning
             && let Some(note) = &previous
             && note.hash == Some(sha2::Sha256::digest(&bytes).into())
-            && db.mail_complete(key, note.revision).map_err(storage)?
+            && db.mail_complete(key, note.revision)?
         {
             return Ok((note.revision, false));
         }
@@ -110,12 +107,12 @@ fn import_file(
             body,
             file: Some(source),
         };
-        (db.edit(key, base, edit, &[]).map_err(storage)?, true)
+        (db.edit(key, base, edit, &[])?, true)
     };
     // Saving the original comes first. Retrying an interrupted import can
     // complete missing documents without duplicating successful extractions.
     if let Some(hash) = hash {
-        let raw = db.original(hash).map_err(storage)?;
+        let raw = db.original(hash)?;
         let mut result = pdf::process_email(db, key, rev, &raw, cancel)?;
         processing.documents.append(&mut result.documents);
         processing.warnings.append(&mut result.warnings);

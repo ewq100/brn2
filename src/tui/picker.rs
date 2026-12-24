@@ -361,14 +361,12 @@ impl Picker {
         let needle = self.filter.text.trim().to_lowercase();
         if let Kind::Chats(locations) = &mut self.kind {
             (*locations, self.entries) = if needle.is_empty() {
-                db.conversations()
-                    .map_err(super::storage)?
+                db.conversations()?
                     .into_iter()
                     .map(|(id, title)| ((id, None), (title, None)))
                     .unzip()
             } else {
-                db.recall(&needle)
-                    .map_err(super::storage)?
+                db.recall(&needle)?
                     .into_iter()
                     .map(|hit| {
                         let preview = hit.preview.split_whitespace().collect::<Vec<_>>().join(" ");

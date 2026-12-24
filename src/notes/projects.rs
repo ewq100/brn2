@@ -1,6 +1,6 @@
 //! A project is a named selection. Each conversation keeps its own copy.
 use super::{Error, Notes, conversations::invalid};
-use crate::{Failure, storage};
+use crate::Failure;
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
@@ -61,7 +61,7 @@ impl Notes {
         self.0
             .query_row("SELECT name,keys FROM projects WHERE name=?1", [name], read)
             .optional()
-            .map_err(|e| storage(e.into()))?
+            .map_err(Error::from)?
             .ok_or_else(|| missing(name))
     }
 
@@ -86,7 +86,7 @@ impl Notes {
                 |r| r.get(0),
             )
             .optional()
-            .map_err(|e| storage(e.into()))?;
+            .map_err(Error::from)?;
         if let Some(key) = unknown {
             return Err((
                 4,
@@ -100,7 +100,7 @@ impl Notes {
             ON CONFLICT(name) DO UPDATE SET keys=excluded.keys",
                 [name, &data],
             )
-            .map_err(|e| storage(e.into()))?;
+            .map_err(Error::from)?;
         Ok(Project {
             name: name.to_owned(),
             keys,
@@ -111,7 +111,7 @@ impl Notes {
         if self
             .0
             .execute("DELETE FROM projects WHERE name=?1", [name])
-            .map_err(|e| storage(e.into()))?
+            .map_err(Error::from)?
             == 0
         {
             return Err(missing(name));

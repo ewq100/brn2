@@ -14,7 +14,7 @@ mod review;
 use crate::text as search;
 mod view;
 mod work;
-use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell, storage};
+use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell};
 use input::Input;
 use picker::{Kind, Picker};
 use ratatui::crossterm::{
@@ -155,7 +155,7 @@ struct App<'a> {
 
 impl<'a> App<'a> {
     fn open(dir: &'a Path) -> Result<Self, Failure> {
-        let db = Notes::open(dir).map_err(storage)?;
+        let db = Notes::open(dir)?;
         let mut app = Self {
             dir,
             agent: Agent::load(&db, "codex")?,
@@ -229,25 +229,11 @@ impl<'a> App<'a> {
         self.work.reload(&self.db, None)?;
         self.inbox_changed = false;
         let (mut keys, count) = if let Some(q) = &self.query {
-            (
-                self.db
-                    .search(q)
-                    .map_err(storage)?
-                    .into_iter()
-                    .map(|(k, _)| k)
-                    .collect(),
-                0,
-            )
+            (self.db.search(q)?.into_iter().map(|(k, _)| k).collect(), 0)
         } else {
-            let mut keys: Vec<_> = self
-                .db
-                .attention()
-                .map_err(storage)?
-                .into_keys()
-                .map(|(k, _)| k)
-                .collect();
+            let mut keys: Vec<_> = self.db.attention()?.into_keys().map(|(k, _)| k).collect();
             let count = keys.len();
-            for (key, _) in self.db.recent().map_err(storage)? {
+            for (key, _) in self.db.recent()? {
                 if !keys.contains(&key) {
                     keys.push(key);
                 }
@@ -266,7 +252,7 @@ impl<'a> App<'a> {
                     Some(note.text)
                 }
                 Err(notes::Error::Missing) => None,
-                Err(e) => return Err(storage(e)),
+                Err(e) => return Err(e.into()),
             }
         };
         self.keys = keys;
@@ -288,7 +274,7 @@ impl<'a> App<'a> {
         self.trail.clear();
         self.note = None;
         if let Some(key) = self.keys.get(self.index) {
-            self.note = Some(self.db.read(key, None).map_err(storage)?);
+            self.note = Some(self.db.read(key, None)?);
         }
         Ok(())
     }
@@ -458,7 +444,7 @@ impl<'a> App<'a> {
             Err(notes::Error::Stale(_)) => {
                 self.notice = "Name taken. Edit line 1 to rename.".into()
             }
-            Err(e) => return Err(storage(e)),
+            Err(e) => return Err(e.into()),
         }
         Ok(())
     }
@@ -474,7 +460,7 @@ impl<'a> App<'a> {
         };
         let rev = (from + step).clamp(1, note.revision);
         let key = self.keys[self.index].clone();
-        self.history = Some(self.db.read(&key, Some(rev)).map_err(storage)?);
+        self.history = Some(self.db.read(&key, Some(rev))?);
         self.page = Page::History;
         self.reading = true;
         self.scroll = 0;
@@ -591,7 +577,7 @@ impl<'a> App<'a> {
                     self.notice = "Keep one note selected".into();
                 } else {
                     if selected.remove(&name).is_none() {
-                        let note = self.db.read(&name, None).map_err(storage)?;
+                        let note = self.db.read(&name, None)?;
                         selected.insert(name, note.revision);
                     }
                     self.marked = selected;
@@ -823,10 +809,7 @@ impl<'a> App<'a> {
                 }
                 Enter if prompt == Prompt::Capture => self.input.insert("\n"),
                 Char('o') if ctrl && prompt == Prompt::Ask => {
-                    self.picker = Some(Picker::notes(
-                        Kind::Evidence,
-                        self.db.keys().map_err(storage)?,
-                    ));
+                    self.picker = Some(Picker::notes(Kind::Evidence, self.db.keys()?));
                 }
                 Char('a') if ctrl => self.input.edit(Home, (width - 4).into()),
                 Char('e') if ctrl => self.input.edit(End, (width - 4).into()),
@@ -883,7 +866,7 @@ impl<'a> App<'a> {
                         Prompt::Create => match self.db.read(&text, None) {
                             Ok(_) => self.notice = "Name already in use. Choose another.".into(),
                             Err(notes::Error::Missing) => return Ok(Some((text, false))),
-                            Err(e) => return Err(storage(e)),
+                            Err(e) => return Err(e.into()),
                         },
                         Prompt::Article => {
                             self.article_key = Some(text);
@@ -922,9 +905,7 @@ impl<'a> App<'a> {
             }
             Char(':') => self.picker = Some(Picker::commands(self)),
             Char('p') if ctrl => self.picker = Some(Picker::commands(self)),
-            Char('@') => {
-                self.picker = Some(Picker::notes(Kind::Open, self.db.keys().map_err(storage)?))
-            }
+            Char('@') => self.picker = Some(Picker::notes(Kind::Open, self.db.keys()?)),
             Char('l') => self.open_links()?,
             Char('/') if self.page == Page::Linked => self.prompt(Prompt::Within),
             Char('f')
@@ -1060,7 +1041,7 @@ impl<'a> App<'a> {
             Char('R') => {
                 self.reload(current.as_deref())?;
                 for (key, rev) in &mut self.marked {
-                    *rev = self.db.read(key, None).map_err(storage)?.revision;
+                    *rev = self.db.read(key, None)?.revision;
                 }
             }
             Char('e' | 'r')
@@ -1071,9 +1052,7 @@ impl<'a> App<'a> {
             }
             Char('u') => {
                 if let Some((name, rev)) = self.undo.as_ref() {
-                    self.db
-                        .edit(name, *rev, Edit::Restore(rev - 1), &[])
-                        .map_err(storage)?;
+                    self.db.edit(name, *rev, Edit::Restore(rev - 1), &[])?;
                     let (name, _) = self.undo.take().unwrap();
                     self.reload(Some(&name))?;
                     self.notice = format!("Restored {name}");

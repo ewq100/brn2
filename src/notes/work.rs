@@ -2,7 +2,7 @@
 //! written with the text. An old receipt stays true of the version it names.
 pub use super::conversations::Source;
 use super::{Edit, Error, Kind, Notes};
-use crate::{Failure, revision, storage, usage};
+use crate::{Failure, revision, usage};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -255,7 +255,7 @@ impl Notes {
                 [date],
                 |r| r.get(0),
             )
-            .map_err(|e| storage(e.into()))?;
+            .map_err(Error::from)?;
         if valid {
             Ok(())
         } else {
@@ -363,7 +363,7 @@ impl Notes {
                     "Choose the exact document version covered by this record.",
                 ));
             }
-            let note = self.read(document, version).map_err(storage)?;
+            let note = self.read(document, version)?;
             if note.work_status.is_some() {
                 return Err(invalid("Choose a note or an imported document."));
             }
@@ -375,7 +375,7 @@ impl Notes {
         }
         if let Some(done) = proof {
             self.check_date(&done.on)?;
-            if done.on > self.local_date(0).map_err(storage)? {
+            if done.on > self.local_date(0)? {
                 return Err(invalid("Completion cannot be in the future."));
             }
             if done.evidence.is_none() && done.note.as_ref().is_none_or(|n| n.trim().is_empty()) {
@@ -388,17 +388,10 @@ impl Notes {
                 {
                     return Err(invalid("Choose a separate receipt or confirmation."));
                 }
-                if self
-                    .evidence_status(&source.key, source.revision)
-                    .map_err(storage)?
-                    .0
-                    != source.revision
-                {
-                    return Err(storage(Error::Stale(source.key.clone())));
+                if self.evidence_status(&source.key, source.revision)?.0 != source.revision {
+                    return Err(Failure::from(Error::Stale(source.key.clone())));
                 }
-                let evidence = self
-                    .read(&source.key, Some(source.revision))
-                    .map_err(storage)?;
+                let evidence = self.read(&source.key, Some(source.revision))?;
                 if evidence.work_status.is_some() {
                     return Err(invalid("Use a receipt or confirmation as evidence."));
                 }
@@ -414,23 +407,20 @@ impl Notes {
                 inputs.push((source.key.as_str(), source.revision));
             }
         }
-        let revision = self
-            .commit(
-                key,
-                base,
-                Edit::Save {
-                    body: work.markdown(),
-                    file: None,
-                },
-                &inputs,
-                Kind::Work(work, observed),
-            )
-            .map_err(storage)?;
-        self.work_history(key)
-            .map_err(storage)?
+        let revision = self.commit(
+            key,
+            base,
+            Edit::Save {
+                body: work.markdown(),
+                file: None,
+            },
+            &inputs,
+            Kind::Work(work, observed),
+        )?;
+        self.work_history(key)?
             .into_iter()
             .find(|r| r.revision == revision)
-            .ok_or_else(|| storage(Error::Missing))
+            .ok_or_else(|| Failure::from(Error::Missing))
     }
 }
 
@@ -481,15 +471,15 @@ pub fn run(db: &mut Notes, args: &[String]) -> Result<Value, Failure> {
         .split_first()
         .map_or(("list", &[][..]), |(c, a)| (c.as_str(), a));
     let item = match (cmd, args) {
-        ("list", []) => return Ok(summary(&db.work_list().map_err(storage)?)),
-        ("show", [key]) => db.work_record(key).map_err(storage)?,
-        ("history", [key]) => return Ok(json!({"items":db.work_history(key).map_err(storage)?})),
+        ("list", []) => return Ok(summary(&db.work_list()?)),
+        ("show", [key]) => db.work_record(key)?,
+        ("history", [key]) => return Ok(json!({"items":db.work_history(key)?})),
         ("add", [key, step, rest @ ..]) => db.record_work(key, 0, &fields(step, rest)?, None)?,
         ("edit" | "reopen" | "cancel" | "done", [key, base, rest @ ..]) => {
             let base = revision(base)?;
-            let current = db.work_record(key).map_err(storage)?;
+            let current = db.work_record(key)?;
             if current.revision != base {
-                return Err(storage(Error::Stale(key.clone())));
+                return Err(Failure::from(Error::Stale(key.clone())));
             }
             let mut work = current.work;
             match cmd {
@@ -516,7 +506,7 @@ pub fn run(db: &mut Notes, args: &[String]) -> Result<Value, Failure> {
                 }
                 "done" if !work.cancelled => {
                     let mut done = Completion {
-                        on: db.local_date(0).map_err(storage)?,
+                        on: db.local_date(0)?,
                         ..Default::default()
                     };
                     let mut options = rest;

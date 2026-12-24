@@ -1,5 +1,5 @@
 //! A new read-only turn over the saved article and its direct, pinned inputs.
-use crate::{Failure, Notes, agent::Agent, investigation, notes::Input, storage};
+use crate::{Failure, Notes, agent::Agent, investigation, notes::Input};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -10,15 +10,15 @@ pub fn fact_check(
     at: Option<i64>,
     progress: &crate::agent::Progress,
 ) -> Result<Value, Failure> {
-    let mut db = Notes::open(dir).map_err(storage)?;
-    let article = db.read(key, at).map_err(storage)?;
+    let mut db = Notes::open(dir)?;
+    let article = db.read(key, at)?;
     if !article.is_article || article.inputs.is_empty() {
         return Err((2, "input", "Choose a saved article with sources. Use a revision number to check an earlier article.".into()));
     }
 
     // Neither links in the prose nor today's selection can change this scope.
     let mut keys = Vec::new();
-    let notes = db.pinned(&article.inputs).map_err(storage)?;
+    let notes = db.pinned(&article.inputs)?;
     let mut images = Vec::new();
     for input in &article.inputs {
         keys.push(input.key.clone());

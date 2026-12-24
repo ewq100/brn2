@@ -1,5 +1,5 @@
 //! A library remembers one model and effort per client. A turn gets a copy.
-use crate::{Failure, Notes, storage, usage};
+use crate::{Failure, Notes, usage};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex};
@@ -37,7 +37,7 @@ impl Agent {
 
     pub fn load(db: &Notes, name: &str) -> Result<Self, Failure> {
         let mut agent = Self::defaults(name)?;
-        if let Some((model, effort)) = db.agent_settings(name).map_err(storage)? {
+        if let Some((model, effort)) = db.agent_settings(name)? {
             agent.model = model;
             agent.effort = effort;
             agent.validate()?;
@@ -79,7 +79,7 @@ impl Agent {
     pub fn save(&self, db: &Notes) -> Result<(), Failure> {
         self.validate()?;
         db.set_agent(self.name, &self.model, &self.effort)
-            .map_err(storage)
+            .map_err(Failure::from)
     }
 
     pub fn parse<'a>(db: &Notes, args: &'a [String]) -> Result<(Self, &'a [String]), Failure> {
@@ -115,7 +115,7 @@ impl Agent {
             [name] => Ok(Self::load(db, name)?.settings()),
             [name, flag] if flag == "--reset" => {
                 let agent = Self::defaults(name)?;
-                db.reset_agent(name).map_err(storage)?;
+                db.reset_agent(name)?;
                 Ok(agent.settings())
             }
             _ => {

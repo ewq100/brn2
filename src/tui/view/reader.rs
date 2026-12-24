@@ -848,7 +848,7 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
                 }
                 match read(rev) {
                     Ok(text) => lines.extend(Text::raw(text)),
-                    Err(e) => lines.push_line(crate::storage(e).2.fg(GOLD)),
+                    Err(e) => lines.push_line(crate::Failure::from(e).2.fg(GOLD)),
                 }
                 lines.push_line("");
             }
@@ -866,7 +866,7 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
             (Ok(old), Ok(new)) => {
                 diff_lines(&mut lines, &old, &new, true);
             }
-            (Err(e), _) | (_, Err(e)) => lines.push_line(crate::storage(e).2.fg(GOLD)),
+            (Err(e), _) | (_, Err(e)) => lines.push_line(crate::Failure::from(e).2.fg(GOLD)),
         }
         lines.push_line("");
     }

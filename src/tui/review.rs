@@ -73,9 +73,9 @@ impl Review {
 
     fn check(&mut self, db: &mut Notes, chat: &notes::Conversation) -> Result<(), Failure> {
         let p = &self.proposal;
-        let (current, stale) = db.evidence_status(&p.key, p.base).map_err(storage)?;
+        let (current, stale) = db.evidence_status(&p.key, p.base)?;
         if current != p.base {
-            let latest = db.read(&p.key, Some(current)).map_err(storage)?;
+            let latest = db.read(&p.key, Some(current))?;
             self.conflict = Some(format!(
                 "{} is now v{current}. Your copy is v{}.\n\nCurrent text\n{}",
                 p.key, p.base, latest.text
@@ -87,9 +87,7 @@ impl Review {
             );
         } else if let Some(i) = self.turn {
             for source in &chat.turns[i].opened {
-                let (now, stale) = db
-                    .evidence_status(&source.key, source.revision)
-                    .map_err(storage)?;
+                let (now, stale) = db.evidence_status(&source.key, source.revision)?;
                 if now != source.revision || stale {
                     self.conflict = Some(format!(
                         "Evidence changed for {}. Ask again using current sources.",
@@ -143,7 +141,7 @@ impl App<'_> {
 
     pub(super) fn documents(&mut self) -> Result<(), Failure> {
         let chat = &self.chat.history;
-        let mut keys = self.db.editable_keys().map_err(storage)?;
+        let mut keys = self.db.editable_keys()?;
         keys.retain(|key| chat.allows(key));
         if let Some(last) = chat.turns.last() {
             let opened: std::collections::BTreeSet<_> =
@@ -162,7 +160,7 @@ impl App<'_> {
         if self.pending.is_some() || !self.chat.history.allows(&key) {
             return Ok(());
         }
-        let note = self.db.read(&key, at).map_err(storage)?;
+        let note = self.db.read(&key, at)?;
         if !note.editable() {
             self.notice = "Read-only original. Choose a text note.".into();
             return Ok(());
@@ -204,7 +202,7 @@ impl App<'_> {
         range: Range<usize>,
         query: &str,
     ) -> Result<(), Failure> {
-        let note = self.db.read(&key, Some(base)).map_err(storage)?;
+        let note = self.db.read(&key, Some(base))?;
         let before = note.text[range.clone()].to_owned();
         let p = Proposal {
             key,
@@ -247,7 +245,7 @@ impl App<'_> {
                 .ok_or_else(crate::usage)?
                 .reverse(&mut self.db)?,
         };
-        let note = self.db.read(&p.key, Some(p.base)).map_err(storage)?;
+        let note = self.db.read(&p.key, Some(p.base))?;
         self.begin_review(p, i, i.is_none(), note)
     }
 

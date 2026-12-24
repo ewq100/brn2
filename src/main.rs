@@ -105,16 +105,22 @@ fn positive(number: &str) -> Result<usize, Failure> {
         .ok_or_else(usage)
 }
 
-fn storage(err: notes::Error) -> Failure {
-    match err {
-        notes::Error::ManagedWork => (2, "input", "Use My work to change a tracked item.".into()),
-        notes::Error::CorruptOriginal => {
-            (1, "storage", "Original file failed its checksum.".into())
+impl From<notes::Error> for Failure {
+    fn from(err: notes::Error) -> Self {
+        match err {
+            notes::Error::ManagedWork => {
+                (2, "input", "Use My work to change a tracked item.".into())
+            }
+            notes::Error::CorruptOriginal => {
+                (1, "storage", "Original file failed its checksum.".into())
+            }
+            notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
+            notes::Error::MissingConversation => {
+                (4, "missing", "Conversation does not exist.".into())
+            }
+            notes::Error::Stale(key) => (3, "stale", format!("Read {key:?} again before editing.")),
+            notes::Error::Storage(e) => (1, "storage", e.to_string()),
         }
-        notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
-        notes::Error::MissingConversation => (4, "missing", "Conversation does not exist.".into()),
-        notes::Error::Stale(key) => (3, "stale", format!("Read {key:?} again before editing.")),
-        notes::Error::Storage(e) => (1, "storage", e.to_string()),
     }
 }
 
@@ -131,8 +137,7 @@ fn input_json(input: &notes::Input) -> Value {
 
 fn attention(db: &Notes) -> Result<Value, Failure> {
     let list: Vec<_> = db
-        .attention()
-        .map_err(storage)?
+        .attention()?
         .into_iter()
         .map(|((key, revision), inputs)| {
             let changes: Vec<_> = inputs.iter().map(input_json).collect();
@@ -174,10 +179,10 @@ fn input_error(e: io::Error) -> Failure {
 }
 
 fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
-    let open = || Notes::open(dir).map_err(storage);
+    let open = || Notes::open(dir);
     match (command, args) {
         ("project", [op]) if op == "list" => {
-            return Ok(json!({"projects":open()?.projects().map_err(storage)?}));
+            return Ok(json!({"projects":open()?.projects()?}));
         }
         ("project", [op, name, keys @ ..]) if op == "save" => {
             return Ok(json!(open()?.save_project(name, keys.to_vec())?));
@@ -188,18 +193,17 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         }
         ("chats", []) => {
             let chats = open()?
-                .conversations()
-                .map_err(storage)?
+                .conversations()?
                 .into_iter()
                 .map(|(id, title)| json!({"id":id,"title":title}))
                 .collect::<Vec<_>>();
             return Ok(json!({"conversations":chats}));
         }
         ("chats", [search, query]) if search == "search" && !query.trim().is_empty() => {
-            return Ok(json!({"matches":open()?.recall(query).map_err(storage)?}));
+            return Ok(json!({"matches":open()?.recall(query)?}));
         }
         ("chats", [id]) => {
-            let chat = open()?.conversation(revision(id)?).map_err(storage)?;
+            let chat = open()?.conversation(revision(id)?)?;
             return Ok(
                 json!({"conversation":chat.id, "selection":chat.scope.keys(), "project":chat.scope.project_name(), "turns":chat.turns, "last_change":chat.last_change}),
             );
@@ -207,7 +211,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         #[cfg(target_os = "macos")]
         ("keep", [id, turn, name]) => {
             let mut db = open()?;
-            let chat = db.conversation(revision(id)?).map_err(storage)?;
+            let chat = db.conversation(revision(id)?)?;
             let exchange = chat.turns.get(positive(turn)? - 1).ok_or((
                 4,
                 "missing",
@@ -217,11 +221,11 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         }
         ("apply", [id, turn]) => {
             let mut db = open()?;
-            let mut chat = db.conversation(revision(id)?).map_err(storage)?;
+            let mut chat = db.conversation(revision(id)?)?;
             let index = positive(turn)? - 1;
             if let Some(draft) = chat.turns.get(index).and_then(|t| t.task.as_ref()) {
                 let work = draft.to_work(chat.id, index);
-                let key = db.next_work_key().map_err(storage)?;
+                let key = db.next_work_key()?;
                 let observed = work.document.as_ref().and_then(|name| {
                     chat.turns[index]
                         .opened
@@ -276,10 +280,10 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let brief = match db.read("brief", None) {
                 Ok(note) => note_json("brief", note),
                 Err(notes::Error::Missing) => Value::Null,
-                Err(e) => return Err(storage(e)),
+                Err(e) => return Err(e.into()),
             };
-            let mut result = json!({"brief":brief, "attention": attention(&db)?, "recent":summary(db.recent().map_err(storage)?)});
-            let work = db.work_list().map_err(storage)?;
+            let mut result = json!({"brief":brief, "attention": attention(&db)?, "recent":summary(db.recent()?)});
+            let work = db.work_list()?;
             if !work.is_empty() {
                 result["work"] = notes::work::summary(&work);
             }
@@ -308,7 +312,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let (base, edit) = match (command, rest) {
         ("search", []) => {
             let mut result = json!({});
-            result["matches"] = summary(open()?.search(key).map_err(storage)?);
+            result["matches"] = summary(open()?.search(key)?);
             return Ok(result);
         }
         ("inbox", []) => {
@@ -355,7 +359,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             }
             let at = rest.first().map(|s| revision(s)).transpose()?;
             let mut db = open()?;
-            let note = db.read(key, at).map_err(storage)?;
+            let note = db.read(key, at)?;
             let cancel = std::sync::atomic::AtomicBool::new(false);
             let data = if command == "export" {
                 note.text.into_bytes()
@@ -367,7 +371,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 let hash =
                     note.hash
                         .ok_or((4, "missing", "No original file at this revision.".into()))?;
-                let raw = db.original(hash).map_err(storage)?;
+                let raw = db.original(hash)?;
                 match (number, page) {
                     (Some(n), Some(p)) => pdf::page(&email::attachment(&raw, n)?, p, &cancel)?,
                     (Some(n), None) => email::attachment(&raw, n)?,
@@ -389,7 +393,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let at = rest.first().map(|s| revision(s)).transpose()?;
             let mut links = Vec::new();
             let mut backlinks = Vec::new();
-            for link in open()?.links(key, at).map_err(storage)? {
+            for link in open()?.links(key, at)? {
                 if link.incoming {
                     backlinks.push(json!({"key":link.key,"revision":link.revision}));
                 } else {
@@ -403,7 +407,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         ("read" | "sources", [] | [_]) => {
             let at = rest.first().map(|s| revision(s)).transpose()?;
             let mut db = open()?;
-            let note = db.read(key, at).map_err(storage)?;
+            let note = db.read(key, at)?;
             if command == "sources" {
                 let inputs: Vec<_> = note.inputs.iter().map(input_json).collect();
                 let mut sources = json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file, "recorded_at":note.recorded_at});
@@ -438,7 +442,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         ("restore", [from, base]) => (revision(base)?, Edit::Restore(revision(from)?)),
         _ => return Err(usage()),
     };
-    let revision = open()?.edit(key, base, edit, &inputs).map_err(storage)?;
+    let revision = open()?.edit(key, base, edit, &inputs)?;
     Ok(json!({"key":key,"revision":revision}))
 }
 

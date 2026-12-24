@@ -4,7 +4,7 @@ use super::{
     Conversation, Edit, Error, Kind, Note, Notes,
     conversations::{Exchange, Source},
 };
-use crate::{Failure, storage};
+use crate::Failure;
 use rusqlite::{OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -62,7 +62,7 @@ impl Proposal {
     pub fn range(&self, note: &Note) -> Result<std::ops::Range<usize>, Failure> {
         if !note.editable() {
             if note.work_status.is_some() {
-                return Err(crate::storage(super::Error::ManagedWork));
+                return Err(Failure::from(super::Error::ManagedWork));
             }
             return Err(invalid(
                 "Email and PDF originals are read-only. Edit a note instead.",
@@ -111,7 +111,7 @@ impl Change {
             return Err(invalid("The last change was already undone."));
         }
         let passage = |db: &mut Notes, revision: i64, size: usize| {
-            let note = db.read(&self.key, Some(revision)).map_err(storage)?;
+            let note = db.read(&self.key, Some(revision))?;
             note.text
                 .get(self.offset..self.offset.saturating_add(size))
                 .map(str::to_owned)
@@ -193,7 +193,7 @@ impl Notes {
         if !chat.allows(&p.key) {
             return Err(invalid("Outside this conversation's scope."));
         }
-        let note = self.read(&p.key, Some(p.base)).map_err(storage)?;
+        let note = self.read(&p.key, Some(p.base))?;
         let body = p.replace(&note)?;
         let mut guards: &[Source] = &[];
         let writer = if let Some(i) = turn {
@@ -250,15 +250,13 @@ impl Notes {
             .map(|i| (i.key.as_str(), i.used))
             .collect();
         let id = chat.id.filter(|_| !chat.temporary);
-        let revision = self
-            .commit(
-                &p.key,
-                p.base,
-                Edit::Save { body, file: None },
-                &inputs,
-                Kind::Passage(&change, id, guards),
-            )
-            .map_err(storage)?;
+        let revision = self.commit(
+            &p.key,
+            p.base,
+            Edit::Save { body, file: None },
+            &inputs,
+            Kind::Passage(&change, id, guards),
+        )?;
         if let Some(i) = turn {
             chat.turns[i].applied = Some(revision);
         }
@@ -285,15 +283,13 @@ impl Notes {
             opened: vec![],
         };
         let id = chat.id.filter(|_| !chat.temporary);
-        let revision = self
-            .commit(
-                &last.key,
-                last.revision,
-                Edit::Restore(last.revision - 1),
-                &[],
-                Kind::Passage(&change, id, &[]),
-            )
-            .map_err(storage)?;
+        let revision = self.commit(
+            &last.key,
+            last.revision,
+            Edit::Restore(last.revision - 1),
+            &[],
+            Kind::Passage(&change, id, &[]),
+        )?;
         chat.last_change = Some(change);
         Ok(revision)
     }

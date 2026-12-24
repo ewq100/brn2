@@ -3,7 +3,6 @@ use super::{
     App, Failure, Kind, Picker,
     chat::Chat,
     notes::{ChatScope, Conversation, Project},
-    storage,
 };
 use std::collections::BTreeSet;
 
@@ -17,7 +16,7 @@ pub(super) enum Choice {
 
 impl App<'_> {
     pub(super) fn pick_scope(&mut self) -> Result<(), Failure> {
-        let projects = self.db.projects().map_err(storage)?;
+        let projects = self.db.projects()?;
         let mut choices = vec![("All library notes".into(), Choice::Use(ChatScope::Library))];
         if !self.marked.is_empty() {
             choices.push((
@@ -50,7 +49,7 @@ impl App<'_> {
             ));
         }
         let (mut entries, items): (Vec<_>, Vec<_>) = choices.into_iter().unzip();
-        entries.extend(self.db.keys().map_err(storage)?);
+        entries.extend(self.db.keys()?);
         self.picker = Some(Picker::notes(Kind::Scope(items), entries));
         Ok(())
     }
@@ -74,7 +73,7 @@ impl App<'_> {
                     Choice::Edit(p) => (Some(p.name), p.keys.into_iter().collect()),
                     _ => (None, self.marked.keys().cloned().collect()),
                 };
-                let mut entries = self.db.keys().map_err(storage)?;
+                let mut entries = self.db.keys()?;
                 if entries.is_empty() {
                     self.notice = "Capture or import a note before creating a project.".into();
                     return Ok(());

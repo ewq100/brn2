@@ -1,5 +1,5 @@
 //! Following a citation never changes the library selection or evidence scope.
-use super::{App, Failure, Page, Picker, notes, storage};
+use super::{App, Failure, Page, Picker, notes};
 
 use super::view::Find;
 
@@ -130,7 +130,7 @@ impl App<'_> {
     }
 
     pub(super) fn opened_link(&self, key: &str, revision: i64) -> Result<notes::Link, Failure> {
-        let (current, _) = self.db.evidence_status(key, revision).map_err(storage)?;
+        let (current, _) = self.db.evidence_status(key, revision)?;
         Ok(notes::Link {
             key: key.to_owned(),
             revision,
@@ -210,16 +210,13 @@ impl App<'_> {
             self.notice = "Open a note to browse its links.".into();
             return Ok(());
         };
-        let links = self.db.links(&key, Some(revision)).map_err(storage)?;
+        let links = self.db.links(&key, Some(revision))?;
         self.picker = Some(Picker::links(links));
         Ok(())
     }
 
     pub(super) fn follow(&mut self, link: notes::Link) -> Result<(), Failure> {
-        let note = self
-            .db
-            .read(&link.key, Some(link.revision))
-            .map_err(storage)?;
+        let note = self.db.read(&link.key, Some(link.revision))?;
         self.trail.push(Visit {
             link,
             note,

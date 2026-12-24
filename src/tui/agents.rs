@@ -75,7 +75,7 @@ impl App<'_> {
     pub(super) fn save_agent(&mut self) -> Result<(), Failure> {
         let values = self.input.text.split_whitespace().collect::<Vec<_>>();
         match values.as_slice() {
-            [] => self.db.reset_agent(self.agent.name).map_err(storage)?,
+            [] => self.db.reset_agent(self.agent.name)?,
             [model, effort] => {
                 Agent {
                     name: self.agent.name,
@@ -169,10 +169,7 @@ impl App<'_> {
         // A summary may depend on another summary. Show the first one
         // needing work, without giving a client access to the whole chain.
         for source in article.inputs.iter().filter(|i| i.stale) {
-            let (now, stale) = self
-                .db
-                .evidence_status(&source.key, source.current)
-                .map_err(storage)?;
+            let (now, stale) = self.db.evidence_status(&source.key, source.current)?;
             if stale && now == source.current {
                 let message = format!("Review {} before {name}", source.key);
                 let key = source.key.clone();
@@ -201,11 +198,11 @@ impl App<'_> {
             let (article, notes) =
                 crate::knowledge::Article::prepare(&mut self.db, &key, &keys, &question)?;
             if expected.is_some_and(|base| article.base() != base) {
-                return Err(storage(notes::Error::Stale(key)));
+                return Err(Failure::from(notes::Error::Stale(key)));
             }
             (Some(article), notes)
         } else {
-            (None, self.db.snapshot(&keys).map_err(storage)?)
+            (None, self.db.snapshot(&keys)?)
         };
         for (key, revision) in selected {
             if notes.revision(&key) != Some(revision) {

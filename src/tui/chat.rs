@@ -169,15 +169,12 @@ impl App<'_> {
         id: i64,
         recall: Option<(usize, String)>,
     ) -> Result<(), Failure> {
-        let mut chat = Chat::new(self.db.conversation(id).map_err(storage)?);
+        let mut chat = Chat::new(self.db.conversation(id)?);
         chat.follow = recall.is_none();
         chat.recall = recall;
         if let Some(last) = chat.context_turns().last() {
             for source in &last.opened {
-                let (now, stale) = self
-                    .db
-                    .evidence_status(&source.key, source.revision)
-                    .map_err(storage)?;
+                let (now, stale) = self.db.evidence_status(&source.key, source.revision)?;
                 if now != source.revision || stale {
                     self.notice = if chat.recall.is_some() {
                         "Sources changed since this answer."
@@ -254,7 +251,7 @@ impl App<'_> {
                     self.chat.history.temporary = true;
                     self.chat.error = format!(
                         "Answer kept in memory only. {} This chat is now temporary.",
-                        storage(e).2
+                        Failure::from(e).2
                     );
                 }
             }

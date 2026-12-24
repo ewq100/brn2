@@ -1,7 +1,7 @@
 //! Poll only the selected directory while the terminal is open. The worker
 //! owns its SQLite connection, so a PDF cannot block typing or an agent turn.
 use super::{Batch, capture, capture_key, files};
-use crate::{Failure, Notes, input_error, storage};
+use crate::{Failure, Notes, input_error};
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
@@ -89,7 +89,7 @@ pub struct Watch {
 
 impl Watch {
     pub fn start(library: &Path, dir: PathBuf) -> Result<Self, Failure> {
-        let mut db = Notes::open(library).map_err(storage)?;
+        let mut db = Notes::open(library)?;
         let (send, updates) = mpsc::channel();
         let (requests, queue) = mpsc::channel();
         let stop = Arc::new(AtomicBool::new(false));

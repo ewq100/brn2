@@ -1,5 +1,5 @@
 //! First run is local. Checking dependencies never opens a database or signs in.
-use crate::{Failure, Notes, input_error, storage, usage};
+use crate::{Failure, Notes, input_error, usage};
 use serde_json::{Value, json};
 use std::env;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub fn private_dir(path: &Path) -> std::io::Result<()> {
 pub fn init(dir: &Path) -> Result<Value, Failure> {
     let inbox = dir.join("Inbox");
     private_dir(&inbox).map_err(input_error)?;
-    Notes::open(dir).map_err(storage)?;
+    Notes::open(dir)?;
     Ok(json!({"directory":dir,"inbox":inbox}))
 }
 

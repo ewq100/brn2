@@ -1,7 +1,7 @@
 //! Text is a searchable projection. Only a recorded PDF revision can render a
 //! page, always from its own original or its pinned email input.
 use crate::notes::{Error, Import, Note, Pdf};
-use crate::{Failure, Notes, email, storage};
+use crate::{Failure, Notes, email};
 use serde_json::{Value, json};
 use std::io::{Read, Seek, Write};
 use std::process::{Command, Stdio};
@@ -115,7 +115,7 @@ pub fn document(db: &mut Notes, note: &Note) -> Result<Vec<u8>, Failure> {
         let [input] = note.inputs.as_slice() else {
             return Err(problem("Missing email link."));
         };
-        let email = db.read(&input.key, Some(input.used)).map_err(storage)?;
+        let email = db.read(&input.key, Some(input.used))?;
         email::attachment(&original(db, &email)?, index)
     } else {
         original(db, note)
@@ -126,7 +126,7 @@ fn original(db: &Notes, note: &Note) -> Result<Vec<u8>, Failure> {
     let hash = note
         .hash
         .ok_or((4, "missing", "No original at this revision.".into()))?;
-    db.original(hash).map_err(storage)
+    db.original(hash).map_err(Failure::from)
 }
 fn sections(text: &str) -> (String, usize, Vec<usize>) {
     let mut body = String::new();
@@ -227,9 +227,7 @@ pub fn standalone(
         pages,
         automatic: false,
     };
-    let rev = db
-        .save_pdf(key, base, body, Some(file), &[], pdf)
-        .map_err(storage)?;
+    let rev = db.save_pdf(key, base, body, Some(file), &[], pdf)?;
     result.documents.push(
         json!({"key":key,"revision":rev,"changed":true,"pages":pages,"without_text":missing}),
     );
@@ -237,17 +235,17 @@ pub fn standalone(
 }
 
 pub fn process(db: &mut Notes, key: &str) -> Result<Processing, Failure> {
-    let note = db.read(key, None).map_err(storage)?;
+    let note = db.read(key, None)?;
     retry(db, key, note, &AtomicBool::new(false))
 }
 
 pub fn unfinished(db: &mut Notes, cancel: &AtomicBool) -> Result<Processing, Failure> {
     let mut batch = Processing::default();
-    for (key, revision) in db.pending_originals().map_err(storage)? {
+    for (key, revision) in db.pending_originals()? {
         if cancel.load(Ordering::Acquire) {
             break;
         }
-        let note = db.read(&key, None).map_err(storage)?;
+        let note = db.read(&key, None)?;
         if note.revision != revision {
             continue;
         }
@@ -292,7 +290,7 @@ pub fn process_email(
     cancel: &AtomicBool,
 ) -> Result<Processing, Failure> {
     let mut result = Processing::default();
-    let mut pending = db.managed_attachments(key).map_err(storage)?;
+    let mut pending = db.managed_attachments(key)?;
     let mut complete = true;
     for number in email::pdf_numbers(raw)? {
         let target = format!("{key}-pdf-{number}");
@@ -323,7 +321,7 @@ pub fn process_email(
     // so search and articles cannot keep relying on it as current evidence.
     for number in pending {
         let target = format!("{key}-pdf-{number}");
-        let previous = db.read(&target, None).map_err(storage)?;
+        let previous = db.read(&target, None)?;
         if previous
             .pdf
             .is_some_and(|d| d.automatic && d.attachment == Some(number))
@@ -340,23 +338,21 @@ pub fn process_email(
                 pages: 0,
                 automatic: true,
             };
-            let revision = db
-                .save_pdf(
-                    &target,
-                    previous.revision,
-                    body,
-                    None,
-                    &[(key, revision)],
-                    pdf,
-                )
-                .map_err(storage)?;
+            let revision = db.save_pdf(
+                &target,
+                previous.revision,
+                body,
+                None,
+                &[(key, revision)],
+                pdf,
+            )?;
             result
                 .documents
                 .push(json!({"key":target,"revision":revision,"changed":true,"pages":0}));
         }
     }
     if complete {
-        db.mark_mail_complete(key, revision).map_err(storage)?;
+        db.mark_mail_complete(key, revision)?;
     }
     Ok(result)
 }
@@ -384,7 +380,7 @@ impl Attachment<'_> {
         } = *self;
         let base = match db.read(target, None) {
             Err(Error::Missing) => 0,
-            Err(e) => return Err(storage(e)),
+            Err(e) => return Err(e.into()),
             Ok(note) => {
                 let conflict = || {
                     (3,"stale","PDF target contains a different note or owner edits. Use extract with a new key.".into())
@@ -415,9 +411,7 @@ impl Attachment<'_> {
             pages,
             automatic,
         };
-        let revision = db
-            .save_pdf(target, base, body, None, &[(source, used)], pdf)
-            .map_err(storage)?;
+        let revision = db.save_pdf(target, base, body, None, &[(source, used)], pdf)?;
         Ok(
             json!({"key":target,"revision":revision,"changed":true,"pages":pages,"without_text":missing}),
         )
@@ -430,7 +424,7 @@ pub fn extract(
     number: usize,
     target: &str,
 ) -> Result<Value, Failure> {
-    let note = db.read(source, None).map_err(storage)?;
+    let note = db.read(source, None)?;
     let raw = original(db, &note)?;
     Attachment {
         source,

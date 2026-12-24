@@ -1,5 +1,5 @@
 //! Interactive owner commands over the same store as the JSON CLI.
-use crate::{Edit, Failure, Notes, input_error, notes, storage};
+use crate::{Edit, Failure, Notes, input_error, notes};
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Command;
@@ -29,10 +29,10 @@ fn home(db: &mut Notes) -> Result<(), Failure> {
     match db.read("brief", None) {
         Ok(note) => println!("{}", printable(&note.text)),
         Err(notes::Error::Missing) => println!("Use edit brief to capture where you left off."),
-        Err(e) => return Err(storage(e)),
+        Err(e) => return Err(e.into()),
     }
     println!("\nATTENTION");
-    let attention = db.attention().map_err(storage)?;
+    let attention = db.attention()?;
     if attention.is_empty() {
         println!("Nothing needs attention.");
     }
@@ -50,7 +50,7 @@ fn home(db: &mut Notes) -> Result<(), Failure> {
         println!("  {}    {}", printable(&key), changes.join(", "));
     }
     println!("\nRECENT");
-    for (key, _) in db.recent().map_err(storage)? {
+    for (key, _) in db.recent()? {
         println!("  {}", printable(&key));
     }
     Ok(())
@@ -67,10 +67,10 @@ pub(super) fn edit(
         Ok(note) if source.is_none() => (note.revision, note.text, note.inputs),
         Ok(_) => return Err((3, "stale", "Choose a new key for the draft.".into())),
         Err(notes::Error::Missing) if !review => (0, String::new(), vec![]),
-        Err(e) => return Err(storage(e)),
+        Err(e) => return Err(e.into()),
     };
     if let Some(key) = source {
-        let rev = db.read(key, None).map_err(storage)?.revision;
+        let rev = db.read(key, None)?.revision;
         inputs.push(notes::Input {
             key: key.to_owned(),
             used: rev,
@@ -84,7 +84,7 @@ pub(super) fn edit(
     }
     if review || source.is_some() {
         for i in &inputs {
-            let evidence = db.read(&i.key, Some(i.current)).map_err(storage)?;
+            let evidence = db.read(&i.key, Some(i.current))?;
             for input in evidence.inputs.iter().filter(|input| input.stale) {
                 println!(
                     "Review {} before relying on {}.",
@@ -125,7 +125,7 @@ pub(super) fn edit(
         let deps: Vec<_> = inputs.iter().map(|i| (i.key.as_str(), i.current)).collect();
         db.edit(key, base, Edit::Save { body, file: None }, &deps)
             .map(Some)
-            .map_err(storage)
+            .map_err(Failure::from)
     })();
     match result {
         Ok(_) => std::fs::remove_file(path).map_err(input_error)?,
@@ -141,7 +141,7 @@ pub(super) fn edit(
 }
 
 pub fn start(dir: &Path) -> Result<(), Failure> {
-    let mut db = Notes::open(dir).map_err(storage)?;
+    let mut db = Notes::open(dir)?;
     println!("BRN 2    ·    help for commands");
     home(&mut db)?;
     let mut undo: Option<(String, i64)> = None;
@@ -193,8 +193,7 @@ fn execute(
         "help" => println!("{HELP}"),
         "undo" => {
             if let Some((key, base)) = undo.as_ref() {
-                db.edit(key, *base, Edit::Restore(base - 1), &[])
-                    .map_err(storage)?;
+                db.edit(key, *base, Edit::Restore(base - 1), &[])?;
                 println!("Restored {}", printable(key));
                 *undo = None;
             } else {
@@ -216,7 +215,7 @@ fn execute(
             println!("Unchanged: {}", result.unchanged);
         }
         "search" => {
-            let hits = db.search(arg).map_err(storage)?;
+            let hits = db.search(arg)?;
             if hits.is_empty() {
                 println!("No matches.");
             }
@@ -225,7 +224,7 @@ fn execute(
             }
         }
         "links" => {
-            let links = db.links(arg, None).map_err(storage)?;
+            let links = db.links(arg, None)?;
             if links.is_empty() {
                 println!("No links or backlinks.");
             }
@@ -241,7 +240,7 @@ fn execute(
             }
         }
         "read" | "sources" => {
-            let note = db.read(arg, None).map_err(storage)?;
+            let note = db.read(arg, None)?;
             if cmd == "read" {
                 println!("{}", printable(&note.text));
             } else if let Some(file) = note.file {

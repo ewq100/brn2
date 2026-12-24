@@ -1,5 +1,5 @@
 //! Only the local page log determines what v opens from an answer or article.
-use super::{App, Failure, Notes, Page, Path, input_error, storage};
+use super::{App, Failure, Notes, Page, Path, input_error};
 use std::io::Write;
 use std::sync::{
     Arc,
@@ -165,8 +165,8 @@ impl App<'_> {
             std::thread::Builder::new()
                 .name("brn-preview".into())
                 .spawn(move || {
-                    let mut db = Notes::open(&dir).map_err(storage)?;
-                    let note = db.read(&key, Some(revision)).map_err(storage)?;
+                    let mut db = Notes::open(&dir)?;
+                    let note = db.read(&key, Some(revision))?;
                     let png = crate::pdf::render(&mut db, &note, page, &cancel)?;
                     Ok((format!("{label} · {hint}"), png))
                 })
