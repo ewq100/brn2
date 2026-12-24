@@ -47,6 +47,7 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 work reopen|cancel KEY BASE [REASON]
   brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
   brn2 project list | save NAME KEY... | forget NAME
+  brn2 pin [KEY] | unpin KEY  (suggest notes for Library questions)
   brn2 chat AGENT [OPTIONS] [only KEY... | project NAME | resume ID]  (macOS, saved locally, library scope by default)
   brn2 chats [ID]  (list or read saved conversations)
   brn2 chats search TEXT  (find saved questions and answers on this Mac)
@@ -109,6 +110,14 @@ impl From<notes::Error> for Failure {
             notes::Error::ManagedWork => {
                 (2, "input", "Use My work to change a tracked item.".into())
             }
+            notes::Error::PinsFull => (
+                2,
+                "input",
+                format!(
+                    "All {} pins in use. Unpin a note or save without pinning.",
+                    brn2::scope::READ_LIMIT
+                ),
+            ),
             notes::Error::CorruptOriginal => {
                 (1, "storage", "Original file failed its checksum.".into())
             }
@@ -192,6 +201,13 @@ fn input_error(e: io::Error) -> Failure {
 fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let open = || Notes::open(dir);
     match (command, args) {
+        ("pin", []) | ("pin" | "unpin", [_]) => {
+            let mut db = open()?;
+            if let [key] = args {
+                db.set_pin(key, command == "pin")?;
+            }
+            return Ok(json!({"pins":db.pins()?}));
+        }
         ("project", [op]) if op == "list" => {
             return Ok(json!({"projects":open()?.projects()?}));
         }

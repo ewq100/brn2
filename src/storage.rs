@@ -5,6 +5,7 @@ pub fn initialize(mut db: Connection) -> Result<Connection> {
     // Reserve the writer only on first setup or upgrade. A normal open
     // still needs the connection-local views and can run alongside edits.
     let install = !db.table_exists(None, "terms")?
+        || !db.table_exists(None, "pinned_notes")?
         || !db.table_exists(None, "last_import")?
         || !db.table_exists(None, "mail_ids")?;
     let tx = db.transaction_with_behavior(if install {

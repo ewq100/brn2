@@ -13,6 +13,11 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Save & pin** keeps a preference within reach for Library questions.
+  **Browse** opens the notes, and **Library ▾** changes the question's scope.
+  Selected-note answers now flag citations to unopened revisions just
+  like conversations do.
+
 - Edit at the selected search result and keep your place after saving.
   Windows line endings survive edits. Accents and combined characters
   work in long documents without scanning the entire file per keystroke.

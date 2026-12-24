@@ -152,6 +152,7 @@ struct App {
     #[cfg(target_os = "macos")]
     preview: preview::Preview,
     keys: Vec<String>,
+    pins: Vec<String>,
     attention: usize,
     recent: usize,
     brief: Option<String>,
@@ -223,6 +224,7 @@ impl App {
             #[cfg(target_os = "macos")]
             preview: preview::Preview::default(),
             keys: vec![],
+            pins: vec![],
             attention: 0,
             recent: 0,
             brief: None,
@@ -305,6 +307,7 @@ impl App {
 
     fn reload(&mut self, prefer: Option<&str>) -> Result<(), Failure> {
         self.work.reload(&self.db, None)?;
+        self.pins = self.db.pins()?;
         self.inbox_changed = false;
         if let Some(q) = &self.query {
             let hits = self.db.search_by(&q.terms, q.order, q.day.as_deref())?;
@@ -327,6 +330,11 @@ impl App {
             }
         }
         self.recent = keys.len() - self.attention;
+        for key in &self.pins {
+            if !keys.contains(key) {
+                keys.push(key.clone());
+            }
+        }
         // Incoming files can displace an open note from Recent. Keep it
         // reachable alongside the brief without changing the recent count.
         if let Some(key) = prefer
@@ -629,7 +637,7 @@ impl App {
                 self.prompt = None;
                 self.article_key = None;
             }
-            Char('s') if ctrl && prompt == Prompt::Capture => self.capture()?,
+            Char('s') if ctrl && prompt == Prompt::Capture => self.capture(false)?,
             Char('d') if ctrl && matches!(prompt, Prompt::Capture | Prompt::Ask) => {
                 if self.input.text.is_empty() || warning == Some(Warning::Discard) {
                     self.prompt = None;
@@ -793,6 +801,21 @@ impl App {
             Char('l') => self.open_links()?,
             Char('L') => self.used_by()?,
             Char('K') => self.updates()?,
+            Char('P') => self.manage_pins()?,
+            Char('*')
+                if self.page == Page::Note
+                    && let Some(key) = current =>
+            {
+                let pin = !self.is_pinned();
+                self.db.set_pin(&key, pin)?;
+                self.pins = self.db.pins()?;
+                self.notice = if pin {
+                    "Pinned for Library questions"
+                } else {
+                    "Unpinned · note kept"
+                }
+                .into();
+            }
             Char('z') if self.can_search_past() => {
                 self.picker = Some(Picker::notes(
                     Kind::Sort,

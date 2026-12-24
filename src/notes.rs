@@ -21,6 +21,7 @@ pub enum Error {
     Missing,
     MissingConversation,
     ManagedWork,
+    PinsFull,
     CorruptOriginal,
     Stale(String),
     Circular(String, String),
@@ -80,6 +81,7 @@ pub struct Pdf {
 
 enum Kind<'a> {
     Note,
+    Pin,
     Work(&'a work::Work, Option<i64>),
     Passage {
         change: &'a Change,
@@ -173,6 +175,54 @@ impl Notes {
             .prepare_cached("SELECT max(revision) FROM revisions WHERE key=?1")?
             .query_row([key], |r| r.get::<_, Option<i64>>(0))?
             .ok_or(Error::Missing)
+    }
+
+    pub fn pins(&self) -> Result<Vec<String>, Error> {
+        let mut stmt = self
+            .0
+            .prepare_cached("SELECT key FROM pinned_notes ORDER BY key")?;
+        Ok(stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub fn set_pin(&mut self, key: &str, pin: bool) -> Result<(), Error> {
+        self.latest(key)?;
+        self.change_pins([(key, pin)])
+    }
+
+    pub fn change_pins<'a>(
+        &mut self,
+        changes: impl IntoIterator<Item = (&'a str, bool)>,
+    ) -> Result<(), Error> {
+        let tx = self.0.transaction()?;
+        for (key, pin) in changes {
+            if pin {
+                Self::add_pin(&tx, key)?;
+            } else {
+                tx.execute("DELETE FROM pinned_notes WHERE key=?1", [key])?;
+            }
+        }
+        Ok(tx.commit()?)
+    }
+
+    // Keep the entire pinned list within a single client read. Rolling
+    // back a failed Save & pin must also roll back the new note.
+    fn add_pin(tx: &rusqlite::Transaction, key: &str) -> Result<(), Error> {
+        tx.execute("INSERT OR IGNORE INTO pinned_notes VALUES (?1)", [key])?;
+        let count: i64 = tx.query_row("SELECT count(*) FROM pinned_notes", [], |r| r.get(0))?;
+        if count > brn2::scope::READ_LIMIT as i64 {
+            return Err(Error::PinsFull);
+        }
+        Ok(())
+    }
+
+    pub fn capture(&mut self, key: &str, body: &str, pin: bool) -> Result<i64, Error> {
+        let edit = Edit::Save {
+            body: body.to_owned(),
+            file: None,
+        };
+        self.commit(key, 0, edit, &[], if pin { Kind::Pin } else { Kind::Note })
     }
 
     // A comparison only needs the immutable text at its two endpoints.
@@ -528,6 +578,7 @@ impl Notes {
                 }
                 match &kind {
                     Kind::Note => (),
+                    Kind::Pin => Self::add_pin(&tx, key)?,
                     Kind::Work(work, _) => {
                         if base == 0
                             && let Some((id, turn)) = work.suggested_in

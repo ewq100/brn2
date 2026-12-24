@@ -70,7 +70,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     if app.chat.catchup.is_none() {
         let mut action = button_row(frame, &mut app.targets, tools, 1);
         action(
-            if narrow { "Library" } else { "Esc Library" },
+            if narrow { "Browse" } else { "Esc Browse" },
             Target::Key(Esc),
             SKY,
         );

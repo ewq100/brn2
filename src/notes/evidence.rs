@@ -428,10 +428,13 @@ impl Notes {
         }
         let work = super::work::overview(&tasks);
         let changes = self.changes_in_snapshot(super::catchup::Period::New, tasks, false)?;
-        Ok(
-            json!({"count":scope.count(),"recent_and_brief":recent,"stale_examples":stale,
-            "outstanding_work":work,"since_review":changes.overview()}),
-        )
+        let mut overview = json!({"count":scope.count(),"recent_and_brief":recent,"stale_examples":stale,
+            "outstanding_work":work,"since_review":changes.overview()});
+        let pins = self.pins()?;
+        if !pins.is_empty() {
+            overview["pinned_notes"] = pins.into();
+        }
+        Ok(overview)
     }
 }
 

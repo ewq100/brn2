@@ -960,6 +960,58 @@ fn live_saved() {
 }
 
 #[test]
+#[ignore = "two subscription turns per client, run through ./check-knowledge --pins"]
+fn live_pins() {
+    for &agent in agents() {
+        let db = Library(tempfile::tempdir().unwrap());
+        db.save("Hillside offer","0","Hillside overnight train. Berth B24 is in the open coach by the loudspeaker at €73. C19 is on the aisle of the silent coach at €79. D57 is by a window in the silent coach at €86.");
+        for (base, preference, berth) in [
+            (
+                "0",
+                "Öösel soovin vaikset aknakohta. Selle eest maksan kuni viisteist eurot rohkem kui kõige odavama pileti eest.",
+                "D57",
+            ),
+            (
+                "1",
+                "Edaspidi valin alati kõige odavama pileti. Vaikus ja aknakoht pole enam olulised.",
+                "B24",
+            ),
+        ] {
+            db.save("Öised sõidud", base, preference);
+            if base == "0" {
+                db.run(&["pin", "Öised sõidud"], "");
+            }
+            for i in 0..24 {
+                db.save(&format!("Receipt {i}"), base, "Office supplies.");
+            }
+            let report = db.run(&["changes"], "");
+            db.run(&["changes", "mark", report["mark"].as_str().unwrap()], "");
+            let reply = turn(
+                &db,
+                &["chat", agent],
+                "Which berth would you pick for me on the Hillside train and why? Start with the berth code. Cite the evidence.",
+                "pinned preference",
+            );
+            let text = reply["answer"].as_str().unwrap();
+            println!("  {text}");
+            assert!(text.trim_start_matches(['*', '`', ' ']).starts_with(berth));
+            for (key, revision) in [
+                ("Hillside offer", 1),
+                ("Öised sõidud", if base == "0" { 1 } else { 2 }),
+            ] {
+                assert!(text.contains(&format!("[[{key}@{revision}]]")));
+                assert!(
+                    reply["opened"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!({"key":key,"revision":revision}))
+                );
+            }
+        }
+    }
+}
+
+#[test]
 #[ignore = "three subscription turns per client, run through ./check-knowledge --memory"]
 fn live_memory() {
     for &agent in agents() {

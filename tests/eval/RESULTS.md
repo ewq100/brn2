@@ -76,6 +76,21 @@ and Kiro conversations each found and cited both preferences. Kiro also
 pointed out that a generic timetable could not confirm the train number.
 These two turns exercised the terminal and retrieval outside the benchmark.
 
+We also saved a travel preference before 75 unrelated receipts and asked
+in English which overnight berth to choose. Both clients found an English
+preference. When we saved it in Estonian, Codex found it and Kiro missed
+it, picked P10 and said the library lacked a preference. After pinning
+the Estonian note, both chose the quiet window berth G22, then chose the
+cheapest berth K65 after an edit. Both cited the correct versions.
+
+In `./check-knowledge --pins both`, another offer and a preference in
+Estonian were each older than 24 unrelated saves. Both clients chose D57
+and then B24 in fresh chats. We checked the two recommendations, exact
+citations and opened versions. Pins make a name visible. The client
+still decides which notes to read. A second run with shorter answer
+guidance passed all four checks again. Kiro dropped its booking
+disclaimers but still compared more alternatives than requested.
+
 ## Can an update keep a short guide short?
 
 The first Kiro update of a two-sentence ferry guide added message

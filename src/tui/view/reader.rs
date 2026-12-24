@@ -27,6 +27,7 @@ Ctrl F          Find here · note, history or linked revision
 / in a source   Find here · [ and ] move between hits
 N in a source   Open the newest revision · Esc returns
 @               Open a note by name
+* / P           Pin this note or choose pins for Library questions
 b               Hide or show the sidebar
 t               Switch light / dark theme
 Drag            Copy visible text on macOS
@@ -140,6 +141,17 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             let rect = Rect::new(x, inner.y, 9, 1);
             frame.render_widget(Line::from(vec![" l ".fg(SKY), "Links ".fg(MUTED)]), rect);
             app.targets.push((rect, Target::Key(Char('l'))));
+            x += 10;
+        }
+        if app.page == Page::Note && x + 9 <= inner.right() {
+            let rect = Rect::new(x, inner.y, 9, 1);
+            let action = if app.is_pinned() {
+                " * Unpin "
+            } else {
+                " * Pin   "
+            };
+            frame.render_widget(Line::from(action.fg(GOLD).bold()), rect);
+            app.targets.push((rect, Target::Key(Char('*'))));
             x += 10;
         }
         if app.reader_note().is_some() && x + 9 <= inner.right() {

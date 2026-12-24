@@ -73,19 +73,20 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn capture(&mut self) -> Result<(), Failure> {
+    pub(super) fn capture(&mut self, pin: bool) -> Result<(), Failure> {
         let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
         let name = name.trim().to_owned();
         if name.is_empty() || body.trim().is_empty() {
             self.notice = "Enter a name, then text on line 2.".into();
             return Ok(());
         }
-        let edit = Edit::Save {
-            body: body.to_owned(),
-            file: None,
-        };
-        match self.db.edit(&name, 0, edit, &[]) {
-            Ok(_) if self.page == Page::Chat => self.kept(&name)?,
+        match self.db.capture(&name, body, pin) {
+            Ok(_) if self.page == Page::Chat => {
+                self.kept(&name)?;
+                if pin {
+                    self.notice = "Pinned for Library questions.".into();
+                }
+            }
             Ok(rev) => {
                 self.prompt = None;
                 self.query = None;
@@ -95,6 +96,7 @@ impl App {
             Err(notes::Error::Stale(_)) => {
                 self.notice = "Name taken. Edit line 1 to rename.".into()
             }
+            Err(e @ notes::Error::PinsFull) => self.notice = Failure::from(e).2,
             Err(e) => return Err(e.into()),
         }
         Ok(())
@@ -187,8 +189,9 @@ impl App {
             }
             Char('s') if ctrl && mode == Writing::Edit => self.commit_note()?,
             Char('s') if ctrl && matches!(mode, Writing::Words | Writing::Copy) => {
-                self.capture()?
+                self.capture(false)?
             }
+            F(5) if mode == Writing::Words => self.capture(true)?,
             #[cfg(target_os = "macos")]
             Char('s') if ctrl && let Writing::Answer(index) = mode => {
                 let (name, body) = self.input.text.split_once('\n').unwrap_or_default();

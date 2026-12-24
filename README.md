@@ -54,6 +54,7 @@ fill the prompt. **Enter** sends your draft to the displayed client. By default 
 can **search and read all current notes and inspect PDF pages** in this
 library. **Ctrl+O** narrows the scope to a project, a note or the notes you marked.
 A change of scope starts a fresh conversation. The typed draft stays visible.
+Click **Browse** or press **Esc** to open the notes themselves.
 
 Try “What’s happening?”, “When is the last ferry at North Pier?”, “What was
 it before?” and “Could we do 20:45?” Check that the calculation distinguishes
@@ -190,6 +191,23 @@ Your draft stays in place. Use **Esc** in the form to cancel.
 This saves just the text in the form, even in a temporary chat. You can
 find the note from a new Library conversation. An existing project or
 restricted conversation keeps its original selection.
+
+For something you want BRN to consider again, choose **Save & pin**.
+For example, pin a note named “Overnight travel” with your preferences
+for seats and budget. Even after hundreds of other saves, the name
+appears in the list of reminders for each Library question. The agent
+still has to open the note to see the text. Check the citation in its
+answer. A pin cannot guarantee the agent will use it.
+
+- Click **Pin** or **Unpin** in a note, or press `*`. A star marks a
+  pinned note. Editing the note updates what the next question can see.
+- Choose **Actions → Pinned notes** to manage up to 12 pins, enough to
+  open together in one read. **Save** commits the list, even when empty.
+  Removing a pin keeps the note searchable and leaves its history intact.
+- A Library question includes the names even in a temporary chat.
+  Projects, selected notes, articles and fact checks keep their own scopes.
+- From the command line use `brn2 pin "Overnight travel"`, `brn2 pin` to
+  list pins, or `brn2 unpin "Overnight travel"`.
 
 ### Keep a useful answer
 

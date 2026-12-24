@@ -609,6 +609,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Members => "Only these notes · Open to read",
         Kind::Checklist(Selection::Sources(_), _) => "Choose sources",
         Kind::Checklist(Selection::Project(_), _) => "Choose notes",
+        Kind::Checklist(Selection::Pins, _) => "Library pins",
         Kind::ProjectName(_) => "Name this project",
         Kind::ForgetProject(_) => "Forget project?",
         Kind::Open => "Open note",
@@ -629,6 +630,12 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     let count = picker.matches.len();
     let empty_links = matches!(&picker.kind, Kind::Links(links) if links.is_empty());
     let badge = match &picker.kind {
+        Kind::Checklist(Selection::Pins, keys) if keys.len() >= brn2::scope::READ_LIMIT => {
+            "Full · unpin one first".into()
+        }
+        Kind::Checklist(Selection::Pins, keys) => {
+            format!("{}/{} pinned", keys.len(), brn2::scope::READ_LIMIT)
+        }
         Kind::Checklist(_, keys) => format!("{} selected", keys.len()),
         Kind::ProjectName(_) | Kind::ForgetProject(_) => String::new(),
         _ => count.to_string(),
@@ -655,10 +662,10 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         if count > 0 {
             actions.push(("Enter", "Toggle", Target::Key(Enter)));
         }
-        if !keys.is_empty() {
+        if !keys.is_empty() || matches!(goal, Selection::Pins) {
             let next = match goal {
                 Selection::Sources(_) => "Review",
-                Selection::Project(Some(_)) => "Save",
+                Selection::Project(Some(_)) | Selection::Pins => "Save",
                 Selection::Project(None) => "Next",
             };
             actions.push(("F5", next, Target::Key(F(5))));
@@ -807,6 +814,9 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         let hotkey = match key {
             'm' if matches!(picker.kind, Kind::ChatActions) => "F2".into(),
             '0' if matches!(picker.kind, Kind::ChatActions) => "F10".into(),
+            c if matches!(picker.kind, Kind::ChatActions) && c.is_ascii_uppercase() => {
+                String::new()
+            }
             c if matches!(picker.kind, Kind::ChatActions) && c.is_ascii_digit() => format!("F{c}"),
             c if matches!(picker.kind, Kind::ChatActions) => format!("^{}", c.to_ascii_uppercase()),
             ' ' => "Space".to_owned(),
@@ -867,6 +877,8 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
                 label(&source.agent)
             )
         }
+    } else if mode == Writing::Words {
+        "Pin to suggest it in Library questions.".into()
     } else {
         "Only this note will be saved locally.".into()
     };
@@ -888,6 +900,8 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
     button("Esc Cancel", Target::Key(Esc), SKY);
     if editing {
         button("F5 Save copy", Target::Key(F(5)), SKY);
+    } else if mode == Writing::Words {
+        button("F5 Save & pin", Target::Key(F(5)), SKY);
     } else {
         button("Enter New line", Target::Key(Enter), MUTED);
     }

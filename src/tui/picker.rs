@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 
 pub(super) enum Selection {
     Project(Option<String>),
+    Pins,
     Sources(std::collections::BTreeMap<String, i64>),
 }
 
@@ -91,6 +92,7 @@ impl Picker {
         }
         if app.pending.is_none() && app.chat.history.scope.keys().is_none() {
             actions.push(('K', "Review updates · notes with changed evidence"));
+            actions.push(('P', "Pinned notes · Library questions"));
             actions.push((
                 '3',
                 if app.chat.catchup.is_some() {
@@ -184,6 +186,7 @@ impl Picker {
             ('Q', "Ask BRN · return to conversation"),
             ('W', "My work · tasks and follow-ups"),
             ('K', "Review updates · notes with changed evidence"),
+            ('P', "Pinned notes · Library questions"),
             ('@', "Open a note"),
             (
                 '/',
@@ -239,6 +242,16 @@ impl Picker {
             items.push(('f', "Follow up in a temporary conversation"));
         }
         if app.note.is_some() || app.page == Page::Linked {
+            if app.page == Page::Note {
+                items.push((
+                    '*',
+                    if app.is_pinned() {
+                        "Unpin from Library questions"
+                    } else {
+                        "Pin for Library questions"
+                    },
+                ));
+            }
             if app.reader_note().is_some() {
                 items.push((
                     'l',
@@ -499,14 +512,53 @@ impl Picker {
 }
 
 impl App {
+    pub(super) fn is_pinned(&self) -> bool {
+        self.key()
+            .is_some_and(|key| self.pins.iter().any(|k| k == key))
+    }
+
+    pub(super) fn manage_pins(&mut self) -> Result<(), Failure> {
+        self.pins = self.db.pins()?;
+        let entries = self.db.keys()?;
+        if entries.is_empty() {
+            self.notice = "Save a note first to pin it.".into();
+        } else {
+            self.picker = Some(Picker::checklist(
+                Selection::Pins,
+                self.pins.iter().cloned().collect(),
+                entries,
+            ));
+        }
+        Ok(())
+    }
+
     fn finish_checklist(&mut self) -> Result<(), Failure> {
         let Kind::Checklist(goal, keys) = &self.picker.as_ref().unwrap().kind else {
             return Ok(());
         };
-        if keys.is_empty() {
+        if keys.is_empty() && !matches!(goal, Selection::Pins) {
             return Ok(());
         }
         match goal {
+            Selection::Pins => {
+                // Change only what the owner toggled. Another open window
+                // might have added a different pin in the meantime.
+                let remove = self
+                    .pins
+                    .iter()
+                    .filter(|k| !keys.contains(*k))
+                    .map(|k| (k.as_str(), false));
+                let add = keys
+                    .iter()
+                    .filter(|k| !self.pins.contains(k))
+                    .map(|k| (k.as_str(), true));
+                self.db.change_pins(remove.chain(add))?;
+                self.picker = None;
+                if self.page == Page::Note {
+                    self.pins = self.db.pins()?;
+                }
+                self.notice = "Pins saved for Library questions.".into();
+            }
             Selection::Sources(replies) => {
                 self.source_choice = keys
                     .iter()
@@ -592,8 +644,12 @@ impl App {
                 link.revision = link.current;
                 self.follow(link)?;
             }
-            Kind::Checklist(_, ref mut keys) => {
+            Kind::Checklist(ref goal, ref mut keys) => {
                 if !keys.remove(&name) {
+                    if matches!(goal, Selection::Pins) && keys.len() >= brn2::scope::READ_LIMIT {
+                        self.picker = Some(picker);
+                        return Ok(None);
+                    }
                     keys.insert(name);
                 }
                 self.picker = Some(picker);

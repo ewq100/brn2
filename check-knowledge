@@ -18,40 +18,43 @@ case "$*" in
             cargo test --frozen --bin brn2 -- --ignored preview_reopens_the_pinned_scan
         fi
         exec cargo test --frozen --test pdf -- --ignored extract_and_render_the_original ;;
-    --north-pier)
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_north_pier ;;
-    --work|"--work codex"|"--work kiro"|"--work both"|\
-    --changes|"--changes codex"|"--changes kiro"|"--changes both"|\
-    --trace|"--trace codex"|"--trace kiro"|"--trace both"|\
-    --lookup|"--lookup codex"|"--lookup kiro"|"--lookup both"|\
-    --saved|"--saved codex"|"--saved kiro"|"--saved both"|\
-    --replies|"--replies codex"|"--replies kiro"|"--replies both"|\
-    --memory|"--memory codex"|"--memory kiro"|"--memory both")
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        export BRN_EVAL_AGENT="${2:-both}"
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact "live::live_${1#--}" ;;
-    --edit)
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_review_edit ;;
-    "--case codex "*|"--case kiro "*)
-        [ "$#" -eq 3 ] && [ "$1" = --case ] || { echo "Usage: ./check-knowledge --case codex|kiro 'CASE ID'" >&2; exit 2; }
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        export BRN_EVAL_AGENT="$2" BRN_EVAL_CASE="$3"
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_single_case ;;
-    "--refresh codex"|"--refresh kiro"|"--refresh both")
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        export BRN_EVAL_AGENT="$2"
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact live::live_citation_refresh ;;
-    "--visual codex"|"--visual kiro"|"--visual both")
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        pdftotext -v
-        pdftoppm -v
-        export BRN_EVAL_AGENT="$2"
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture live_visual_article ;;
-    "--live codex"|"--live kiro"|"--live both"|"--live codex full"|"--live kiro full"|"--live both full")
-        [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
-        export BRN_EVAL_AGENT="$2" BRN_EVAL_SIZE="${3:-sample}"
-        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture live_questions ;;
-    *) echo "Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit | --work [codex|kiro|both] | --changes [codex|kiro|both] | --memory [codex|kiro|both] | --trace [codex|kiro|both] | --lookup [codex|kiro|both] | --saved [codex|kiro|both] | --replies [codex|kiro|both] | --visual codex|kiro|both | --refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]" >&2; exit 2 ;;
+    *) ;;
 esac
+
+usage() {
+    echo 'Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit |
+    --work|--changes|--memory|--pins|--trace|--lookup|--saved|--replies [codex|kiro|both] |
+    --visual|--refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]' >&2
+    exit 2
+}
+
+client=${2-}
+case "$1" in
+    --work|--changes|--memory|--pins|--trace|--lookup|--saved|--replies)
+        [ "$#" -le 2 ] || usage
+        client=${2-both}
+        test_name=${1#--} ;;
+    --north-pier|--edit)
+        [ "$#" -eq 1 ] || usage
+        client=both
+        if [ "$1" = --edit ]; then test_name=review_edit; else test_name=north_pier; fi ;;
+    --case)
+        [ "$#" -eq 3 ] && [ -n "$3" ] && [ "$client" != both ] || usage
+        export BRN_EVAL_CASE="$3"
+        test_name=single_case ;;
+    --refresh|--visual)
+        [ "$#" -eq 2 ] || usage
+        if [ "$1" = --refresh ]; then test_name=citation_refresh; else test_name=visual_article; fi ;;
+    --live)
+        [ "$#" -eq 2 ] || { [ "$#" -eq 3 ] && [ "$3" = full ]; } || usage
+        export BRN_EVAL_SIZE="${3-sample}"
+        test_name=questions ;;
+    *) usage ;;
+esac
+case "$client" in codex|kiro|both) export BRN_EVAL_AGENT="$client" ;; *) usage ;; esac
+[ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
+if [ "$1" = --visual ]; then
+    pdftotext -v
+    pdftoppm -v
+fi
+exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact "live::live_$test_name"

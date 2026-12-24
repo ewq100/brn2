@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS projects (
     name TEXT PRIMARY KEY, keys TEXT NOT NULL CHECK(json_type(keys) = 'array')
 ) STRICT;
 
+CREATE TABLE IF NOT EXISTS pinned_notes (key TEXT PRIMARY KEY) STRICT;
+
 CREATE TABLE IF NOT EXISTS conversations (
     id INTEGER PRIMARY KEY,
     updated TEXT NOT NULL DEFAULT (datetime('now')),

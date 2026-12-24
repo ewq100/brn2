@@ -11,6 +11,47 @@ const FIRST: &str = "# Delivery\n\nConfirmed for 22 November [[report@1]].";
 const NEXT: &str = "# Delivery\n\nMoved to 30 November [[report@2]].";
 
 #[test]
+fn pins_are_library_hints_only_and_follow_the_current_note() {
+    let w = Workspace::new();
+    let key = "Öised sõidud";
+    w.run(&["save", key, "0"], "Window seat is easiest.", 0);
+    for i in 1..=15 {
+        w.run(&["save", &format!("Receipt {i}"), "0"], "Filed.", 0);
+    }
+    let token = w.run(&["changes"], "", 0)["mark"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.run(&["changes", "mark", &token], "", 0);
+    w.run(&["pin", "missing"], "", 4);
+    for _ in 0..2 {
+        assert_eq!(w.run(&["pin", key], "", 0)["pins"], json!([key]));
+    }
+    let ask = |args: &[&str]| simulate(&w, args, &["Receipt 15"], "Filed.", 0, None);
+    let (turn, prompt, evidence) = ask(&["chat", "codex"]);
+    assert!(prompt.contains(key), "{prompt}");
+    assert!(!prompt.contains("Window seat") && !evidence.contains(key));
+    assert_eq!(turn["opened"], json!([{"key":"Receipt 15","revision":1}]));
+    let (_, restricted, _) = ask(&["chat", "codex", "only", "Receipt 15"]);
+    assert!(!restricted.contains(key));
+    w.run(&["save", key, "1"], "Aisle seat now.", 0);
+    let (turn, _, body) = simulate(
+        &w,
+        &["chat", "codex"],
+        &[key],
+        "Aisle [[Öised sõidud@2]].",
+        0,
+        None,
+    );
+    assert!(body.contains("Aisle") && !body.contains("Window seat"));
+    assert_eq!(turn["opened"][0]["revision"], 2);
+    assert_eq!(w.run(&["pin"], "", 0)["pins"], json!([key]));
+    w.run(&["unpin", key], "", 0);
+    assert_eq!(w.run(&["pin"], "", 0)["pins"], json!([]));
+    assert_eq!(w.run(&["read", key], "", 0)["revision"], 2);
+}
+
+#[test]
 fn selected_answers_and_chat_flag_unopened_or_invented_citations_once() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "Expected on Monday.", 0);

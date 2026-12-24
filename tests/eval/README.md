@@ -12,6 +12,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --edit` | Propose, apply and check delivery with both client orders | 6 |
 | `./check-knowledge --work` | Track a follow-up and verify old, current and withdrawn receipts with each client | 10 |
 | `./check-knowledge --memory both` | Follow corrected evidence behind two stale summaries, ask again after a change, then try a restricted question | 6 |
+| `./check-knowledge --pins both` | Ask in English for a recommendation based on an older pinned Estonian preference, then change it and ask in a fresh conversation | 4 |
 | `./check-knowledge --lookup both` | Find one message among 830 by combining sender and project, verify the locker code, actual read and citation | 2 |
 | `./check-knowledge --saved both` | Find the latest handover and the one saved on a specific day among 184 similar messages. Check each bay, read and citation | 4 |
 | `./check-knowledge --replies both` | Follow the right email among 29 similar replies. Check the corrected gate and both cited messages | 2 |

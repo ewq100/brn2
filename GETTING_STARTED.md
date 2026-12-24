@@ -101,12 +101,14 @@ Asking a question cannot change your notes. **Ctrl+C** quits.
 
 Type “I prefer the train to Riga.” Click **Save as note** beside
 **Send**. Name it “Riga travel”, check the wording and click **Save**.
+Choose **Save & pin** to remind the agent about this note by name
+on future Library questions. Manage pins in **Actions → Pinned notes**.
 This works offline. Your draft stays in the question box. You can also
 click **Save my words** above a message you’ve already sent.
 
 In a new **Library** chat, ask “How do I like to get to Riga?”
 The note is searchable there. An existing project keeps its original
-list until you change it. To correct the note, open **Library**, click
+list until you change it. To correct the note, click **Browse**, then
 **Edit**, change the text and click **Save**. **History** keeps the
 previous wording. Press **u** to undo the last saved edit.
 

@@ -363,6 +363,7 @@ impl App {
         match c {
             '1' if self.pending.is_none() => self.open_setup()?,
             'K' => self.updates()?,
+            'P' => self.manage_pins()?,
             '3' => self.catch_key(F(3)).map(|_| ())?,
             '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
             '8' if self.chat.catchup.is_none()

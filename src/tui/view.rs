@@ -424,6 +424,8 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         let current = i == app.index;
         let glyph = if app.marked.contains_key(key) {
             " ◆ ".fg(MINT)
+        } else if app.pins.contains(key) {
+            " ★ ".fg(GOLD)
         } else if current {
             " ▸ ".fg(SKY)
         } else if i < app.attention {

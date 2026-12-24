@@ -1,6 +1,54 @@
 use super::*;
 
 #[test]
+fn pin_for_library_questions_without_losing_a_draft_or_changing_the_selection() {
+    let (dir, mut app) = fresh();
+    app.paste("Book a quiet coach with a window.");
+    click_at_size(&mut app, "Save as note", 42, 10);
+    app.paste("Train trips");
+    click_at_size(&mut app, "Save & pin", 42, 10);
+    assert_eq!(
+        Notes::open(dir.path()).unwrap().pins().unwrap(),
+        ["Train trips"]
+    );
+    click_at_size(&mut app, "Actions", 42, 10);
+    app.paste("Pinned notes");
+    assert!(!draw(&mut app, 42, 10).contains("^P"));
+    press(&mut app, &[Enter]);
+    click_at_size(&mut app, "✓ Train trips", 42, 10);
+    click_at_size(&mut app, "F5 Save", 42, 10);
+    assert!(app.db.pins().unwrap().is_empty());
+    assert!(app.page == Page::Chat && app.pending.is_none());
+    assert_eq!(app.chat.draft.text, "Book a quiet coach with a window.");
+    press(&mut app, &[Esc, Char(' '), Char('*')]);
+    assert_eq!(app.db.pins().unwrap(), ["Train trips"]);
+    assert_eq!(app.marked.len(), 1);
+    click_text(&mut app, "Unpin");
+    assert!(app.db.pins().unwrap().is_empty());
+    assert_eq!(app.db.latest("Train trips").unwrap(), 1);
+}
+
+#[test]
+fn a_full_pin_list_keeps_the_unsaved_draft_and_allows_ordinary_save() {
+    let (_dir, mut app) = fresh();
+    for i in 0..brn2::scope::READ_LIMIT {
+        app.db
+            .capture(&format!("Other {i}"), "Example", true)
+            .unwrap();
+    }
+    app.paste("Save me");
+    press(&mut app, &[F(9)]);
+    app.paste("New");
+    press(&mut app, &[F(5)]);
+    assert!(app.notice.contains("pins in use"));
+    assert!(app.db.latest("New").is_err());
+    assert_eq!(app.input.text, "New\nSave me");
+    control(&mut app, 's');
+    assert_eq!(app.db.latest("New").unwrap(), 1);
+    assert_eq!(app.db.pins().unwrap().len(), brn2::scope::READ_LIMIT);
+}
+
+#[test]
 fn save_my_words_turns_a_draft_or_an_earlier_message_into_a_note_without_agent_text() {
     let (dir, mut app) = fresh();
     app.chat.history.temporary = true;
@@ -376,7 +424,7 @@ fn common_chat_actions_fit_on_a_small_terminal_with_a_saved_answer() {
         .unwrap();
     for (width, height) in [(42, 10), (80, 20)] {
         let screen = draw(&mut app, width, height);
-        for action in ["Library", "My work", "Catch up", "Resume"] {
+        for action in ["Library", "Browse", "My work", "Catch up", "Resume"] {
             assert!(screen.contains(action), "{action} missing\n{screen}");
         }
         if width == 80 {

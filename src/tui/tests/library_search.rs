@@ -402,7 +402,7 @@ fn narrow_library_actions_reach_the_writer_and_return_to_the_unsent_question() {
     save(&mut app.db, "Dock", 0, "Gate A", &[]);
     let click = |app: &mut App, label| click_at_size(app, label, 42, 10);
     app.paste("When should I leave?");
-    click(&mut app, "Library  ");
+    click(&mut app, "Browse");
     click(&mut app, "Actions");
     app.paste("write");
     click(&mut app, "Write a cited article");
