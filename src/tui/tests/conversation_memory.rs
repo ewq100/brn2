@@ -352,6 +352,60 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
 }
 
 #[test]
+fn opening_a_correction_without_citing_it_does_not_clear_a_stale_answer() {
+    let (dir, mut app) = fresh();
+    save(&mut app.db, "Notice", 0, "22:40", &[]);
+    save(&mut app.db, "Port", 0, "Last ferry 22:40", &[("Notice", 1)]);
+    save(&mut app.db, "Notice", 1, "Correction 22:25", &[]);
+    let mut answer = chat_exchange();
+    answer.opened.push(notes::Source {
+        key: "Notice".into(),
+        revision: 2,
+    });
+    app.db.remember(&mut app.chat.history, answer).unwrap();
+    drop(app);
+    let mut app = App::open(dir.path()).unwrap();
+    app.resume_chat(1, None).unwrap();
+    let home = draw(&mut app, 42, 10);
+    assert!(home.contains("Recheck"), "{home}");
+    control(&mut app, 'l');
+    let list = draw(&mut app, 90, 22);
+    assert!(
+        list.contains("Updated  Notice") && list.contains("Cited  Port"),
+        "{list}"
+    );
+    assert_eq!(list.matches("Notice").count(), 1);
+    press(&mut app, &[Enter]);
+    assert_eq!(app.reader_revision(), Some(("Notice".into(), 2)));
+}
+
+#[test]
+fn citing_the_old_side_of_a_comparison_keeps_its_live_dependency() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Old", &[]);
+    save(&mut app.db, "Port", 1, "Revised", &[]);
+    save(&mut app.db, "Weather", 0, "Sunny", &[]);
+    save(&mut app.db, "Extra", 0, "Unrelated", &[]);
+    let mut answer = chat_exchange();
+    let source = |key: &str, revision| notes::Source {
+        key: key.into(),
+        revision,
+    };
+    answer.opened = vec![source("Weather", 1), source("Port", 2), source("Extra", 1)];
+    answer.comparison = Some(notes::Quote {
+        text: "Old → Revised".into(),
+        versions: vec![source("Port", 1), source("Port", 2)],
+    });
+    answer.answer = "It was Old [[Port@1]] on a sunny day [[Weather@1]].".into();
+    assert!(answer.changed_sources(&app.db).unwrap().is_empty());
+    save(&mut app.db, "Port", 2, "Corrected", &[]);
+    save(&mut app.db, "Extra", 1, "Still unrelated", &[]);
+    let changes = answer.changed_sources(&app.db).unwrap();
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes["Port"].0, 3);
+}
+
+#[test]
 fn live_source_changes_keep_drafts_and_recheck_the_answer_without_sending() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = Notes::open(dir.path()).unwrap();

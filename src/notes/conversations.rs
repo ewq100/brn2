@@ -4,7 +4,7 @@ use super::{Error, Notes};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Quote, Relation, Source};
 
@@ -67,21 +67,40 @@ impl Exchange {
         )
     }
 
-    pub fn cites(&self, source: &Source) -> bool {
-        crate::references::in_text(&self.answer)
-            .any(|(key, revision)| key == source.key && revision == Some(source.revision))
+    // Parse the answer once even if a broad investigation opened many notes.
+    pub fn citations(&self) -> impl Fn(&Source) -> bool + '_ {
+        let cited: BTreeSet<_> = crate::references::in_text(&self.answer)
+            .filter_map(|(k, r)| Some((k, r?)))
+            .collect();
+        move |s| cited.contains(&(s.key.as_str(), s.revision))
     }
 
     // A broad read may include unrelated notes. Prefer the actual citations,
     // falling back to opened evidence for answers with no matching citations.
-    pub fn evidence(&self) -> impl Iterator<Item = &Source> {
-        let cited = self.opened.iter().any(|s| self.cites(s));
-        self.opened.iter().filter(move |s| !cited || self.cites(s))
+    pub fn evidence(&self) -> Vec<&Source> {
+        let cited = self.citations();
+        // A cited historical comparison still depends on the revision
+        // actually opened. An arbitrary old version in prose never counts.
+        let compared = self
+            .comparison
+            .as_ref()
+            .filter(|q| q.versions.iter().any(&cited))
+            .and_then(Quote::key);
+        let mut sources: Vec<_> = self
+            .opened
+            .iter()
+            .filter(|s| cited(s) || compared == Some(s.key.as_str()))
+            .collect();
+        if sources.is_empty() {
+            sources.extend(&self.opened);
+        }
+        sources
     }
 
     pub fn changed_sources(&self, db: &Notes) -> Result<BTreeMap<String, (i64, Relation)>, Error> {
         let mut changes = BTreeMap::new();
-        for source in self.evidence() {
+        let evidence = self.evidence();
+        for source in &evidence {
             let (now, stale) = db.evidence_status(&source.key, source.revision)?;
             if now != source.revision {
                 changes.insert(source.key.clone(), (now, Relation::Updated));
@@ -98,8 +117,7 @@ impl Exchange {
             // An answer may compare an old summary with the corrected original.
             if stale {
                 for i in db.changed_inputs(&source.key, source.revision)? {
-                    if !self
-                        .opened
+                    if !evidence
                         .iter()
                         .any(|s| s.key == i.key && s.revision == i.current)
                     {

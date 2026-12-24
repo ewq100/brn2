@@ -137,8 +137,9 @@ behind a summary. It checks matching citations when available and all
 opened notes otherwise. **Recheck** (**F6** in chat) prepares a question.
 You can edit it before sending. With an existing draft, click **Inspect**
 instead. **Sources** distinguishes **Cited** from other notes **Opened** by
-the agent. **Updated** points to a changed original in scope that wasn't
-opened. A change is a reason to check a claim. It may still be true.
+the agent. **Updated** points to a changed original in scope, including
+a correction the agent opened but left out of the citations. A change
+is a reason to check a claim. It may still be true.
 
 For new whole-library answers, BRN also watches for replies to
 the emails behind the answer, including replies to an acknowledgement
@@ -1082,8 +1083,9 @@ space allows. A selected search hit reserves one turn for the matching
 passage. The full conversation stays available locally. This context can
 include earlier questions, replies, suggestions and opened revision
 identifiers even when you change clients. When an answer has matching
-citations, only those opened revisions are listed with it in follow-up
-context. The full record of what the agent opened stays in Sources.
+citations, follow-ups list the corresponding opened revisions. A cited
+comparison keeps its live source in that list even if only the older
+side is quoted. The full record of what the agent opened stays in Sources.
 BRN also identifies the last local change in the conversation. It asks the client
 to reopen evidence for factual claims. Conversation history stays out of
 note search, article sources and the attention list.

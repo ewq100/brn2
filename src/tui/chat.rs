@@ -143,9 +143,9 @@ impl Chat {
         } else if narrow {
             "Sources changed".into()
         } else if self.recall.is_some() {
-            format!("Sources changed since turn {}", turn + 1)
+            format!("Sources changed · Check turn {}", turn + 1)
         } else {
-            "Sources changed since the last answer".into()
+            "Sources changed · Check the last answer".into()
         })
     }
 

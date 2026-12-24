@@ -345,7 +345,7 @@ fn conversation_citations_use_actual_opens_and_keep_the_draft() {
     press(&mut app, &[Enter]);
     assert!(app.chat.history.scope.keys().is_none());
     assert_eq!(app.chat.history.turns.len(), 1);
-    assert!(draw(&mut app, 90, 22).contains("Sources changed since the last answer"));
+    assert!(draw(&mut app, 90, 22).contains("Sources changed · Check the last answer"));
 }
 
 #[test]

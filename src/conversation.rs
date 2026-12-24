@@ -133,7 +133,9 @@ fn excerpt(turn: &Exchange, needle: Option<&str>, library: bool) -> Value {
     }
     // Drop optional fields before cutting an identifier in half. The two
     // 600-character passages always fit, even with six-byte JSON escapes.
-    item["opened"] = json!(turn.evidence().take(12).collect::<Vec<_>>());
+    let mut opened = turn.evidence();
+    opened.truncate(12);
+    item["opened"] = json!(opened);
     for field in ["opened", "suggestion", "task_suggestion", "tracked_key"] {
         if item.to_string().len() <= 11_500 {
             break;
@@ -145,7 +147,8 @@ fn excerpt(turn: &Exchange, needle: Option<&str>, library: bool) -> Value {
 
 fn prior(turn: &Exchange, library: bool, remaining: usize) -> String {
     if turn.question.len() + turn.answer.len() <= remaining {
-        let mut item = json!({"question":turn.question,"answer":turn.answer,"opened":turn.evidence().collect::<Vec<_>>()});
+        let mut item =
+            json!({"question":turn.question,"answer":turn.answer,"opened":turn.evidence()});
         if let Some(p) = &turn.proposal {
             item["suggestion"] = json!(p);
             item["applied_revision"] = json!(turn.applied);

@@ -315,15 +315,25 @@ impl App {
                 .cloned()
                 .unwrap_or_default();
             let mut seen = std::collections::BTreeSet::new();
+            let mut priority = vec![];
             let mut links = vec![];
             for turn in self.chat.context_turns().iter().rev() {
+                let cited = turn.citations();
                 for source in turn.sources() {
                     if seen.insert((&source.key, source.revision)) {
-                        updates.remove(&source.key);
                         let mut link = self.opened_link(&source.key, source.revision)?;
+                        // Put a correction that went unused ahead of the
+                        // answer's sources, even when the agent opened it.
+                        if let Some((current, relation)) = updates.remove(&source.key)
+                            && current == source.revision
+                        {
+                            link.relation = relation;
+                            priority.push(link);
+                            continue;
+                        }
                         if turn.comparison.is_some() && !turn.opened.contains(source) {
                             link.relation = notes::Relation::Quoted;
-                        } else if turn.cites(source) {
+                        } else if cited(source) {
                             link.relation = notes::Relation::Source;
                         }
                         links.push(link);
@@ -332,10 +342,9 @@ impl App {
             }
             // A correction behind a summary may never have been opened in
             // this conversation. Label it separately and respect the selection.
-            let first_update = links.len();
             for (key, (current, relation)) in updates {
                 if self.chat.history.allows(&key) {
-                    links.push(notes::Link {
+                    priority.push(notes::Link {
                         key,
                         revision: current,
                         current,
@@ -343,11 +352,11 @@ impl App {
                     });
                 }
             }
-            if links.is_empty() {
+            if priority.is_empty() && links.is_empty() {
                 self.notice = "No sources opened yet.".into();
             } else {
-                links.rotate_left(first_update);
-                self.picker = Some(Picker::links(links));
+                priority.extend(links);
+                self.picker = Some(Picker::links(priority));
             }
             return Ok(());
         }
