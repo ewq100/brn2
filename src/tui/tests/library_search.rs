@@ -1,6 +1,64 @@
 use super::*;
 
 #[test]
+fn narrow_results_keep_the_passage_visible_even_for_long_email_names() {
+    let (_dir, mut app) = fresh();
+    let receipt = "email-2026-07-14-communications-department-printer-booking-85";
+    save(&mut app.db, receipt, 0, "Pickup from Bay 17", &[]);
+    save(&mut app.db, "Ticket", 0, "Pickup from Bay 3", &[]);
+    app.refresh_home().unwrap();
+    press(&mut app, &[F(4)]);
+    app.paste("pickup");
+    press(&mut app, &[Enter]);
+    let hits = draw(&mut app, 42, 10);
+    assert!(
+        hits.contains("Bay 17") && hits.contains("Bay 3") && hits.contains("85"),
+        "{hits}"
+    );
+    app.paste("printer");
+    click_at_size(&mut app, "Bay 17", 42, 10);
+    assert_eq!(app.reader_revision(), Some((receipt.to_owned(), 1)));
+    press(&mut app, &[Esc]);
+    assert!(app.page == Page::Chat && app.pending.is_none());
+}
+
+#[test]
+fn find_a_passage_in_the_current_project_without_leaving_a_draft() {
+    let (_dir, mut app) = fresh();
+    let text = format!(
+        "{}Take the Ámber pass to Lantern Hall.",
+        "list\n".repeat(75)
+    );
+    save(&mut app.db, "Ticket", 0, &text, &[]);
+    save(&mut app.db, "Address", 0, "Lantern Road", &[]);
+    save(&mut app.db, "Personal", 0, "Ámber Lantern private", &[]);
+    app.refresh_home().unwrap();
+    let project = app
+        .db
+        .save_project("Visit", vec!["Ticket".into(), "Address".into()])
+        .unwrap();
+    app.set_scope(notes::ChatScope::Project(project));
+    app.paste("What should I bring?");
+    click_at_size(&mut app, "Find in notes", 42, 10);
+    app.paste("lantern A\u{301}mber");
+    click_at_size(&mut app, "All words", 42, 10);
+    click_at_size(&mut app, "Search", 42, 10);
+    let results = draw(&mut app, 42, 10);
+    assert!(
+        results.contains("Ticket") && !results.contains("Personal") && !results.contains("Address"),
+        "{results}"
+    );
+    save(&mut app.db, "Ticket", 1, "New pass", &[]);
+    click_at_size(&mut app, "Ticket", 42, 10);
+    assert_eq!(app.reader_revision(), Some(("Ticket".into(), 1)));
+    assert!(draw(&mut app, 42, 10).contains("Ámber pass"));
+    press(&mut app, &[Esc]);
+    assert_eq!(app.chat.draft.text, "What should I bring?");
+    assert_eq!(app.chat.scope(), "Visit");
+    assert!(app.page == Page::Chat && app.pending.is_none() && app.marked.is_empty());
+}
+
+#[test]
 fn command_picker_filters_and_note_jump_includes_older_notes() {
     let (_dir, mut app) = in_library();
     save(&mut app.db, "Quarterly recap", 0, "archive", &[]);

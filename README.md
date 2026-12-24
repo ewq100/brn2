@@ -76,6 +76,7 @@ to return, then type another question.
 | Ctrl+Q | Review a suggested edit or task. Choose one if there are several. |
 | F2 | Open My work. Press again to return to the same draft. |
 | F3 | Open Catch up for the library. Press again to return to the same draft. |
+| F4 | Find a passage in this chat’s notes. In Catch up F4 marks the list reviewed. |
 | F5 | Keep the latest or selected answer as a cited article. In Catch up F5 refreshes the list. |
 | Ctrl+Z | Review undo of the last edit made in this conversation. |
 | Ctrl+L | Show revisions opened across this conversation, newest turn first. Includes wrapped citations. |
@@ -86,6 +87,12 @@ to return, then type another question.
 | Ctrl+T | Start a temporary chat, or switch back to a fresh saved chat. |
 | Esc / Q | Go to the library / return from the library with your draft intact. |
 | Ctrl+C | Quit. Repeat to discard an unsent question. |
+
+While typing, click **Find in notes** or use **Actions** to look something
+up locally. Search for a phrase or click **All words** to find clues in
+any order. A blank search lists the notes in scope. Click the preview
+to read that exact version. **Esc** returns to the unsent draft. Looking
+at a result keeps the same project and leaves your evidence marks alone.
 
 **History on** stores completed questions, answers, model settings, warnings
 and evidence references in this library, including suggestions. A temporary chat lives only in

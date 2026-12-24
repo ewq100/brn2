@@ -70,6 +70,7 @@ pub(super) enum Target {
     Control(char),
     Editor(usize, usize),
     Note(usize),
+    Read(String),
     Choice(usize),
     Reader,
     Library,

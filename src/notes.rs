@@ -417,8 +417,31 @@ impl Notes {
             .collect())
     }
 
-    pub fn past_versions(&self, terms: &[String]) -> Result<Vec<crate::search::PastMatch>, Error> {
-        Ok(crate::search::past(&self.0, terms)?)
+    pub fn past_versions(&self, terms: &[String]) -> Result<Vec<crate::search::Preview>, Error> {
+        Ok(crate::search::previews(
+            &self.0,
+            terms,
+            crate::search::Versions::Past,
+            |_| true,
+        )?)
+    }
+
+    pub fn find_in_scope(
+        &self,
+        terms: &[String],
+        scope: &ChatScope,
+    ) -> Result<Vec<crate::search::Preview>, Error> {
+        let keys = scope.keys().map(|keys| {
+            keys.iter()
+                .map(String::as_str)
+                .collect::<std::collections::BTreeSet<_>>()
+        });
+        Ok(crate::search::previews(
+            &self.0,
+            terms,
+            crate::search::Versions::Current,
+            |key| keys.as_ref().is_none_or(|k| k.contains(key)),
+        )?)
     }
 
     pub fn brief_preview(&self) -> Result<Option<String>, Error> {

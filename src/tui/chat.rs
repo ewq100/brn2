@@ -368,7 +368,7 @@ impl App {
         match key.code {
             Esc => self.enter_library()?,
             Enter => self.send_chat()?,
-            F(n @ (5 | 6 | 8 | 9)) if self.chat.catchup.is_none() => {
+            F(n @ (4 | 5 | 6 | 8 | 9)) if self.chat.catchup.is_none() => {
                 self.chat_command(char::from(b'0' + n))?
             }
             Tab if self.pending.is_none() => self.switch_agent()?,
@@ -394,6 +394,7 @@ impl App {
             'K' => self.updates()?,
             'P' => self.manage_pins()?,
             '3' => self.catch_key(F(3)).map(|_| ())?,
+            '4' => self.prompt(Prompt::Search),
             '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
             '8' if self.chat.catchup.is_none()
                 && let Some(index) = self.chat.active_index() =>

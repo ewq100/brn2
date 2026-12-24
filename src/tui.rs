@@ -718,11 +718,25 @@ impl App {
                         } else {
                             vec![text]
                         };
-                        self.query = Some(Query {
-                            terms,
-                            ..Query::default()
-                        });
-                        self.reload(None)?;
+                        if self.page == Page::Chat {
+                            let scope = &self.chat.history.scope;
+                            self.picker = Some(if terms.is_empty() {
+                                let keys = match scope.keys() {
+                                    Some(keys) => keys.to_vec(),
+                                    None => self.db.keys()?,
+                                };
+                                Picker::notes(Kind::Members, keys)
+                            } else {
+                                Picker::passages(self.db.find_in_scope(&terms, scope)?, terms)
+                            });
+                            self.prompt = Some(prompt);
+                        } else {
+                            self.query = Some(Query {
+                                terms,
+                                ..Query::default()
+                            });
+                            self.reload(None)?;
+                        }
                     }
                     Prompt::SavedOn => {
                         if let Err((_, _, message)) = self.db.check_date(&text) {
@@ -829,7 +843,7 @@ impl App {
             }
             Char('H') if self.can_search_past() => {
                 let hits = self.db.past_versions(self.terms())?;
-                self.picker = Some(Picker::past(hits));
+                self.picker = Some(Picker::passages(hits, self.terms().to_vec()));
             }
             Char('C') => self.compare()?,
             Char('/') if matches!(self.page, Page::Linked | Page::History) => {

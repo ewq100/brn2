@@ -228,7 +228,14 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
             let (title, switch) = if mode == Prompt::Search {
                 ("Exact phrase  ·  Blank lists all notes", "All words")
             } else {
-                ("All words  ·  Any order", "Exact phrase")
+                (
+                    "All words  ·  Any order",
+                    if footer.width < 42 {
+                        "Phrase"
+                    } else {
+                        "Exact phrase"
+                    },
+                )
             };
             (
                 title,
@@ -606,7 +613,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::Passages { .. } => "Choose a passage",
         Kind::Suggestions(_) => "Review a suggestion",
         Kind::Scope(_) => "Scope · changing starts fresh",
-        Kind::Members => "Only these notes · Open to read",
+        Kind::Members => "Notes in scope · Open to read",
         Kind::Checklist(Selection::Sources(_), _) => "Choose sources",
         Kind::Checklist(Selection::Project(_), _) => "Choose notes",
         Kind::Checklist(Selection::Pins, _) => "Library pins",
@@ -614,7 +621,8 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::ForgetProject(_) => "Forget project?",
         Kind::Open => "Open note",
         Kind::Effort => "Choose effort",
-        Kind::Past(_) => "Past versions · read only",
+        Kind::Matches(..) if app.page == Page::Chat => "Matching notes · Open to read",
+        Kind::Matches(..) => "Past versions · read only",
         Kind::Sort => "Last saved in BRN",
         Kind::Evidence => "Toggle evidence",
         Kind::Links(_) if app.in_work() => "Documents & evidence",
@@ -703,7 +711,12 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         Line::from("─".repeat(inner.width.into()).fg(EDGE)),
         row(inner, 1),
     );
-    let visible = (inner.height - 2) as usize;
+    let rows = if matches!(picker.kind, Kind::Matches(..)) {
+        2
+    } else {
+        1
+    };
+    let visible = usize::from((inner.height - 2) / rows);
     let offset = (picker.selected + 1).saturating_sub(visible);
     if empty_links {
         let (empty, help) = if app.reader_note().is_some_and(crate::notes::Note::is_email) {
@@ -714,7 +727,12 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(Line::from(empty.fg(INK)), row(inner, 2));
         frame.render_widget(Line::from(help.fg(MUTED)), row(inner, 3));
     } else if count == 0 {
-        let empty = if matches!(picker.kind, Kind::Past(_)) && picker.filter.text.is_empty() {
+        let empty = if matches!(picker.kind, Kind::Matches(..))
+            && app.page == Page::Chat
+            && picker.filter.text.is_empty()
+        {
+            "  No matches · Esc to edit search"
+        } else if matches!(picker.kind, Kind::Matches(..)) && picker.filter.text.is_empty() {
             "  No matches in past versions"
         } else if quoting && picker.filter.text.is_empty() {
             "  No saved chats in this scope"
@@ -726,13 +744,31 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         frame.render_widget(Line::from(empty.fg(MUTED)), row(inner, 2));
     }
     for index in offset..count.min(offset + visible) {
-        let rect = row(inner, (index - offset + 2) as u16);
+        let mut rect = row(inner, 2 + (index - offset) as u16 * rows);
+        rect.height = rows;
         let (name, key) = picker.entry(index).unwrap();
         let selected = index == picker.selected;
         if selected {
             frame.render_widget(Block::default().bg(FOCUS), rect);
         }
         app.targets.push((rect, Target::Choice(index)));
+        if let Kind::Matches(hits, _) = &picker.kind {
+            let hit = &hits[picker.matches[index]];
+            let icon = if selected { "›" } else { " " };
+            let version = format!("v{} ", hit.revision);
+            let title = key_label(&hit.key, rect.width, version.len() + 2);
+            let heading = Line::from(vec![
+                format!("{icon} ").fg(SKY),
+                version.fg(MUTED),
+                title.bold().fg(INK),
+            ]);
+            frame.render_widget(heading, row(rect, 0));
+            frame.render_widget(
+                Line::from(format!("  {}", excerpt(name, rect.width - 2)).fg(INK)),
+                row(rect, 1),
+            );
+            continue;
+        }
         if let Some(link) = picker.link_at(index) {
             use crate::notes::Relation;
             let (direction, color) = match link.relation {
@@ -801,13 +837,12 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         let Some(key) = key else {
             // A chat excerpt starts near the search hit. Clipping the
             // middle could hide the very words the owner typed.
-            let name = if matches!(picker.kind, Kind::Past(_))
-                || matches!(picker.kind, Kind::Chats { .. }) && !picker.filter.text.is_empty()
-            {
-                label(name)
-            } else {
-                key_label(name, rect.width, Span::raw(icon).width())
-            };
+            let name =
+                if matches!(picker.kind, Kind::Chats { .. }) && !picker.filter.text.is_empty() {
+                    label(name)
+                } else {
+                    key_label(name, rect.width, Span::raw(icon).width())
+                };
             frame.render_widget(Line::from(vec![icon.fg(SKY), name.fg(INK)]), rect);
             continue;
         };

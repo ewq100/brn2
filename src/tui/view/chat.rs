@@ -3,7 +3,12 @@ use std::sync::atomic::Ordering;
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let compact = area.height < 17;
-    let size = app.chat.draft.height(area.width, 1, 5) + if compact { 1 } else { 2 };
+    let input = if app.chat_editor() {
+        &app.chat.draft
+    } else {
+        &app.input
+    };
+    let size = input.height(area.width, 1, 5) + if compact { 1 } else { 2 };
     let [header, tools, center, status, bar, footer] = Layout::vertical([
         Length(1),
         Length(1),
@@ -30,8 +35,16 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
             transcript(frame, app, reader);
         }
     }
-    message(frame, app, status, narrow);
-    composer(frame, app, bar, footer, narrow);
+    if app.prompt.is_some() {
+        frame.render_widget(
+            Line::from("  Local · Only notes in this scope".fg(SKY)),
+            status,
+        );
+        controls::dock(frame, app, bar, footer);
+    } else {
+        message(frame, app, status, narrow);
+        composer(frame, app, bar, footer, narrow);
+    }
 }
 
 fn heading(frame: &mut Frame, app: &mut App, header: Rect, narrow: bool) {
@@ -154,6 +167,9 @@ fn toolbar(frame: &mut Frame, app: &mut App, tools: Rect, narrow: bool) {
     if !checking {
         if app.chat.history.turns.is_empty() {
             action("F1 Setup", Target::Key(F(1)), SKY);
+        }
+        if app.chat.draft.text.is_empty() || !app.chat.history.turns.is_empty() {
+            action("F4 Find", Target::Key(F(4)), SKY);
         }
         action("^D New", Target::Control('d'), MUTED);
     }
@@ -321,6 +337,21 @@ fn composer(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect, narrow: b
 fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     let empty = app.first_note();
     let first = area.height.saturating_sub(9) / 3;
+    if !empty && !app.chat.draft.text.is_empty() {
+        let help = row(area, first);
+        frame.render_widget(Line::from("Notes in this scope".fg(INK).bold()), help);
+        button_row(frame, &mut app.targets, row(area, first + 1), area.x)(
+            "F4 Find in notes",
+            Target::Key(F(4)),
+            SKY,
+        );
+        open_notes(
+            frame,
+            app,
+            row(area, first + if area.height > 4 { 3 } else { 2 }),
+        );
+        return;
+    }
     let title = if empty {
         "Welcome to BRN 2"
     } else {
@@ -376,17 +407,24 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         return;
     }
 
-    if at + 1 < area.height && !empty && app.chat.history.scope.keys().is_none() {
-        let region = row(area, at + 1);
-        frame.render_widget(Line::from("Open".fg(MUTED)), region);
-        let mut open = button_row(frame, &mut app.targets, region, region.x + 7);
-        for (i, key) in app.keys.iter().take(3).enumerate() {
-            open(
-                &key_label(key, region.width.min(37), 7),
-                Target::Note(i),
-                SKY,
-            );
-        }
+    if at + 1 < area.height && !empty {
+        open_notes(frame, app, row(area, at + 1));
+    }
+}
+
+fn open_notes(frame: &mut Frame, app: &mut App, region: Rect) {
+    let keys = app.chat.history.scope.keys().unwrap_or(&app.keys);
+    if keys.is_empty() {
+        return;
+    }
+    frame.render_widget(Line::from("Open".fg(MUTED)), region);
+    let mut open = button_row(frame, &mut app.targets, region, region.x + 7);
+    for key in keys.iter().take(3) {
+        open(
+            &key_label(key, region.width.min(37), 7),
+            Target::Read(key.clone()),
+            SKY,
+        );
     }
 }
 

@@ -39,7 +39,7 @@ pub(super) enum Kind {
     Suggestions(Vec<usize>),
     Open,
     Sort,
-    Past(Vec<notes::Source>),
+    Matches(Vec<notes::Source>, Vec<String>),
     Evidence,
     Links(Vec<Link>),
     UsedBy(String, Vec<super::notes::Dependent>),
@@ -65,6 +65,9 @@ impl Picker {
 
     pub fn chat_actions(app: &App) -> Self {
         let mut actions = vec![('m', "My work · tasks and follow-ups")];
+        if app.chat.catchup.is_none() && !app.first_note() {
+            actions.push(('4', "Find in notes · current scope"));
+        }
         if app
             .chat
             .catchup
@@ -358,21 +361,20 @@ impl Picker {
         )
     }
 
-    pub fn past(hits: Vec<crate::search::PastMatch>) -> Self {
+    pub fn passages(hits: Vec<crate::search::Preview>, terms: Vec<String>) -> Self {
         let (sources, labels) = hits
             .into_iter()
             .map(|hit| {
-                let label = format!("v{}  {}  ·  {}", hit.revision, hit.key, hit.preview);
                 (
                     notes::Source {
                         key: hit.key,
                         revision: hit.revision,
                     },
-                    label,
+                    hit.preview,
                 )
             })
             .unzip();
-        Self::notes(Kind::Past(sources), labels)
+        Self::notes(Kind::Matches(sources, terms), labels)
     }
 
     pub fn links(links: Vec<Link>) -> Self {
@@ -476,7 +478,10 @@ impl Picker {
         }
         let mut scored = vec![];
         for (i, (name, _)) in self.entries.iter().enumerate() {
-            let lower = crate::text::fold(name);
+            let lower = match &self.kind {
+                Kind::Matches(hits, _) => crate::text::fold(&format!("{} {}", hits[i].key, name)),
+                _ => crate::text::fold(name),
+            };
             // Prefer exact names, prefixes and substrings over scattered letters.
             let score = if lower == needle {
                 (0, 0)
@@ -633,7 +638,10 @@ impl App {
                     self.set_scope(notes::ChatScope::Notes(vec![name]));
                 }
             }
-            Kind::Members => self.follow_current(&name)?,
+            Kind::Members => {
+                self.prompt = None;
+                self.follow_current(&name)?;
+            }
             Kind::Checklist(ref goal, ref mut keys) => {
                 if !keys.remove(&name) {
                     if matches!(goal, Selection::Pins) && keys.len() >= brn2::scope::READ_LIMIT {
@@ -673,10 +681,11 @@ impl App {
                 query.day = None;
                 self.reload(None)?;
             }
-            Kind::Past(hits) => {
+            Kind::Matches(hits, terms) => {
+                self.prompt = None;
                 let hit = &hits[i];
                 self.follow(self.opened_link(&hit.key, hit.revision)?)?;
-                self.find = super::view::Find::all(self.terms());
+                self.find = super::view::Find::all(&terms);
             }
             Kind::FindWork(keys) => self.select_work(&keys[i])?,
             Kind::Passages {

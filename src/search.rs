@@ -128,36 +128,47 @@ pub fn ranked(
 }
 
 #[derive(serde::Serialize)]
-pub struct PastMatch {
+pub struct Preview {
+    #[serde(skip)]
+    score: usize,
     pub key: String,
     pub revision: i64,
     pub preview: String,
 }
 
-pub fn past(db: &Connection, terms: &[String]) -> Result<Vec<PastMatch>> {
+pub fn previews(
+    db: &Connection,
+    terms: &[String],
+    versions: Versions,
+    allowed: impl Fn(&str) -> bool,
+) -> Result<Vec<Preview>> {
     let query: Vec<_> = terms.iter().map(|t| crate::text::fold(t)).collect();
     let mut matches = Vec::new();
-    visit(
-        db,
-        &query,
-        Versions::Past,
-        None,
-        |key, revision, body, _| {
-            if rank(key, body, &query).is_none() {
-                return;
-            }
-            let preview = query
-                .iter()
-                .find_map(|q| crate::text::excerpt(body, q, 16, 94))
-                .unwrap_or_else(|| body.chars().take(110).collect());
-            matches.push(PastMatch {
-                key: key.to_owned(),
-                revision,
-                preview: preview.split_whitespace().collect::<Vec<_>>().join(" "),
-            });
-        },
-    )?;
-    matches.sort_unstable_by(|a, b| a.key.cmp(&b.key).then(b.revision.cmp(&a.revision)));
+    let historical = matches!(versions, Versions::Past);
+    visit(db, &query, versions, None, |key, revision, body, _| {
+        if !allowed(key) {
+            return;
+        }
+        let Some(score) = rank(key, body, &query) else {
+            return;
+        };
+        let preview = query
+            .iter()
+            .find_map(|q| crate::text::excerpt(body, q, 16, 94))
+            .unwrap_or_else(|| body.chars().take(110).collect());
+        matches.push(Preview {
+            score: if historical { 0 } else { score },
+            key: key.to_owned(),
+            revision,
+            preview: preview.split_whitespace().collect::<Vec<_>>().join(" "),
+        });
+    })?;
+    matches.sort_unstable_by(|a, b| {
+        a.score
+            .cmp(&b.score)
+            .then_with(|| a.key.cmp(&b.key))
+            .then(b.revision.cmp(&a.revision))
+    });
     Ok(matches)
 }
 

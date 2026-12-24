@@ -21,6 +21,10 @@ Now type “What should I bring?” Click **Visit guide** to check the note
 and press **Esc** to return to the question. Click **Setup** to check
 which clients are installed. Click **Send** when you want an answer.
 
+If you forget the note’s name, click **Find in notes** while typing.
+Search for “gate R13” and click the matching passage. In a project
+you’ll see only its notes. Press **Esc** to return to the draft.
+
 ## See what changed
 
 1. Double-click **Try BRN 2 0.7.0-dev.command**. Click **Catch up** above

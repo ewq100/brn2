@@ -136,9 +136,7 @@ impl App {
                         self.edit_draft().insert(text);
                     }
                 }
-                Some(Target::Note(index)) if self.page == Page::Chat => {
-                    self.follow_current(&self.keys[index].clone())?;
-                }
+                Some(Target::Read(name)) => self.follow_current(&name)?,
                 Some(Target::Note(index)) => self.select(index)?,
                 Some(Target::Reader) => self.reading = true,
                 Some(Target::Library) if !self.keys.is_empty() => self.select(self.index)?,

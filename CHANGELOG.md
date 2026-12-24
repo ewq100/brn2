@@ -13,6 +13,8 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Find in notes** searches the chat’s scope locally. Click a preview
+  to open the passage without sending, marking evidence or changing scope.
 - Type or paste straight into an empty library. **Create note** opens a
   local review. Once saved, click a note name to read it and return to
   the question with your draft intact.
