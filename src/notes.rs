@@ -250,6 +250,19 @@ impl Notes {
         CREATE TEMP VIEW heads AS
             SELECT key, max(revision) AS revision, max(rowid) AS last_save
             FROM revisions GROUP BY key;
+        -- For a library-wide query start at superseded sources, following
+        -- their dependents once. UNION deduplicates shared paths.
+        CREATE TEMP VIEW outdated AS
+            WITH RECURSIVE changed(k,v) AS (
+                SELECT input_key, input_revision FROM revision_inputs i
+                WHERE EXISTS(SELECT 1 FROM revisions
+                             WHERE key=i.input_key AND revision>i.input_revision)
+                UNION
+                SELECT i.key, i.revision FROM changed
+                JOIN revision_inputs i ON i.input_key=k AND i.input_revision=v
+            ) SELECT k,v FROM changed;
+        -- For an individual note walk just its own evidence, stopping
+        -- at the first discrepancy on each branch.
         CREATE TEMP VIEW inputs AS
             SELECT key, revision, input_key, input_revision AS used,
                    (SELECT max(revision) FROM revisions WHERE key = i.input_key) AS current,

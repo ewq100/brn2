@@ -137,19 +137,22 @@ fn input_json(input: &notes::Input) -> Value {
 }
 
 fn attention(db: &Notes) -> Result<Value, Failure> {
-    let list: Vec<_> = db
+    let mut result = json!({});
+    result["attention"] = db
         .attention()?
         .into_iter()
         .map(|((key, revision), inputs)| {
-            let changes: Vec<_> = inputs.iter().map(input_json).collect();
-            json!({"key":key,"revision":revision,"stale_inputs":changes})
+            let mut item = json!({"key":key,"revision":revision});
+            item["stale_inputs"] = inputs.iter().map(input_json).collect();
+            item
         })
         .collect();
-    Ok(json!(list))
+    Ok(result)
 }
 
 fn note_json(key: &str, note: notes::Note) -> Value {
-    let mut result = json!({"key":key, "revision":note.revision, "text":note.text});
+    let mut result = json!({"key":key, "revision":note.revision});
+    result["text"] = Value::String(note.text);
     if let Some(status) = note.work_status {
         result["work_status"] = json!(status);
     }
@@ -163,7 +166,7 @@ fn note_json(key: &str, note: notes::Note) -> Value {
         .map(input_json)
         .collect();
     if !changed.is_empty() {
-        result["stale_inputs"] = json!(changed);
+        result["stale_inputs"] = Value::Array(changed);
     }
     result
 }
@@ -275,7 +278,7 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
         }
         ("changes", _) => return notes::catchup::run(&mut open()?, args),
         ("work", _) => return notes::work::run(&mut open()?, args),
-        ("attention", []) => return Ok(json!({"attention": attention(&open()?)?})),
+        ("attention", []) => return attention(&open()?),
         ("resume", []) => {
             let mut db = open()?;
             let brief = match db.read("brief", None) {
@@ -283,7 +286,9 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
                 Err(notes::Error::Missing) => Value::Null,
                 Err(e) => return Err(e.into()),
             };
-            let mut result = json!({"brief":brief, "attention": attention(&db)?, "recent":summary(db.recent()?)});
+            let mut result = attention(&db)?;
+            result["brief"] = brief;
+            result["recent"] = summary(db.recent()?);
             let work = db.work_list()?;
             if !work.is_empty() {
                 result["work"] = notes::work::summary(&work);
@@ -414,8 +419,8 @@ fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
             let mut db = open()?;
             let note = db.read(key, at)?;
             if command == "sources" {
-                let inputs: Vec<_> = note.inputs.iter().map(input_json).collect();
-                let mut sources = json!({"key":key, "revision":note.revision, "inputs": inputs, "file":note.file, "recorded_at":note.recorded_at});
+                let mut sources = json!({"key":key, "revision":note.revision, "file":note.file, "recorded_at":note.recorded_at});
+                sources["inputs"] = note.inputs.iter().map(input_json).collect();
                 if !note.newer_sources.is_empty() {
                     sources["newer_sources"] = note.newer_sources.iter().map(input_json).collect();
                 }

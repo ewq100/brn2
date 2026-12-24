@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Corrections in a large library follow shared evidence once when building
+  the attention list or starting a Library question. The CLI avoids extra
+  copies of long notes and change lists.
+
 - Long pasted drafts wrap only the lines near the cursor while typing.
   Filters and the Keep editor share the same line editing shortcuts.
 

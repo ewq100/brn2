@@ -133,9 +133,11 @@ impl Notes {
 
     pub fn attention(&self) -> Result<Attention, Error> {
         let mut stmt = self.0.prepare(
-            "SELECT input_key, used, current, stale, key, revision FROM inputs i
+            "SELECT input_key, input_revision,
+                    (SELECT max(revision) FROM revisions WHERE key=i.input_key),
+                    1, key, revision FROM revision_inputs i
              WHERE revision = (SELECT max(revision) FROM revisions WHERE key=i.key)
-               AND stale ORDER BY input_key",
+               AND (input_key,input_revision) IN outdated ORDER BY input_key",
         )?;
         let mut result = Attention::new();
         let mut rows = stmt.query([])?;
@@ -277,8 +279,7 @@ impl Notes {
         let mut stmt = self.0.prepare(
             "SELECT r.key, r.revision, CASE WHEN p.pages>1 THEN
                (SELECT octet_length(body) FROM revisions WHERE key=r.key AND revision=r.revision)
-               ELSE 0 END, p.pages,
-               EXISTS(SELECT 1 FROM inputs WHERE key=r.key AND revision=r.revision AND stale)
+               ELSE 0 END, p.pages, (r.key,r.revision) IN outdated
              FROM heads r LEFT JOIN pdf_documents p USING(key,revision)
              ORDER BY r.last_save DESC",
         )?;
@@ -312,6 +313,60 @@ impl Notes {
 #[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_library_and_single_note_checks_agree_across_an_updated_diamond() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Port',1,'old'),('A',1,'a'),('B',1,'b'),
+                 ('Guide',1,'g'),('Print',1,'p'),('Other',1,'x');
+             INSERT INTO revision_inputs VALUES ('A',1,'Port',1),('B',1,'Port',1),
+                 ('Guide',1,'A',1),('Guide',1,'B',1),('Print',1,'Guide',1),
+                 ('Print',1,'Other',1);",
+        )
+        .unwrap();
+        let check = |expected: &[&str]| {
+            let mut scope = Scope::default();
+            db.library_evidence(&mut scope).unwrap();
+            let attention = db.attention().unwrap();
+            for key in ["Port", "A", "B", "Guide", "Print", "Other"] {
+                let revision = db.latest(key).unwrap();
+                let changed = expected.contains(&key);
+                assert_eq!(
+                    db.evidence_status(key, revision).unwrap().1,
+                    changed,
+                    "{key}"
+                );
+                assert_eq!(scope.stale(key), changed, "{key}");
+                assert_eq!(
+                    attention.contains_key(&(key.to_owned(), revision)),
+                    changed,
+                    "{key}"
+                );
+            }
+        };
+        check(&[]);
+        db.0.execute_batch("INSERT INTO revisions VALUES ('Port',2,'new')")
+            .unwrap();
+        check(&["A", "B", "Guide", "Print"]);
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('A',2,'a2'),('B',2,'b2');
+             INSERT INTO revision_inputs VALUES ('A',2,'Port',2),('B',2,'Port',2);",
+        )
+        .unwrap();
+        check(&["Guide", "Print"]);
+        db.0.execute_batch(
+            "INSERT INTO revisions VALUES ('Guide',2,'g2');
+             INSERT INTO revision_inputs VALUES ('Guide',2,'B',2),('Guide',2,'A',2);",
+        )
+        .unwrap();
+        check(&["Print"]);
+        let list = db.attention().unwrap();
+        let sources = &list[&("Print".into(), 1)];
+        assert_eq!(sources.len(), 1);
+        assert_eq!(sources[0].key, "Guide");
+    }
 
     #[test]
     fn source_hints_follow_selected_evidence_even_without_markdown() {
