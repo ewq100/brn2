@@ -1,7 +1,7 @@
 //! Conversations are local history. They never enter note search, attention,
 //! article inputs or agent tools. Only completed question/answer pairs belong here.
 use super::{Error, Notes};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -75,6 +75,8 @@ impl Notes {
     // terminal can never replace an exchange or attach it to unseen context.
     #[cfg(any(target_os = "macos", test))]
     pub fn remember(&self, chat: &mut Conversation, turn: Exchange) -> Result<(), Error> {
+        use rusqlite::params;
+
         chat.turns.push(turn);
         if chat.temporary {
             return Ok(());
