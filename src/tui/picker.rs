@@ -3,6 +3,9 @@ use ratatui::crossterm::event::KeyCode::{self, *};
 
 pub(super) enum Kind {
     Commands,
+    ChatActions,
+    Scope,
+    Chats(Vec<i64>),
     Open,
     Evidence,
     Links(Vec<Link>),
@@ -17,8 +20,52 @@ pub(super) struct Picker {
 }
 
 impl Picker {
+    pub fn chat_actions(app: &App) -> Self {
+        let mut actions = vec![];
+        if !app.chat.history.turns.is_empty() {
+            actions.extend([
+                ('l', "Inspect opened sources"),
+                ('b', "Scroll to latest reply"),
+            ]);
+        }
+        if app.pending.is_some() {
+            actions.push(('x', "Stop agent"));
+        } else {
+            actions.extend([
+                ('o', "Choose scope · starts fresh"),
+                ('r', "Resume a saved conversation"),
+                ('d', "New conversation"),
+                (
+                    't',
+                    if app.chat.history.temporary {
+                        "New saved conversation"
+                    } else {
+                        "New temporary conversation"
+                    },
+                ),
+                ('f', "Import a file"),
+                ('s', "Capture a note"),
+            ]);
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(turn) = app.chat.history.turns.last() {
+            actions.push(('y', "Copy last answer"));
+            if !turn.pages.is_empty() {
+                actions.push(('g', "View inspected PDF pages"));
+            }
+        }
+        Self::new(
+            Kind::ChatActions,
+            actions
+                .into_iter()
+                .map(|(key, name)| (name.to_owned(), Some(key)))
+                .collect(),
+        )
+    }
+
     pub fn commands(app: &App) -> Self {
         let mut items = vec![
+            ('Q', "Ask BRN · return to conversation"),
             ('@', "Open a note"),
             ('/', "Search all text"),
             ('c', "Capture a note"),
@@ -41,6 +88,10 @@ impl Picker {
         }
         if app.page == Page::Answer && !app.opened.is_empty() {
             items.push(('l', "Browse notes opened by the agent"));
+        }
+        if app.page == Page::Answer && app.response.as_ref().is_some_and(|r| r.follow_up.is_some())
+        {
+            items.push(('f', "Follow up in a temporary conversation"));
         }
         if app.note.is_some() || app.page == Page::Linked {
             if app.reader_note().is_some() {

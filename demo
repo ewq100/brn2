@@ -5,17 +5,34 @@ cd "$(dirname "$0")"
 if [ -x .local/poppler/bin/pdftoppm ]; then
     export PATH="$PWD/.local/poppler/bin:$PATH"
 fi
-cargo build --quiet --locked --target-dir target
-demo=$(mktemp -d "${TMPDIR:-/tmp}/brn2.XXXXXXXX")/Supplier
+if [ -f Cargo.toml ]; then
+    cargo build --quiet --locked --target-dir target
+    binary=target/debug/brn2
+else
+    binary=./brn2
+fi
+case "${1:-north-pier}" in
+    north-pier) sample="North Pier" ;;
+    supplier) sample=Supplier ;;
+    *) echo "Usage: ./demo [north-pier|supplier]" >&2; exit 2 ;;
+esac
+demo=$(mktemp -d "${TMPDIR:-/tmp}/brn2.XXXXXXXX")/$sample
 mkdir "$demo"
 save_note() {
-    target/debug/brn2 --data-dir "$demo" save "$@" >/dev/null
+    "$binary" --data-dir "$demo" save "$@" >/dev/null
 }
-target/debug/brn2 --data-dir "$demo" import Request examples/order.eml >/dev/null
-printf '%s' 'Delivery confirmed for 22 November. Route via Tallinn.' | save_note Delivery 0
-printf '%s\n' '# Supplier reply' '' 'Thank you for checking whether we could deliver earlier.' '' 'We can confirm 22 November for the 48 units.' '' 'Please let us know if that works for you.' | save_note Reply 0 --if-current Delivery 1 --if-current Request 1
-printf '%s\n' '# Order AX-729' '' 'Compare [[Delivery@1]] with the latest [[Delivery]] and the earlier [[Request]].' 'Revise [[Reply]] before sending it.' | save_note brief 0
-printf '%s' 'Delivery moved to 30 November. The route and quantity are unchanged.' | save_note Delivery 1
+if [ "$sample" = Supplier ]; then
+    "$binary" --data-dir "$demo" import Request examples/order.eml >/dev/null
+    printf '%s' 'Delivery confirmed for 22 November. Route via Tallinn.' | save_note Delivery 0
+    printf '%s\n' '# Supplier reply' '' 'Thank you for checking whether we could deliver earlier.' '' 'We can confirm 22 November for the 48 units.' '' 'Please let us know if that works for you.' | save_note Reply 0 --if-current Delivery 1 --if-current Request 1
+    printf '%s\n' '# Order AX-729' '' 'Compare [[Delivery@1]] with the latest [[Delivery]] and the earlier [[Request]].' 'Revise [[Reply]] before sending it.' | save_note brief 0
+    printf '%s' 'Delivery moved to 30 November. The route and quantity are unchanged.' | save_note Delivery 1
+else
+    for note in examples/north-pier/*.md; do
+        name=${note##*/}
+        save_note "${name%.md}" 0 <"$note"
+    done
+fi
 export EDITOR="${EDITOR:-nano}"
-target/debug/brn2 --data-dir "$demo" tui
-printf 'Reopen this sample with\n  target/debug/brn2 --data-dir "%s" tui\n' "$demo"
+"$binary" --data-dir "$demo" tui
+printf 'Reopen this sample from this folder with\n  %s --data-dir "%s" tui\n' "$binary" "$demo"

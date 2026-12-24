@@ -105,6 +105,16 @@ impl App<'_> {
     }
 
     pub(super) fn next_page(&mut self) -> Option<Viewed> {
+        if self.page == Page::Chat {
+            let pages = &self.chat.history.turns.last()?.pages;
+            let p = pages.get(self.chat.page).or_else(|| pages.first())?;
+            self.chat.page = (self.chat.page + 1) % pages.len();
+            return Some((
+                p["key"].as_str()?.to_owned(),
+                p["revision"].as_i64()?,
+                u32::try_from(p["page"].as_u64()?).ok()?,
+            ));
+        }
         let items;
         let pages = match self.page {
             Page::Sources => {
@@ -143,7 +153,9 @@ impl App<'_> {
         let cancel = self.preview.cancel.clone();
         let label = format!("{key} · v{revision} · page {page}");
         self.notice = format!("Rendering {label}…");
-        let hint = if matches!(self.page, Page::Answer | Page::Sources) {
+        let hint = if self.page == Page::Chat {
+            "Ctrl+G  Next inspected page"
+        } else if matches!(self.page, Page::Answer | Page::Sources) {
             "v  Next inspected page"
         } else {
             "p  Choose page"
@@ -166,7 +178,7 @@ impl App<'_> {
         &mut self,
         open: impl FnOnce(&Path) -> std::io::Result<()>,
     ) -> Result<(), Failure> {
-        if matches!(self.page, Page::Answer | Page::Sources) {
+        if matches!(self.page, Page::Answer | Page::Sources | Page::Chat) {
             if self.rendering_page() {
                 return Ok(());
             }

@@ -37,8 +37,14 @@ pub fn fact_check(
         json!(images),
         json!(article.text)
     );
-    let mut result =
-        investigation::ask_cancellable(dir, agent, &keys, &question, progress, Some(notes), None)?;
+    let mut result = investigation::ask_cancellable(
+        dir,
+        agent,
+        investigation::Evidence::Pinned(&keys, notes),
+        &question,
+        progress,
+        None,
+    )?;
     let revision = article.revision;
     let mut warnings = missed_evidence(&article.inputs, &result);
     let ok = result["answer"].as_str().is_some_and(|s| s.trim() == "OK");

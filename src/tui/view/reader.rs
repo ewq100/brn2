@@ -40,6 +40,7 @@ r               Review changed sources and edit
 u               Undo last revision in this session
 
 ASK  ·  macOS
+Q               Return to the conversation
 Space           Mark or unmark a note for the agent
 a               Ask about marked notes or the active one
 w               Write a cited article from those notes
@@ -150,7 +151,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         }
     } else if let Some(visit) = app.trail.last() {
         let link = &visit.link;
-        let direction = if visit.from == Page::Answer {
+        let direction = if matches!(visit.from, Page::Answer | Page::Chat) {
             "Opened"
         } else if link.incoming {
             "Backlink"
@@ -217,7 +218,16 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             let opened = app.progress.opened.load(Ordering::Relaxed);
             let pages = app.progress.pages.load(Ordering::Relaxed);
             subtitle = format!("Notes opened  {opened}  ·  PDF pages  {pages}");
-            lines.push_line("You can browse notes while this runs.".fg(MUTED));
+            let partial = app.progress.partial.lock().unwrap();
+            if !app.stopping()
+                && app.submitted.as_ref().is_some_and(|q| q.article.is_none())
+                && !partial.is_empty()
+            {
+                lines.push_line("Answering…".fg(LILAC).bold());
+                lines.extend(markdown(&body(&partial), app.markdown));
+            } else {
+                lines.push_line("You can browse notes while this runs.".fg(MUTED));
+            }
         }
         "Agent response".into()
     } else if let Some(note) = &app.note {
@@ -389,7 +399,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
 
 // Ratatui scrolls by u16 rows. Locate the first visible line in document
 // coordinates and give the widget only the offset within that line.
-fn viewport<'a>(
+pub(super) fn viewport<'a>(
     lines: Text<'a>,
     area: Rect,
     scroll: &mut usize,
@@ -474,7 +484,7 @@ fn chunks(line: &Line) -> Vec<Line<'static>> {
     parts
 }
 
-fn wrapped_height(line: &Line, width: u16) -> usize {
+pub(super) fn wrapped_height(line: &Line, width: u16) -> usize {
     if line.width() <= usize::from(width) {
         return 1;
     }
@@ -483,7 +493,7 @@ fn wrapped_height(line: &Line, width: u16) -> usize {
         .line_count(width)
 }
 
-fn markdown(text: &str, preview: bool) -> Text<'static> {
+pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {
     if !preview {
         return Text::raw(text.to_owned());
     }

@@ -2,6 +2,8 @@ mod agent;
 mod backup;
 #[cfg(target_os = "macos")]
 mod codex;
+#[cfg(target_os = "macos")]
+mod conversation;
 mod email;
 mod inbox;
 #[cfg(target_os = "macos")]
@@ -38,6 +40,8 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 shell
   brn2 resume
   brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
+  brn2 chat AGENT [OPTIONS] [only KEY... | resume ID]  (macOS, saved locally, library scope by default)
+  brn2 chats [ID]  (list or read saved conversations)
   brn2 ask AGENT [OPTIONS] KEY...  (macOS, question from stdin)
   brn2 article AGENT [OPTIONS] KEY SOURCE...  (macOS, instructions from stdin)
   brn2 fact-check AGENT [OPTIONS] KEY [REV]  (macOS, read only)
@@ -93,6 +97,7 @@ fn storage(err: notes::Error) -> Failure {
             (1, "storage", "Original file failed its checksum.".into())
         }
         notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
+        notes::Error::MissingConversation => (4, "missing", "Conversation does not exist.".into()),
         notes::Error::Stale(key) => (3, "stale", format!("Read {key:?} again before editing.")),
         notes::Error::Storage(e) => (1, "storage", e.to_string()),
     }
@@ -153,6 +158,23 @@ fn input_error(e: io::Error) -> Failure {
 fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let open = || Notes::open(dir).map_err(storage);
     match (command, args) {
+        ("chats", []) => {
+            let chats = open()?
+                .conversations()
+                .map_err(storage)?
+                .into_iter()
+                .map(|(id, title)| json!({"id":id,"title":title}))
+                .collect::<Vec<_>>();
+            return Ok(json!({"conversations":chats}));
+        }
+        ("chats", [id]) => {
+            let chat = open()?.conversation(revision(id)?).map_err(storage)?;
+            return Ok(
+                json!({"conversation":chat.id, "selection":chat.selection, "turns":chat.turns}),
+            );
+        }
+        #[cfg(target_os = "macos")]
+        ("chat", _) => return conversation::run(dir, args),
         ("agent", _) => return agent::Agent::configure(&open()?, args),
         #[cfg(target_os = "macos")]
         ("ask" | "article" | "fact-check", _) => {

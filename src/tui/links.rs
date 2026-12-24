@@ -22,6 +22,16 @@ pub(super) fn available(link: &notes::Link) -> bool {
 }
 
 impl App<'_> {
+    pub(super) fn opened_link(&self, key: &str, revision: i64) -> Result<notes::Link, Failure> {
+        let (current, _) = self.db.evidence_status(key, revision).map_err(storage)?;
+        Ok(notes::Link {
+            key: key.to_owned(),
+            revision,
+            current,
+            incoming: false,
+        })
+    }
+
     pub(super) fn reader_note(&self) -> Option<&notes::Note> {
         match self.page {
             Page::Note => self.note.as_ref(),
@@ -43,7 +53,23 @@ impl App<'_> {
     }
 
     pub(super) fn open_links(&mut self) -> Result<(), Failure> {
-        #[cfg(target_os = "macos")]
+        if self.page == Page::Chat {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut links = vec![];
+            for turn in self.chat.history.turns.iter().rev() {
+                for source in &turn.opened {
+                    if seen.insert((&source.key, source.revision)) {
+                        links.push(self.opened_link(&source.key, source.revision)?);
+                    }
+                }
+            }
+            if links.is_empty() {
+                self.notice = "No sources opened yet.".into();
+            } else {
+                self.picker = Some(Picker::links(links));
+            }
+            return Ok(());
+        }
         if self.page == Page::Answer {
             if self.opened.is_empty() {
                 self.notice = if self.pending.is_some() {
@@ -57,13 +83,7 @@ impl App<'_> {
             let mut links = Vec::with_capacity(self.opened.len());
             for (key, revision) in &self.opened {
                 // The latest revision is only for the version badge. Never follow it.
-                let (current, _) = self.db.evidence_status(key, *revision).map_err(storage)?;
-                links.push(notes::Link {
-                    key: key.clone(),
-                    revision: *revision,
-                    current,
-                    incoming: false,
-                });
+                links.push(self.opened_link(key, *revision)?);
             }
             self.picker = Some(Picker::links(links));
             return Ok(());

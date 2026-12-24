@@ -1,0 +1,247 @@
+//! Leave the conversation to browse a source or the library without moving
+//! the draft or changing what a follow-up is allowed to read.
+use super::*;
+use notes::Conversation;
+
+pub(super) struct Chat {
+    pub history: Conversation,
+    pub draft: Input,
+    pub sending: Option<Input>,
+    pub error: String,
+    pub scroll: usize,
+    pub follow: bool,
+    #[cfg(target_os = "macos")]
+    pub page: usize,
+}
+
+impl Chat {
+    pub fn new(history: Conversation) -> Self {
+        Self {
+            history,
+            draft: Input::default(),
+            sending: None,
+            error: String::new(),
+            scroll: 0,
+            follow: true,
+            #[cfg(target_os = "macos")]
+            page: 0,
+        }
+    }
+
+    pub fn scroll_by(&mut self, down: bool, rows: usize) {
+        self.follow = false;
+        self.scroll = if down {
+            self.scroll.saturating_add(rows)
+        } else {
+            self.scroll.saturating_sub(rows)
+        };
+    }
+
+    pub fn scope(&self) -> String {
+        match self.history.selection.as_deref() {
+            None => "Library".into(),
+            Some([name]) => name.clone(),
+            Some(keys) => format!("{} notes", keys.len()),
+        }
+    }
+}
+
+impl App<'_> {
+    pub(super) fn resume_chat(&mut self, id: i64) -> Result<(), Failure> {
+        let history = self.db.conversation(id).map_err(storage)?;
+        if let Some(last) = history.turns.last() {
+            for source in &last.opened {
+                let (now, stale) = self
+                    .db
+                    .evidence_status(&source.key, source.revision)
+                    .map_err(storage)?;
+                if now != source.revision || stale {
+                    self.notice = "Sources changed since the last answer.".into();
+                    break;
+                }
+            }
+        }
+        self.chat = Chat::new(history);
+        Ok(())
+    }
+
+    pub(super) fn open_chat(&mut self) {
+        if self.pending.is_some() && self.chat.sending.is_none() {
+            self.notice = "Wait for the current agent or stop it.".into();
+            return;
+        }
+        self.page = Page::Chat;
+        self.trail.clear();
+        self.reading = true;
+        self.notice.clear();
+    }
+
+    fn send_chat(&mut self) -> Result<(), Failure> {
+        if self.pending.is_some() {
+            self.notice = "Wait for the current answer or stop it.".into();
+            return Ok(());
+        }
+        let text = self.chat.draft.text.trim();
+        if text.is_empty() {
+            return Ok(());
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            self.notice = "Agents require macOS. Esc opens the library.".into();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let history = &self.chat.history;
+            let prompt = crate::conversation::prompt(history, text);
+            let selected = history.selection.clone();
+            let agent = self.agent.clone();
+            let dir = self.dir.to_owned();
+            self.progress = Arc::default();
+            let progress = self.progress.clone();
+            self.chat.sending = Some(std::mem::take(&mut self.chat.draft));
+            self.chat.follow = true;
+            self.chat.error.clear();
+            self.started = Instant::now();
+            self.pending = Some(std::thread::spawn(move || {
+                crate::conversation::answer(&dir, &agent, selected.as_deref(), &prompt, &progress)
+            }));
+        }
+        Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn finish_chat(&mut self, request: Input, result: Turn) {
+        let question = request.text.trim();
+        let reply = if self.progress.cancel.load(Ordering::Acquire) {
+            Err((5, "agent", "Stopped. No answer saved.".into()))
+        } else {
+            result.and_then(|r| crate::conversation::completed(question.to_owned(), r))
+        };
+        match reply {
+            Ok(exchange) => {
+                self.chat.page = 0;
+                if let Err(e) = self.db.remember(&mut self.chat.history, exchange) {
+                    self.chat.history.temporary = true;
+                    self.chat.error = format!(
+                        "Answer kept in memory only. {} This chat is now temporary.",
+                        storage(e).2
+                    );
+                }
+            }
+            Err((_, _, message)) => {
+                self.chat.error = if self.chat.draft.text.is_empty() {
+                    self.chat.draft = request;
+                    message
+                } else {
+                    format!("{message}\nUnanswered question: {question}")
+                };
+            }
+        }
+        self.progress = Arc::default();
+    }
+
+    pub(super) fn chat_key(&mut self, key: KeyEvent, width: u16) -> Result<(), Failure> {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let width = usize::from(width - 4);
+        match key.code {
+            Esc => {
+                let current = self.key().map(str::to_owned);
+                if self.inbox_changed {
+                    self.reload(current.as_deref())?;
+                } else {
+                    self.select(self.index)?;
+                }
+            }
+            Enter => self.send_chat()?,
+            Tab if self.pending.is_none() => self.switch_agent()?,
+            PageUp | PageDown => self
+                .chat
+                .scroll_by(key.code == PageDown, self.page_size.into()),
+            Char('n') if ctrl => self.chat.draft.insert("\n"),
+            Char('a') if ctrl => self.chat.draft.edit(Home, width),
+            Char('e') if ctrl => self.chat.draft.edit(End, width),
+            Char('u' | 'w' | 'k') if ctrl => self.chat.draft.erase(key.code),
+            Char(c) if ctrl => self.chat_command(c)?,
+            code => self.chat.draft.edit(code, width),
+        }
+        Ok(())
+    }
+
+    pub(super) fn chat_command(&mut self, c: char) -> Result<(), Failure> {
+        let chat = &self.chat.history;
+        match c {
+            'p' => self.picker = Some(Picker::chat_actions(self)),
+            'x' if self.pending.is_some() => self.progress.cancel.store(true, Ordering::Release),
+            'l' => self.open_links()?,
+            'y' if cfg!(target_os = "macos") => {
+                if let Some(turn) = chat.turns.last() {
+                    self.notice = clipboard::copy(&turn.answer);
+                }
+            }
+            #[cfg(target_os = "macos")]
+            'g' => self.preview_pdf(preview::open)?,
+            'b' => self.chat.follow = true,
+            'o' | 'r' | 't' | 'd' if self.pending.is_some() => {
+                self.notice = "Stop or finish the active turn first.".into();
+            }
+            'o' => {
+                let mut options = vec!["All library notes".to_string()];
+                if !self.marked.is_empty() {
+                    options.push(format!("Marked only · {}", self.marked.len()));
+                }
+                options.extend(self.db.keys().map_err(storage)?);
+                self.picker = Some(Picker::notes(Kind::Scope, options));
+            }
+            't' if self.chat.history.turns.is_empty() => {
+                self.chat.history.temporary = !self.chat.history.temporary;
+            }
+            'r' | 't' | 'd' if !self.chat.draft.text.is_empty() => {
+                self.notice = "Send or clear the draft first.".into();
+            }
+            'r' => {
+                let (ids, titles) = self
+                    .db
+                    .conversations()
+                    .map_err(storage)?
+                    .into_iter()
+                    .unzip();
+                self.picker = Some(Picker::notes(Kind::Chats(ids), titles));
+            }
+            't' | 'd' => {
+                self.chat = Chat::new(Conversation {
+                    selection: chat.selection.clone(),
+                    temporary: chat.temporary ^ (c == 't'),
+                    ..Conversation::default()
+                });
+            }
+            'f' | 's' => {
+                self.select(self.index)?;
+                self.prompt(if c == 'f' {
+                    Prompt::Import
+                } else {
+                    Prompt::Capture
+                });
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub(super) fn set_scope(&mut self, at: usize, name: String) {
+        let selection = match at {
+            0 => None,
+            1 if !self.marked.is_empty() => Some(self.marked.keys().cloned().collect()),
+            _ => Some(vec![name]),
+        };
+        if self.chat.history.selection != selection {
+            let draft = std::mem::take(&mut self.chat.draft);
+            self.chat = Chat::new(Conversation {
+                selection,
+                temporary: self.chat.history.temporary,
+                ..Conversation::default()
+            });
+            self.chat.draft = draft;
+            self.notice = "New scope · starting fresh".into();
+        }
+    }
+}

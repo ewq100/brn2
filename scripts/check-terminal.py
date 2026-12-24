@@ -64,6 +64,14 @@ def exercise(binary, sample, root):
 
     try:
         show(b"", b"Welcome")
+        # Click the first starter in this 99 x 28 terminal. A mouse action
+        # previously collided with Ctrl+C and exited instead of capturing.
+        show(b"\x1b[<0;6;10M\x1b[<0;6;10m", b"Name on first line")
+        show(b"\x1b", b"Ask BRN")
+        show(b"Q", b"Welcome")
+        show(b"\x1b[200~quit?\x1b[201~", b"quit?")
+        show(b"\x03", b"Quit again")
+        show(b"\x15\x1b", b"Capture your first note")
         shutil.copyfile(sample, inbox / "Order.eml")
         show(b"", b"email-Order-pdf-1")
         assert brn("read", "email-Order-pdf-1")["pdf"]["pages"] == 2
@@ -109,7 +117,8 @@ def exercise(binary, sample, root):
         tool.unlink()
         stalled.unlink()
         app = launch()
-        show(b"", b"Library")
+        show(b"", b"Ask")
+        show(b"\x1b", b"Library")
         wait_for("Unfinished PDF was not processed", lambda: brn("search", "email-Stall-pdf-1")["matches"])
         restored = brn("read", "email-Stall-pdf-1")
         assert restored["pdf"]["pages"] == 2 and restored["revision"] == 1

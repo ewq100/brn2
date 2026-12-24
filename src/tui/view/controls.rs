@@ -46,6 +46,40 @@ fn shortcuts(frame: &mut Frame, app: &mut App, area: Rect, items: &[(KeyCode, &s
     }
 }
 
+pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: String, color: Color) {
+    let input = if app.page == Page::Chat {
+        &app.chat.draft
+    } else {
+        &app.input
+    };
+    let editor = if frame.area().height >= 17 {
+        frame.render_widget(
+            Block::bordered()
+                .border_type(BorderType::Rounded)
+                .border_style(color)
+                .title(format!(" {caption} ").fg(color).bold())
+                .bg(RAIL),
+            bar,
+        );
+        inset(bar, 2, 1)
+    } else {
+        frame.render_widget(Block::default().bg(RAIL), bar);
+        frame.render_widget(Line::from(format!(" {caption}").fg(color)), row(bar, 0));
+        Rect::new(2, bar.y + 1, bar.width - 4, bar.height - 1)
+    };
+    let (rows, index, column) = input.rows(editor.width.into());
+    let top = (index + 1).saturating_sub(editor.height.into());
+    for i in 0..editor.height {
+        let end = input.text.len();
+        let range = rows.get(top + usize::from(i)).cloned().unwrap_or(end..end);
+        let rect = row(editor, i);
+        frame.render_widget(Line::from(body(&input.text[range.clone()])), rect);
+        app.targets
+            .push((rect, Target::Editor(range.start, range.end)));
+    }
+    frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
+}
+
 pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
     let footer = inset(footer, 1, 0);
     if let Some(mode) = app.prompt {
@@ -135,32 +169,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         } else {
             label(&app.notice)
         };
-        let editor = if frame.area().height >= 17 {
-            frame.render_widget(
-                Block::bordered()
-                    .border_type(BorderType::Rounded)
-                    .border_style(color)
-                    .title(format!(" {caption} ").fg(color).bold())
-                    .bg(RAIL),
-                bar,
-            );
-            inset(bar, 2, 1)
-        } else {
-            frame.render_widget(Block::default().bg(RAIL), bar);
-            frame.render_widget(Line::from(format!(" {caption}").fg(color)), row(bar, 0));
-            Rect::new(2, bar.y + 1, bar.width - 4, bar.height - 1)
-        };
-        let (rows, index, column) = app.input.rows(editor.width.into());
-        let top = (index + 1).saturating_sub(editor.height.into());
-        for i in 0..editor.height {
-            let end = app.input.text.len();
-            let range = rows.get(top + usize::from(i)).cloned().unwrap_or(end..end);
-            let rect = row(editor, i);
-            frame.render_widget(Line::from(body(&app.input.text[range.clone()])), rect);
-            app.targets
-                .push((rect, Target::Editor(range.start, range.end)));
-        }
-        frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
+        editor(frame, app, bar, caption, color);
         let mut line = Line::default();
         for pair in hints.split("   ") {
             let Some((key, action)) = pair.split_once(' ') else {
@@ -213,6 +222,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         );
     } else if app.page == Page::Linked {
         let origin = match app.trail.as_slice() {
+            [visit] if visit.from == Page::Chat => "chat",
             [visit] if visit.from == Page::Answer => "answer",
             [.., previous, _] => &previous.link.key,
             _ => app.key().unwrap_or_default(),
@@ -263,6 +273,9 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
         if app.pending.is_some() {
             actions.push((Esc, "Esc", "Browse notes"));
         } else {
+            if app.response.as_ref().is_some_and(|r| r.follow_up.is_some()) {
+                actions.push((Char('f'), "f", "Follow up"));
+            }
             if app.editable_request().is_some() {
                 actions.push((Char('E'), "E", "Edit request"));
             }
@@ -379,6 +392,7 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             app,
             footer,
             &[
+                (Char('Q'), "Q", "Ask BRN"),
                 (Char('@'), "@", "Open"),
                 (Char('/'), "/", "Search"),
                 (Char('l'), "l", "Links"),
@@ -404,8 +418,12 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
     app.targets.clear();
     let caption = match picker.kind {
         Kind::Commands => "Commands",
+        Kind::ChatActions => "Conversation",
+        Kind::Chats(_) => "Resume a conversation",
+        Kind::Scope => "Scope · changing starts fresh",
         Kind::Open => "Open note",
         Kind::Evidence => "Toggle evidence",
+        Kind::Links(_) if app.page == Page::Chat => "Sources · newest first",
         Kind::Links(_) if app.page == Page::Answer => "Opened notes",
         Kind::Links(_) => "Links & backlinks",
     };
@@ -460,7 +478,12 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             row(inner, 3),
         );
     } else if count == 0 {
-        frame.render_widget(Line::from("  No matches".fg(MUTED)), row(inner, 2));
+        let empty = if matches!(picker.kind, Kind::Chats(_)) && picker.filter.text.is_empty() {
+            "  No saved conversations"
+        } else {
+            "  No matches"
+        };
+        frame.render_widget(Line::from(empty.fg(MUTED)), row(inner, 2));
     }
     let scope = app.scope();
     for index in offset..count.min(offset + visible) {
@@ -472,7 +495,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
         }
         app.targets.push((rect, Target::Choice(index)));
         if let Some(link) = picker.link_at(index) {
-            let (direction, color) = if app.page == Page::Answer {
+            let (direction, color) = if matches!(app.page, Page::Answer | Page::Chat) {
                 ("Opened", SKY)
             } else if link.incoming {
                 ("← Backlink", LILAC)
@@ -520,6 +543,7 @@ pub(super) fn picker(frame: &mut Frame, app: &mut App, area: Rect) {
             continue;
         };
         let hotkey = match key {
+            c if matches!(picker.kind, Kind::ChatActions) => format!("^{}", c.to_ascii_uppercase()),
             ' ' => "Space".to_owned(),
             c => c.to_string(),
         };

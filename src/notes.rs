@@ -3,11 +3,16 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 
+mod conversations;
 mod links;
+pub use conversations::Conversation;
+#[cfg(any(target_os = "macos", test))]
+pub use conversations::Exchange;
 
 #[derive(Debug)]
 pub enum Error {
     Missing,
+    MissingConversation,
     CorruptOriginal,
     Stale(String),
     Storage(rusqlite::Error),
@@ -108,6 +113,12 @@ impl Notes {
         ) STRICT;
         CREATE TABLE IF NOT EXISTS agent_settings (
             agent TEXT PRIMARY KEY, model TEXT NOT NULL, effort TEXT NOT NULL
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS conversations (
+            id INTEGER PRIMARY KEY,
+            updated TEXT NOT NULL DEFAULT (datetime('now')),
+            scope TEXT NOT NULL CHECK(json_valid(scope)),
+            turns TEXT NOT NULL CHECK(json_type(turns) = 'array')
         ) STRICT;
         CREATE TABLE IF NOT EXISTS revision_inputs (
             key TEXT NOT NULL,
@@ -231,7 +242,6 @@ impl Notes {
     }
 
     // Check an opened revision without loading the report again or exposing input names.
-    #[cfg(target_os = "macos")]
     pub fn evidence_status(&self, key: &str, opened: i64) -> Result<(i64, bool), Error> {
         let mut stmt = self.0.prepare_cached(
             "SELECT max(revision), EXISTS(

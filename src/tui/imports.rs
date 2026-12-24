@@ -109,12 +109,25 @@ impl App<'_> {
             && !self.reading
             && self.query.is_none();
         self.inbox_changed |= changed;
-        if idle && changed {
+        if self.page == Page::Chat && changed {
+            // The chat draft and scope live independently of the library list.
+            let current = self.key().map(str::to_owned);
+            self.reload(current.as_deref())?;
+            self.open_chat();
+        } else if idle && changed {
             let current = self.key().map(str::to_owned);
             self.reload(current.as_deref())?;
         }
         if self.prompt.is_none() && self.picker.is_none() && self.warning.is_none() {
-            self.notice = if problems > 0 {
+            self.notice = if self.page == Page::Chat {
+                if problems > 0 {
+                    format!("Inbox · {problems} issues · Esc then I for details")
+                } else if changed {
+                    "Inbox updated · Esc for library".into()
+                } else {
+                    return Ok(());
+                }
+            } else if problems > 0 {
                 format!("Inbox · {problems} issues   I  Details")
             } else if changed && !idle {
                 "Inbox updated   R  Reload   I  Details".into()

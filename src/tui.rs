@@ -1,5 +1,6 @@
 //! Full-screen owner workspace. Same notes, editor and agent calls as the CLI.
 mod agents;
+mod chat;
 mod clipboard;
 mod imports;
 mod input;
@@ -32,6 +33,7 @@ use std::{
 
 #[derive(PartialEq, Copy, Clone)]
 enum Page {
+    Chat,
     Note,
     Sources,
     History,
@@ -77,6 +79,7 @@ enum Outcome {
 
 struct Response {
     editable: bool,
+    follow_up: Option<notes::Conversation>,
     outcome: Outcome,
     elapsed: Duration,
     body: String,
@@ -102,6 +105,7 @@ struct App<'a> {
     index: usize,
     note: Option<notes::Note>,
     page: Page,
+    chat: chat::Chat,
     reading: bool,
     picker: Option<Picker>,
     history: Option<notes::Note>,
@@ -162,6 +166,7 @@ impl<'a> App<'a> {
             index: 0,
             note: None,
             page: Page::Note,
+            chat: chat::Chat::new(Default::default()),
             reading: false,
             picker: None,
             history: None,
@@ -374,10 +379,9 @@ impl<'a> App<'a> {
                 crate::investigation::ask_cancellable(
                     &dir,
                     &agent,
-                    &keys,
+                    crate::investigation::Evidence::Pinned(&keys, notes),
                     &question,
                     &progress,
-                    Some(notes),
                     skill,
                 )
             }));
@@ -393,15 +397,21 @@ impl<'a> App<'a> {
 
     fn finish(&mut self) -> bool {
         if let Some(turn) = self.pending.take_if(|job| job.is_finished()) {
-            self.opened.clear();
-            let request = self.submitted.take();
             let result = turn
                 .join()
                 .unwrap_or_else(|_| Err((5, "agent", "Agent stopped unexpectedly.".into())));
             #[cfg(target_os = "macos")]
+            if let Some(request) = self.chat.sending.take() {
+                self.finish_chat(request, result);
+                return true;
+            }
+            self.opened.clear();
+            let request = self.submitted.take();
+            #[cfg(target_os = "macos")]
             let article = self.article.take();
             let mut response = Response {
                 editable: request.is_some(),
+                follow_up: None,
                 outcome: Outcome::Ready,
                 elapsed: self.started.elapsed(),
                 body: String::new(),
@@ -494,6 +504,21 @@ impl<'a> App<'a> {
                             }
                         }
                         response.body = reply["answer"].as_str().unwrap_or_default().to_owned();
+                        // Only the explicit Follow up action carries a one-off
+                        // question into chat. It keeps its original access.
+                        #[cfg(target_os = "macos")]
+                        if let Some(q) = request
+                            && q.article.is_none()
+                            && let Ok(exchange) =
+                                crate::conversation::completed(q.input.text, reply)
+                        {
+                            response.follow_up = Some(notes::Conversation {
+                                selection: Some(q.scope),
+                                temporary: true,
+                                turns: vec![exchange],
+                                id: None,
+                            });
+                        }
                     }
                     Err((_, _, message)) => {
                         response.outcome = Outcome::Failed;
@@ -583,12 +608,14 @@ impl<'a> App<'a> {
         self.notice.clear();
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
         text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
-        if !matches!(self.prompt, Some(Prompt::Ask | Prompt::Capture)) {
+        if self.page != Page::Chat && !matches!(self.prompt, Some(Prompt::Ask | Prompt::Capture)) {
             text = text.replace(['\n', '\t'], " ");
         }
         if let Some(picker) = &mut self.picker {
             picker.filter.insert(&text.replace(['\n', '\t'], " "));
             picker.refilter();
+        } else if self.page == Page::Chat {
+            self.chat.draft.insert(&text);
         } else {
             self.input.insert(&text);
         }
@@ -600,11 +627,18 @@ impl<'a> App<'a> {
     }
 
     fn can_quit(&mut self) -> bool {
-        if !self.unsaved_capture() || self.warning == Some(Warning::Quit) {
+        if (!self.unsaved_capture() && self.chat.draft.text.is_empty())
+            || self.warning == Some(Warning::Quit)
+        {
             return true;
         }
         self.warning = Some(Warning::Quit);
-        self.notice = "Unsaved capture. Quit again to discard.".into();
+        self.notice = if self.unsaved_capture() {
+            "Unsaved capture. Quit again to discard."
+        } else {
+            "Unsent question. Quit again to discard."
+        }
+        .into();
         false
     }
 
@@ -660,6 +694,16 @@ impl<'a> App<'a> {
         let picker = self.picker.take().unwrap();
         match picker.kind {
             Kind::Commands => return Ok(shortcut.map(Char)),
+            Kind::ChatActions => {
+                if let Some(key) = shortcut {
+                    self.chat_command(key)?;
+                }
+            }
+            Kind::Chats(ids) => {
+                let id = ids[picker.matches[picker.selected]];
+                self.resume_chat(id)?;
+            }
+            Kind::Scope => self.set_scope(picker.matches[picker.selected], name),
             Kind::Links(ref entries) => {
                 let link = &entries[picker.matches[picker.selected]];
                 if links::available(link) {
@@ -713,6 +757,10 @@ impl<'a> App<'a> {
             if self.picker.is_some() {
                 return Ok(Some(KeyEvent::from(if down { Down } else { Up })));
             }
+            if self.page == Page::Chat {
+                self.chat.scroll_by(down, 3);
+                return Ok(None);
+            }
             if self.prompt.is_some() {
                 return Ok(Some(KeyEvent::from(if down { PageDown } else { PageUp })));
             }
@@ -747,16 +795,28 @@ impl<'a> App<'a> {
                 }
                 Some(Target::Editor(start, end)) => {
                     let col = event.column - hit.unwrap().0.x;
-                    let field = self
-                        .picker
-                        .as_mut()
-                        .map_or(&mut self.input, |p| &mut p.filter);
+                    let field = if let Some(p) = self.picker.as_mut() {
+                        &mut p.filter
+                    } else if self.page == Page::Chat {
+                        &mut self.chat.draft
+                    } else {
+                        &mut self.input
+                    };
                     field.place(start..end, col);
                 }
                 Some(Target::Choice(index)) => {
                     if let Some(picker) = &mut self.picker {
                         picker.selected = index;
                         return Ok(Some(Enter.into()));
+                    }
+                }
+                Some(Target::Citation(turn, index)) => {
+                    let source = &self.chat.history.turns[turn].opened[index];
+                    self.follow(self.opened_link(&source.key, source.revision)?)?;
+                }
+                Some(Target::Suggestion(text)) => {
+                    if self.chat.draft.text.is_empty() {
+                        self.chat.draft.insert(text);
                     }
                 }
                 Some(Target::Note(index)) => self.select(index)?,
@@ -792,6 +852,10 @@ impl<'a> App<'a> {
                     return Ok(None);
                 }
             }
+        }
+        if self.page == Page::Chat {
+            self.chat_key(key, width)?;
+            return Ok(None);
         }
         if let Some(prompt) = self.prompt {
             if matches!(prompt, Prompt::Check | Prompt::Details) {
@@ -913,6 +977,7 @@ impl<'a> App<'a> {
             self.follow_hit = false;
         }
         match code {
+            Char('Q') => self.open_chat(),
             Char(':') => self.picker = Some(Picker::commands(self)),
             Char('p') if ctrl => self.picker = Some(Picker::commands(self)),
             Char('@') => {
@@ -995,6 +1060,14 @@ impl<'a> App<'a> {
                 self.sources = view::sources(self);
                 self.scroll = 0;
             }
+            Char('f') if self.page == Page::Answer && self.pending.is_none() => {
+                if !self.chat.draft.text.is_empty() {
+                    self.notice = "Return to the draft with Q first.".into();
+                } else if let Some(chat) = self.response.as_mut().and_then(|r| r.follow_up.take()) {
+                    self.chat = chat::Chat::new(chat);
+                    self.open_chat();
+                }
+            }
             Char('c') => self.prompt(Prompt::Capture),
             Char('i') => self.prompt(Prompt::Import),
             Char('I') => self.show(Page::Inbox),
@@ -1053,6 +1126,7 @@ impl<'a> App<'a> {
             Char('x') if self.pending.is_some() => {
                 self.progress.cancel.store(true, Ordering::Relaxed);
             }
+            Char('a' | 'w' | 'F' | 'A' | 'g') if self.chat.sending.is_some() => self.open_chat(),
             Char('a' | 'w' | 'F' | 'A') if self.pending.is_some() => {
                 self.page = Page::Answer;
                 self.reading = true;
@@ -1172,6 +1246,7 @@ pub fn start(dir: &Path, inbox: Option<&Path>) -> Result<(), Failure> {
         app.inbox = folder.to_owned();
     }
     app.imports = Some(crate::inbox::watch::Watch::start(dir, app.inbox.clone())?);
+    app.open_chat();
     let result = run(&mut app);
     let _ = execute!(stdout(), DisableMouseCapture, DisableBracketedPaste);
     ratatui::restore();
@@ -1239,7 +1314,17 @@ fn run(app: &mut App) -> std::io::Result<()> {
                     {
                         selection.extend(mouse.column, mouse.row);
                         if selection.anchor == selection.end {
-                            app.reading = true;
+                            if matches!(app.target(mouse), Some((_, view::Target::Citation(..)))) {
+                                let click = MouseEvent {
+                                    kind: MouseEventKind::Down(MouseButton::Left),
+                                    ..mouse
+                                };
+                                if let Err((_, _, message)) = app.mouse_event(click) {
+                                    app.notice = message;
+                                }
+                            } else {
+                                app.reading = true;
+                            }
                         } else {
                             let text = selection.text(frame.buffer);
                             if !text.trim().is_empty() {
@@ -1252,7 +1337,15 @@ fn run(app: &mut App) -> std::io::Result<()> {
                     MouseEventKind::Down(MouseButton::Left)
                         if cfg!(target_os = "macos")
                             && app.mouse
-                            && let Some((rect, view::Target::Reader)) = app.target(mouse) =>
+                            && matches!(
+                                app.target(mouse),
+                                Some((_, view::Target::Reader | view::Target::Citation(..)))
+                            )
+                            && let Some((rect, _)) = app
+                                .targets
+                                .iter()
+                                .find(|(_, t)| matches!(t, view::Target::Reader))
+                                .copied() =>
                     {
                         // Defer focus until release. Focusing can hide the sidebar
                         // and reflow the document under the pointer.
@@ -1275,14 +1368,19 @@ fn run(app: &mut App) -> std::io::Result<()> {
                     continue;
                 }
             },
-            Some(Event::Paste(text)) if app.prompt.is_some() || app.picker.is_some() => {
+            Some(Event::Paste(text))
+                if app.prompt.is_some() || app.picker.is_some() || app.page == Page::Chat =>
+            {
                 app.paste(&text);
                 continue;
             }
             _ => continue,
         };
         if (key.code == Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
-            || (key.code == Char('q') && app.prompt.is_none() && app.picker.is_none())
+            || (key.code == Char('q')
+                && app.page != Page::Chat
+                && app.prompt.is_none()
+                && app.picker.is_none())
         {
             app.picker = None;
             if app.can_quit() {

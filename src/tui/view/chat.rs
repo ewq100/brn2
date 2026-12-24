@@ -1,0 +1,417 @@
+use super::*;
+use std::sync::atomic::Ordering;
+
+pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
+    let compact = area.height < 17;
+    let (rows, _, _) = app.chat.draft.rows((area.width - 4).into());
+    let size = rows.len().clamp(1, 5) as u16 + if compact { 1 } else { 2 };
+    let [header, tools, center, status, bar, footer] = Layout::vertical([
+        Length(1),
+        Length(1),
+        Min(3),
+        Length(1),
+        Length(size.min(area.height - 7)),
+        Length(1),
+    ])
+    .areas(area);
+    let narrow = area.width < 68;
+    frame.render_widget(Block::default().bg(RAIL), header);
+    let brand = if narrow {
+        " ◈ BRN ".to_string()
+    } else {
+        format!(" ◈ BRN  {} ", env!("CARGO_PKG_VERSION"))
+    };
+    let scope = key_label(
+        &app.chat.scope(),
+        header.width,
+        if narrow { 34 } else { 55 },
+    );
+    let mode = if app.chat.history.temporary {
+        "Temporary"
+    } else {
+        "History on"
+    };
+    let [left, middle, right, menu] = Layout::horizontal([
+        Length(Span::raw(&brand).width() as u16),
+        Min(1),
+        Length(11),
+        Length(12),
+    ])
+    .areas(header);
+    frame.render_widget(Line::from(brand.fg(PAPER).bg(SKY).bold()), left);
+    let folder = app.dir.file_name().unwrap_or_default().to_string_lossy();
+    let shown = format!("  {scope} ▾");
+    let library = if !narrow && middle.width > Span::raw(&shown).width() as u16 + 10 {
+        format!(
+            "   /   {}",
+            key_label(&folder, middle.width, Span::raw(&shown).width() + 8)
+        )
+    } else {
+        String::new()
+    };
+    frame.render_widget(
+        Line::from(vec![shown.fg(INK).bold(), library.fg(MUTED)]),
+        middle,
+    );
+    app.targets.push((middle, Target::Control('o')));
+    frame.render_widget(
+        Line::from(mode.fg(if app.chat.history.temporary {
+            GOLD
+        } else {
+            MINT
+        })),
+        right,
+    );
+    app.targets.push((right, Target::Control('t')));
+    frame.render_widget(Line::from(" ^P Actions ".fg(LILAC).bold()), menu);
+    app.targets.push((menu, Target::Control('p')));
+
+    let checking = app.pending.is_some();
+    let stopping = app.stopping();
+    let mut x = 1;
+    let mut action = |caption: &str, target, color| {
+        let w = Span::raw(caption).width() as u16;
+        if x + w < tools.right() {
+            let item = Rect::new(x, tools.y, w, 1);
+            frame.render_widget(Line::from(caption.fg(color)), item);
+            app.targets.push((item, target));
+            x += w + 3;
+        }
+    };
+    action("Esc Library", Target::Key(Esc), SKY);
+    if checking {
+        action(
+            if stopping { "Stopping…" } else { "^X Stop" },
+            Target::Control('x'),
+            ROSE,
+        );
+    }
+    if !app.chat.history.turns.is_empty() {
+        action("^L Sources", Target::Control('l'), LILAC);
+        if cfg!(target_os = "macos") {
+            action("^Y Copy", Target::Control('y'), SKY);
+        }
+        if !app.chat.follow {
+            action("^B Latest", Target::Control('b'), SKY);
+        }
+    }
+    if !checking {
+        action("^R Resume", Target::Control('r'), MUTED);
+        action("^D New", Target::Control('d'), MUTED);
+    }
+
+    let reader = inset(center, if narrow { 2 } else { 3 }, 0);
+    app.page_size = reader.height;
+    if app.chat.history.turns.is_empty() && app.chat.sending.is_none() && app.chat.error.is_empty()
+    {
+        welcome(frame, app, reader);
+    } else {
+        transcript(frame, app, reader);
+    }
+    let agent = &app.agent;
+    let (message, color) = if !app.notice.is_empty() {
+        (label(&app.notice), GOLD)
+    } else if checking {
+        let opened = app.progress.opened.load(Ordering::Relaxed);
+        let pages = app.progress.pages.load(Ordering::Relaxed);
+        (
+            format!(
+                "{}  ·  {}s  ·  {} notes  ·  {} pages",
+                agent.name,
+                app.started.elapsed().as_secs(),
+                opened,
+                pages
+            ),
+            LILAC,
+        )
+    } else if app
+        .chat
+        .history
+        .turns
+        .last()
+        .is_some_and(|turn| turn.agent != agent.name)
+    {
+        (
+            format!("Next send shares recent chat with {}", agent.name),
+            GOLD,
+        )
+    } else if let Some(keys) = &app.chat.history.selection {
+        (format!("Only  ·  {}", label(&keys.join("  ·  "))), SKY)
+    } else if app.chat.history.temporary {
+        ("No BRN history · provider rules apply".into(), GOLD)
+    } else if narrow {
+        ("Can read library notes and PDF pages".into(), MUTED)
+    } else {
+        (
+            "Read only  ·  Can search library notes and open PDF pages".into(),
+            MUTED,
+        )
+    };
+    frame.render_widget(Line::from(format!("  {message}").fg(color)), status);
+    let field = if app.chat.history.turns.is_empty() && app.chat.sending.is_none() {
+        "Ask"
+    } else {
+        "Follow up"
+    };
+    let caption = if narrow {
+        format!("{field}  ·  {}", agent.name)
+    } else {
+        format!(
+            "{field}  ·  {}  /  {}  ·  {}",
+            agent.name, agent.model, agent.effort
+        )
+    };
+    controls::editor(frame, app, bar, caption, LILAC);
+    let mut hints = Line::default();
+    let send = if checking { "Waiting" } else { "Send" };
+    let actions = [
+        ("Enter", send, Target::Key(Enter)),
+        ("Tab", "Agent", Target::Key(Tab)),
+        ("^O", "Scope", Target::Control('o')),
+        ("^N", "New line", Target::Control('n')),
+        (
+            "^T",
+            if app.chat.history.temporary {
+                "New saved chat"
+            } else {
+                "Temporary"
+            },
+            Target::Control('t'),
+        ),
+        ("^C", "Quit", Target::Control('c')),
+    ];
+    for (key, name, target) in actions {
+        let width = (key.len() + name.len() + 1) as u16;
+        let x = hints.width() as u16 + 1;
+        if x + width >= footer.width {
+            continue;
+        }
+        app.targets.push((Rect::new(x, footer.y, width, 1), target));
+        hints.push_span(key.fg(SKY).bold());
+        hints.push_span(format!(" {name}   ").fg(INK));
+    }
+    frame.render_widget(hints, inset(footer, 1, 0));
+}
+
+fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
+    let empty = app.keys.is_empty() && app.query.is_none();
+    let first = area.height.saturating_sub(9) / 3;
+    let title = if empty {
+        "Welcome to BRN 2"
+    } else {
+        "What would you like to know?"
+    };
+    frame.render_widget(Line::from(title.fg(INK).bold()), row(area, first));
+    let hint = if empty {
+        "Add your first source to get started."
+    } else if app.chat.history.temporary {
+        "Temporary · BRN keeps no chat history."
+    } else {
+        "Type or paste a question to begin."
+    };
+    frame.render_widget(Line::from(hint.fg(MUTED)), row(area, first + 1));
+    let suggestions = if empty {
+        vec![
+            ("Capture a note", Target::Control('s')),
+            ("Import a file", Target::Control('f')),
+        ]
+    } else {
+        [
+            "What’s happening?",
+            "What needs my attention?",
+            "Which decisions are still open?",
+        ]
+        .map(|question| (question, Target::Suggestion(question)))
+        .to_vec()
+    };
+    let mut at = first + if area.height > 5 { 3 } else { 2 };
+    for (text, target) in suggestions {
+        if at >= area.height {
+            break;
+        }
+        let rect = row(area, at);
+        frame.render_widget(Line::from(format!("›  {text}").fg(SKY)), rect);
+        app.targets.push((rect, target));
+        at += 1;
+    }
+    if at + 1 < area.height && !empty && app.chat.history.selection.is_none() {
+        let current = app
+            .keys
+            .iter()
+            .take(3)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("   ");
+        frame.render_widget(
+            Line::from(format!("In the library   {}", label(&current)).fg(MUTED)),
+            row(area, at + 1),
+        );
+    }
+}
+
+fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
+    let chat = &mut app.chat;
+    let mut lines = Text::default();
+    let mut ranges = Vec::new();
+    let mut rows = 0;
+    for turn in &chat.history.turns {
+        let first = lines.lines.len();
+        lines.push_line("");
+        lines.extend(
+            Text::raw(format!("› {}", body(&turn.question)))
+                .fg(SKY)
+                .bold(),
+        );
+        lines.push_line("");
+        for warning in &turn.warnings {
+            lines.extend(Text::raw(body(warning)).fg(GOLD));
+        }
+        let before = lines.lines.len();
+        let mut answer = reader::markdown(&body(&turn.answer), app.markdown);
+        if app.markdown {
+            align_tables(&mut answer, area.width);
+        }
+        lines.extend(answer);
+        let height = |slice: &[Line]| {
+            slice
+                .iter()
+                .map(|l| reader::wrapped_height(l, area.width))
+                .sum::<usize>()
+        };
+        rows += height(&lines.lines[first..before]);
+        let start = rows;
+        rows += height(&lines.lines[before..]);
+        ranges.push(start..rows);
+        let count = turn.opened.len();
+        let noun = if count == 1 { "source" } else { "sources" };
+        let mut info = format!("{} · {count} {noun}", turn.agent);
+        let full = format!("{info} · {} · {}", turn.model, turn.effort);
+        if Span::raw(&full).width() <= area.width.into() {
+            info = full;
+        }
+        let line = Line::from(label(&info).fg(MUTED));
+        rows += reader::wrapped_height(&line, area.width);
+        lines.push_line(line);
+    }
+    if let Some(request) = &chat.sending {
+        lines.push_line("");
+        lines.extend(
+            Text::raw(format!("› {}", body(&request.text)))
+                .fg(SKY)
+                .bold(),
+        );
+        lines.push_line("");
+        let partial = app.progress.partial.lock().unwrap();
+        if partial.is_empty() {
+            lines.push_line("Looking into it…".fg(LILAC));
+        } else {
+            lines.extend(reader::markdown(&body(&partial), app.markdown));
+        }
+    }
+    if !chat.error.is_empty() {
+        lines.push_line("");
+        lines.extend(Text::raw(body(&chat.error)).fg(GOLD));
+    }
+    if chat.follow {
+        chat.scroll = usize::MAX;
+    }
+    let (page, max) = reader::viewport(lines, area, &mut chat.scroll, None);
+    if chat.scroll == max {
+        chat.follow = true;
+    }
+    frame.render_widget(page, area);
+    app.targets.push((area, Target::Reader));
+    // Match the exact, rendered citation against this turn's successful opens.
+    // The source picker also covers a citation wrapped across screen lines.
+    for (turn, range) in ranges.into_iter().enumerate() {
+        for y in range.start.max(chat.scroll)..range.end.min(chat.scroll + usize::from(area.height))
+        {
+            let y = area.y + (y - chat.scroll) as u16;
+            let mut row = String::new();
+            let mut x = area.x;
+            while x < area.right() {
+                let symbol = frame.buffer_mut()[(x, y)].symbol();
+                row.push_str(symbol);
+                x += Span::raw(symbol).width().max(1) as u16;
+            }
+            if !row.contains("[[") {
+                continue;
+            }
+            for (i, source) in chat.history.turns[turn].opened.iter().enumerate() {
+                let token = format!("[[{}@{}]]", source.key, source.revision);
+                for (offset, _) in row.match_indices(&token) {
+                    let x = area.x + Span::raw(&row[..offset]).width() as u16;
+                    app.targets.push((
+                        Rect::new(x, y, Span::raw(&token).width() as u16, 1),
+                        Target::Citation(turn, i),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+// Keep measured values aligned when a Markdown comparison fits. Leave
+// irregular or wide tables intact so wrapping never drops a column.
+fn align_tables(text: &mut Text<'static>, width: u16) {
+    for block in text.lines.split_mut(|line| {
+        !line
+            .spans
+            .first()
+            .is_some_and(|s| s.content.starts_with('|'))
+    }) {
+        if block.len() < 3 {
+            continue;
+        }
+        let raw: Vec<_> = block.iter().map(Line::to_string).collect();
+        let rows: Vec<Vec<_>> = raw
+            .iter()
+            .map(|line| {
+                line.trim_end()
+                    .trim_matches('|')
+                    .split('|')
+                    .map(str::trim)
+                    .collect()
+            })
+            .collect();
+        let columns = rows[0].len();
+        if columns < 2
+            || rows.iter().any(|r| r.len() != columns)
+            || !rows[1].iter().all(|cell| {
+                let rule = cell.trim_matches(':');
+                rule.len() >= 3 && rule.chars().all(|c| c == '-')
+            })
+        {
+            continue;
+        }
+        let mut widths = vec![0; columns];
+        for (i, cells) in rows.iter().enumerate() {
+            if i == 1 {
+                continue;
+            }
+            for (w, cell) in widths.iter_mut().zip(cells) {
+                *w = (*w).max(Span::raw(*cell).width());
+            }
+        }
+        let total = widths.iter().sum::<usize>() + 2 * (columns - 1);
+        if total > usize::from(width) {
+            continue;
+        }
+        for (i, cells) in rows.iter().enumerate() {
+            if i == 1 {
+                block[i] = Line::from("─".repeat(total).fg(EDGE));
+                continue;
+            }
+            let mut line = Line::default();
+            for (n, (cell, w)) in cells.iter().zip(&widths).enumerate() {
+                let part = Span::raw((*cell).to_owned());
+                let padding = w - part.width();
+                line.push_span(part);
+                if n + 1 < columns {
+                    line.push_span(" ".repeat(padding + 2));
+                }
+            }
+            block[i] = if i == 0 { line.fg(SKY).bold() } else { line };
+        }
+    }
+}

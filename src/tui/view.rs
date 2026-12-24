@@ -7,6 +7,7 @@ use ratatui::{
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Wrap},
 };
+mod chat;
 mod controls;
 mod reader;
 pub(super) use reader::sources;
@@ -46,6 +47,8 @@ fn light(color: Color) -> Color {
 #[derive(Clone, Copy)]
 pub(super) enum Target {
     Key(KeyCode),
+    Suggestion(&'static str),
+    Citation(usize, usize),
     Control(char),
     Editor(usize, usize),
     Note(usize),
@@ -125,6 +128,27 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
+    if app.page == Page::Chat {
+        chat::draw(frame, app, area);
+    } else {
+        library(frame, app, area);
+    }
+    if app.picker.is_some() {
+        for cell in frame.buffer_mut().content.iter_mut() {
+            cell.fg = EDGE;
+            cell.bg = PAPER;
+        }
+        controls::picker(frame, app, area);
+    }
+    if app.light {
+        for cell in frame.buffer_mut().content.iter_mut() {
+            cell.fg = light(cell.fg);
+            cell.bg = light(cell.bg);
+        }
+    }
+}
+
+fn library(frame: &mut Frame, app: &mut App, area: Rect) {
     let compact = area.height < 17;
     let size = if app.prompt.is_some() {
         let (rows, _, _) = app.input.rows((area.width - 4).into());
@@ -164,19 +188,6 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     };
     reader::document(frame, app, doc);
     controls::dock(frame, app, bar, footer);
-    if app.picker.is_some() {
-        for cell in frame.buffer_mut().content.iter_mut() {
-            cell.fg = EDGE;
-            cell.bg = PAPER;
-        }
-        controls::picker(frame, app, area);
-    }
-    if app.light {
-        for cell in frame.buffer_mut().content.iter_mut() {
-            cell.fg = light(cell.fg);
-            cell.bg = light(cell.bg);
-        }
-    }
 }
 
 pub(super) fn highlight(frame: &mut Frame, app: &App, drag: &super::clipboard::Drag) {

@@ -176,10 +176,9 @@ pub fn article(
     let result = investigation::ask_cancellable(
         dir,
         agent,
-        sources,
+        investigation::Evidence::Current(sources),
         &article.prompt,
         &Default::default(),
-        None,
         Some(WRITING_SKILL),
     )?;
     article.save(&mut db, result)

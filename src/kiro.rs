@@ -19,7 +19,7 @@ pub fn turn(
     model: &str,
     effort: &str,
     prompt: &str,
-    cancel: &AtomicBool,
+    progress: &crate::agent::Progress,
     tools: &[Value],
     call: &mut impl FnMut(&str, &Value) -> Value,
 ) -> Result<Value, Error> {
@@ -57,13 +57,20 @@ pub fn turn(
         "--output-format",
         "stream-json",
     ]);
-    sandbox::run(&mut cmd, cancel, |client| {
+    sandbox::run(&mut cmd, &progress.cancel, |client| {
         let output = client.stdout.take().unwrap();
         let ready = Arc::new(AtomicBool::new(false));
         let selected = ready.clone();
         let expected = (model.to_owned(), effort.to_owned());
+        let partial = progress.partial.clone();
         let report = std::thread::spawn(move || {
-            finish(BufReader::new(output), &selected, &expected.0, &expected.1)
+            finish(
+                BufReader::new(output),
+                &selected,
+                &expected.0,
+                &expected.1,
+                |text| partial.lock().unwrap().push_str(text),
+            )
         });
         writeln!(client.stdin.take().unwrap(), "{prompt}")?;
         let mut calls = 0;
@@ -98,6 +105,7 @@ fn finish(
     ready: &AtomicBool,
     model: &str,
     effort: &str,
+    mut preview: impl FnMut(&str),
 ) -> Result<String, &'static str> {
     let mut last = Value::Null;
     for line in stream.lines() {
@@ -113,6 +121,14 @@ fn finish(
             if ready.swap(selected, Ordering::SeqCst) && !selected {
                 return Err("Kiro changed model, effort or profile");
             }
+        }
+        let update = &last["data"]["update"];
+        if ready.load(Ordering::SeqCst)
+            && update["sessionUpdate"] == "agent_message_chunk"
+            && update["content"]["type"] == "text"
+            && let Some(text) = update["content"]["text"].as_str()
+        {
+            preview(text);
         }
     }
     let data = &last["data"];
@@ -195,10 +211,32 @@ mod tests {
         let done = json!({"type":"runFinished","data":{"status":"success","stopReason":"end_turn",
             "finalText":"Confirmed","finalTextTruncated":false}})
         .to_string();
-        let check =
-            |stream: String| finish(stream.as_bytes(), &AtomicBool::new(false), MODEL, "high");
+        let check = |stream: String| {
+            finish(
+                stream.as_bytes(),
+                &AtomicBool::new(false),
+                MODEL,
+                "high",
+                |_| {},
+            )
+        };
         let turn = format!("{config}\n{done}");
         assert_eq!(check(turn.clone()).unwrap(), "Confirmed");
+        let chunk = json!({"data":{"update":{"sessionUpdate":"agent_message_chunk",
+            "content":{"type":"text","text":"Preview"}}}});
+        let thought = chunk.to_string().replace("agent_message", "agent_thought");
+        let stream = format!("{chunk}\n{config}\n{thought}\n{chunk}\n{done}");
+        let mut shown = String::new();
+        let answer = finish(
+            stream.as_bytes(),
+            &AtomicBool::new(false),
+            MODEL,
+            "high",
+            |text| shown.push_str(text),
+        )
+        .unwrap();
+        assert_eq!(shown, "Preview");
+        assert_eq!(answer, "Confirmed");
         assert!(check(turn.replace(MODEL, "auto")).is_err());
         assert!(check(turn.replace("high", "medium")).is_err());
         assert!(check(turn.replace("effortLevel", "unreported")).is_err());

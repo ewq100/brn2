@@ -31,6 +31,32 @@ Terminal session. You can also launch `"$HOME/.local/bin/brn2"` directly.
 For upgrades, back up your library, quit BRN and run the new installer.
 The installer replaces the command and leaves the library alone.
 
+## Start with a question
+
+Run `./demo` from this folder to try North Pier Cinema in a temporary
+library. The demo prints a command to reopen it when you quit. Launch
+`brn2` for your own library. Opening either starts no agent.
+
+Type or paste immediately. Click a suggestion to edit it. Sign in through
+the official Codex or Kiro client to send a question. **Tab** changes the
+client. **Enter** sends. The default **Library** scope allows that client
+to search and read all current notes and inspect PDF pages. **Ctrl+O**
+can limit access to one note or the notes marked in the library.
+Changing scope starts fresh.
+
+Try “When is the last ferry?”, “What was it before?” and “Could we do
+20:45?” Click a citation or use **Ctrl+L** and **Enter**. **Esc** returns
+to the conversation. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
+
+**History on** saves completed exchanges locally. **Ctrl+R** resumes one.
+**Ctrl+D** starts over. **Ctrl+T** starts a fresh temporary conversation,
+which BRN keeps only in memory. Provider retention still applies. Recent
+questions and answers go to the client you choose on the next send.
+Chat never edits your documents. **Ctrl+C** quits.
+
+**Esc** opens the library and its shortcuts. **Q** brings you back to
+the conversation. Press **Esc** before trying the order below.
+
 ## Try one order
 
 1. Press **i**, type `examples/order.eml`, and press **Enter**.
@@ -62,7 +88,7 @@ The installer replaces the command and leaves the library alone.
    tells you which note or image the reviewer skipped.
 7. Press **d** on the article to see the writer, model, effort, BRN version
    and writing instructions. This works offline, including on an earlier
-   revision in **h** history. Articles written before RC5 lack this record.
+   revision in **h** history. Articles written before 0.2.0-rc.5 lack this record.
 
 To change the model or effort, press **A**. Pick Codex or Kiro with **Tab**
 before editing. Replace the model ID and effort, keeping a space between
@@ -126,8 +152,8 @@ brn2 --data-dir "$HOME/BRN-restored" recover "$HOME/BRN-backup"
 brn2 --data-dir "$HOME/BRN-restored" resume
 ```
 
-Choose fresh destinations each time. Backups include the database, history
-and saved originals. Copy the backup to another device. Recovery creates
+Choose fresh destinations each time. Backups include the database, saved
+conversations, revision history and originals. Copy the backup to another device. Recovery creates
 the Inbox folder if needed. Unimported files and unsaved editor buffers
 are separate. To uninstall, remove the installed command. Keep your
 library and backup.

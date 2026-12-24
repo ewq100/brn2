@@ -118,3 +118,15 @@ months of accumulated edits. The PDF test checks a missing-text warning and
 rendering. The date cases simulate elapsed time. The app verifies direct input
 revisions and can still accept an inaccurate statement with a valid citation.
 A high test score cannot guarantee all future answers.
+
+## Conversation across clients
+
+Run `./check-knowledge --north-pier` on a Mac signed in to Codex and Kiro.
+This is a separate four-turn live exercise on fictional records. It uses
+library scope and pushes the North Pier notes outside Recent. Each turn
+runs in a new process. Verify the last ferry, follow-up, hypothetical
+20:45 screening, correction and exact supporting revision. The test
+checks times, citations, recorded opens, history and unchanged records.
+Read the answers to judge how clearly they describe a one-minute margin,
+the need for clearance and the later seven-minute miss. It does not
+change the 50-task benchmark.

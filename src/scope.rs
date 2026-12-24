@@ -50,16 +50,39 @@ pub struct Scope {
 }
 
 impl Scope {
-    pub fn add(&mut self, note: Value) {
-        let key = note["key"].as_str().unwrap();
-        let mut visible = json!({"key":key, "revision":note["revision"], "text":note["text"]});
+    #[cfg(target_os = "macos")]
+    pub fn len(&self) -> usize {
+        self.notes.len()
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn pdf_access(&self) -> (bool, bool) {
+        let mut any = false;
+        for n in self.notes.values() {
+            let pages = n["pdf"]["pages"].as_u64().unwrap_or(0);
+            any |= pages > 0;
+            if pages > 1
+                && n["text"]
+                    .as_str()
+                    .is_some_and(|s| s.len() > PDF_PREVIEW_LIMIT)
+            {
+                return (true, true);
+            }
+        }
+        (any, false)
+    }
+
+    pub fn add(&mut self, mut note: Value) {
+        let key = note["key"].as_str().unwrap().to_owned();
+        let mut visible = json!({"key":key, "revision":note["revision"]});
+        visible["text"] = note["text"].take();
         if note.get("stale_inputs").is_some() {
             visible["stale"] = json!(true);
         }
         if let Some(pdf) = note.get("pdf") {
             visible["pdf"] = pdf.clone();
         }
-        self.notes.insert(key.to_owned(), visible);
+        self.notes.insert(key, visible);
     }
 
     fn open(&self, key: &str, page: Option<usize>) -> Option<Value> {
@@ -153,6 +176,17 @@ impl Scope {
             _ => denied,
         }
     }
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn page_tools_follow_the_selected_documents() {
+    let mut scope = Scope::default();
+    scope.add(json!({"key":"order","revision":1,"text":"bus"}));
+    assert_eq!(scope.pdf_access(), (false, false));
+    scope.add(json!({"key":"pdf","revision":1,"text":"a".repeat(PDF_PREVIEW_LIMIT + 1),"pdf":{"pages":2}}));
+    assert_eq!(scope.len(), 2);
+    assert_eq!(scope.pdf_access(), (true, true));
 }
 
 #[cfg(target_os = "macos")]

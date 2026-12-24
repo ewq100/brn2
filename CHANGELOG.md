@@ -11,6 +11,23 @@ Run the release checks, record the changes here and tag the tested commit
 as `vMAJOR.MINOR.PATCH`. Keep published tags fixed. During development
 include the commit from `git rev-parse --short HEAD` in bug reports.
 
+## 0.3.0 · 24 December 2026
+
+- Launch at a question. Conversations stream through Codex or Kiro, can
+  continue with the other client and reopen from local history. Use Ctrl+T
+  for a fresh temporary conversation.
+- **Access change.** Sending from the opening prompt lets the chosen
+  client search and read the library, including PDF pages. Ctrl+O limits
+  the scope before sending. The selected-note Ask and CLI `ask` retain
+  their original limits.
+- Inspect the source revisions an answer used. A chat never revises a
+  note. Storage adds a conversations table on opening an existing library.
+  Backups include saved chats. Older versions do not display them.
+- **Keyboard change.** Letters now type in the prompt. Press Esc for the
+  existing library and its shortcuts, then Q to return. Ctrl+C quits.
+- Try `./demo` for the North Pier story or `./demo supplier` for the older
+  supplier example. Both examples work from a checkout or a Mac package.
+
 ## 0.2.0 · 24 December 2026
 
 First numbered release after 0.2.0-rc.5. Existing libraries open in place.

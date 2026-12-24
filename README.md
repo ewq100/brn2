@@ -1,8 +1,8 @@
 # BRN 2
 
-A local, terminal-first knowledge app for one person. Capture a message,
-inspect its PDF, ask a question and carry a cited decision into the next
-session. Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
+A personal terminal workspace. Ask a question, follow up, open the exact
+records behind an answer and return to what you were typing. Capture notes,
+email and PDFs, write cited articles and inspect earlier decisions. Each installation keeps its own [SQLite library](PLAN.md#3-storage-decision).
 The separate Mac app remains parked.
 
 Run `brn2 --version` to identify a build. See the [release history](CHANGELOG.md)
@@ -36,9 +36,55 @@ describe the measured limits of both clients.
 
 ## Try the full-screen terminal
 
-Run `./demo` from the repository. It builds BRN, opens a disposable supplier
-workspace and prints the command to reopen it when you quit. To use your own
-existing directory, run `cargo run --locked -- --data-dir DIR tui`.
+Run `./demo` for a disposable [North Pier Cinema](examples/north-pier)
+library. The launcher prints a reopen command when you quit. No subscription
+is used until you send a request. From your own library, run `brn2`.
+
+### Ask and follow up
+
+Start typing immediately. Click a suggested question to fill the prompt or
+paste a draft. **Enter** sends to the displayed client. By default the client
+can **search and read all current notes and inspect PDF pages** in this
+library. **Ctrl+O** narrows the scope to one note or the notes you marked.
+A change of scope starts a fresh conversation. The typed draft stays visible.
+
+Try “What’s happening?”, “When is the last ferry at North Pier?”, “What was
+it before?” and “Could we do 20:45?” Check that the calculation distinguishes
+a one-minute margin from permission to move the screening. The saved
+programme should still say 21:00. Click a complete citation, press **Esc**
+to return, then type another question.
+
+| In a conversation | Action |
+| --- | --- |
+| Enter / Ctrl+N | Send / insert a line break. A paste never sends. |
+| Tab | Switch between Codex and Kiro. The next send includes recent chat context. |
+| Ctrl+O | Choose library, a single note or the current marks. |
+| Ctrl+P | Browse conversation actions, including capture and import. |
+| Ctrl+L | Show revisions opened across this conversation, newest turn first. Includes wrapped citations. |
+| Ctrl+G / Ctrl+Y | Preview the last reply’s inspected images / copy its Markdown on Mac. |
+| PgUp / PgDn / Ctrl+B | Scroll the conversation / return to the latest reply. |
+| Ctrl+X | Stop an active turn. Incomplete replies stay out of history. |
+| Ctrl+R / Ctrl+D | Resume a saved conversation / start fresh in the same scope. |
+| Ctrl+T | Start a temporary chat, or switch back to a fresh saved chat. |
+| Esc / Q | Go to the library / return from the library with your draft intact. |
+| Ctrl+C | Quit. Repeat to discard an unsent question. |
+
+**History on** stores completed questions, answers, model settings, warnings
+and evidence references in this library. A temporary chat lives only in
+memory until replaced or you quit. Both modes use the selected provider,
+whose retention and billing rules still apply. Opening BRN, inspecting a
+source and reading history work offline.
+
+To use several notes, press **Esc**, mark them with **Space**, then
+**Q**, **Ctrl+O** and choose **Marked only**. The allowed names stay fixed,
+and each turn uses their current revisions. A single selected-note question
+with **a** also offers **f** to follow up in a temporary chat with that
+selection. Browsing a link or changing the library cursor never adds access.
+
+### Browse the library
+
+Run `./demo supplier` and press **Esc** for the supplier example below.
+To use an existing directory, run `brn2 --data-dir DIR tui`.
 
 Press **Ctrl+P** or **:** to find a command. Type a few letters, choose a
 result with the arrow keys and press **Enter**. **@** opens the same picker
@@ -119,7 +165,7 @@ and choose **E Edit request** on the response. You can also press **a**
 or use **w** with the same article name. **Tab** changes the client.
 Review the evidence, then press **Enter** or click **Send** to retry.
 
-Agent requests are independent. To try
+Library Ask, Write and Check each start an independent turn. To try
 a handoff, mark Request and Delivery, press **w**, name the article Status
 and ask for a short account of the dates. See [agent access](#agent-access)
 for what the provider receives. Use **a** for questions without saving.
@@ -378,6 +424,9 @@ journey when Poppler is available. The [knowledge evaluation](tests/eval/README.
 explains the separate live sample and the 50-task test per client. On a
 signed-in Mac, `./check-knowledge --visual both` uses one paid turn per
 client to check the fictional order, the saved article and both viewed pages.
+Use `./check-knowledge --north-pier` for a four-turn conversation on a Mac.
+It alternates between Codex and Kiro and changes the ferry notice before
+the final question. Each client uses two paid turns.
 
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
@@ -480,9 +529,38 @@ the client and account. BRN checks Codex's model list and session settings,
 and Kiro's reported profile, model and effort. A mismatched or unconfirmed
 selection stops the turn. Choose another combination explicitly.
 
+### Conversations from the CLI
+
+```sh
+printf 'When does the last ferry leave?' | brn2 chat codex
+brn2 chats
+brn2 chats 1
+printf 'What was it before?' | brn2 chat kiro resume 1
+printf 'Which time is advertised?' | brn2 chat codex only Programme Cinema
+```
+
+Use the returned `conversation` number instead of 1 in an existing library.
+`chat` and the terminal share saved history. `chats ID` returns the full
+conversation, including its scope. A null selection means library access.
+Use `ask` with explicit keys for a question without local chat history.
+
 ### Evidence access
 
-BRN sends the question and selected keys. Both clients can search and read
+Each conversation turn starts a new client session. BRN includes the latest
+complete exchanges that fit within 12 turns and 24,000 bytes of JSON, newest
+first when choosing what fits. This includes earlier questions, replies and
+opened revision identifiers even when you change clients. BRN asks the client
+to reopen evidence for factual claims. Conversation history stays out of
+note search, article sources and the attention list.
+
+In library scope, the client gets a count, names of recent notes, the brief
+if present and up to ten names with stale inputs. Search can reach older
+records. It returns up to 40 matches at a time and indicates truncation.
+Only the text of notes the client opens is returned by read. A source
+changing later cannot redirect an earlier citation. A missed record can
+still change an answer.
+
+For a restricted question BRN sends the question and selected keys. Both clients can search and read
 the selected snapshots. When an agent reads a note, it also sees the names
 of other selected notes that link to that version. It must open each one
 to read it. A backlink from an unselected note stays private.
@@ -558,7 +636,7 @@ edit articles, change their sources or clear attention.
 ### Inspect writing history
 
 Press **d** on an article or browse with **h** and **[** or **]**, then
-press **d**. This view works offline. Starting in RC5, each new generated
+press **d**. This view works offline. Starting in 0.2.0-rc.5, each new generated
 revision stores the BRN version, client, route, model, effort, the exact
 [writing skill](src/knowledge/article.md), BRN's client and evidence
 instructions, and the available tool definitions. The short IDs identify

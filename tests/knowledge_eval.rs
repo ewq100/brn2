@@ -28,7 +28,7 @@ impl Library {
 
     fn run(&self, args: &[&str], input: &str) -> Value {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_brn2"));
-        let agent = matches!(args[0], "ask" | "article");
+        let agent = matches!(args[0], "ask" | "article" | "chat");
         if !agent {
             cmd.env_clear();
         }

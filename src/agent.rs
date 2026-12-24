@@ -2,6 +2,7 @@
 use crate::{Failure, Notes, storage, usage};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::{Arc, Mutex};
 
 /// Shared for one turn. Counts come from BRN's successful reads, never model text.
 #[derive(Default)]
@@ -9,6 +10,8 @@ pub struct Progress {
     pub cancel: AtomicBool,
     pub opened: AtomicUsize,
     pub pages: AtomicUsize,
+    // Display only. The client must still confirm a complete result.
+    pub partial: Arc<Mutex<String>>,
 }
 
 #[derive(Clone)]

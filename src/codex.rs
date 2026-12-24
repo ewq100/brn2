@@ -10,12 +10,12 @@ pub const DEVELOPER: &str = "Open relevant sources. Cite their exact key@revisio
 
 pub fn turn(
     dir: &Path,
-    model: &str,
-    effort: &str,
+    (model, effort): (&str, &str),
     question: &str,
     cancel: &AtomicBool,
     tools: Vec<Value>,
     mut call: impl FnMut(&str, &Value) -> Option<Value>,
+    mut preview: impl FnMut(&str),
 ) -> Result<Option<Value>, Box<dyn std::error::Error>> {
     let empty = tempfile::tempdir()?;
     let mut command = sandbox::isolated(dir, "codex")?;
@@ -30,6 +30,7 @@ pub fn turn(
             "clientInfo":{"name":"brn2","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}
         }}))?;
         let mut answer = None;
+        let mut final_id = None;
         let mut interrupted = false;
         let mut calls = 0;
         let mut tokens = Value::Null;
@@ -130,7 +131,22 @@ pub fn turn(
                         )?;
                     }
                 }
+                (Some("item/started"), _)
+                    if p["item"]["type"] == "agentMessage"
+                        && p["item"]["phase"] == "final_answer" =>
+                {
+                    final_id = p["item"]["id"].as_str().map(str::to_owned);
+                }
+                (Some("item/agentMessage/delta"), _)
+                    if !interrupted
+                        && let Some(id) = &final_id
+                        && p["itemId"] == id.as_str()
+                        && let Some(text) = p["delta"].as_str() =>
+                {
+                    preview(text);
+                }
                 (Some("item/completed"), _) if p["item"]["phase"] == "final_answer" => {
+                    final_id = None;
                     answer = p["item"]["text"].as_str().map(str::to_owned);
                 }
                 (Some("thread/tokenUsage/updated"), _) => {

@@ -448,3 +448,77 @@ fn live_questions() {
         "Knowledge misses above"
     );
 }
+
+// Separate from the fixed benchmark. Use a library containing only the
+// fictional demo records and unrelated filler. No preselected keys.
+#[test]
+#[ignore = "four subscription turns, run through ./check-knowledge --north-pier"]
+fn live_north_pier() {
+    let db = Library(tempfile::tempdir().unwrap());
+    for path in std::fs::read_dir("examples/north-pier").unwrap() {
+        let path = path.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "md") {
+            db.save(
+                path.file_stem().unwrap().to_str().unwrap(),
+                "0",
+                &std::fs::read_to_string(&path).unwrap(),
+            );
+        }
+    }
+    for n in 0..15 {
+        db.save(
+            &format!("Background-{n}"),
+            "0",
+            "Saturday rehearsal at 07:00.",
+        );
+    }
+    let programme = db.run(&["read", "Programme"], "");
+    let printer = db.run(&["read", "Printer"], "");
+    let ask = |agent: &str, question: &str, id: &str, required: &[&str], revision| {
+        let mut args = vec!["chat", agent];
+        if id != "first" {
+            args.extend(["resume", "1"]);
+        }
+        let reply = turn(&db, &args, question, id);
+        assert_eq!(reply["conversation"], 1);
+        let text = reply["answer"].as_str().unwrap();
+        println!("  {text}");
+        for value in required {
+            assert!(text.contains(value), "Missing {value} in {id}");
+        }
+        let source = json!({"key":"Port notice", "revision":revision});
+        assert!(reply["opened"].as_array().unwrap().contains(&source));
+        assert!(text.contains(&format!("[[Port notice@{revision}]]")));
+    };
+    ask(
+        "codex",
+        "When does North Pier's last ferry leave now? Use HH:MM.",
+        "first",
+        &["22:40"],
+        1,
+    );
+    ask("kiro", "What was it before?", "earlier", &["23:10"], 1);
+    ask(
+        "codex",
+        "Could we start the film at 20:45? Give the gate time in HH:MM, margin and clearance.",
+        "try",
+        &["22:39", "22:40"],
+        1,
+    );
+    db.save(
+        "Port notice",
+        "1",
+        "Friday correction for North Pier. Last ferry now 22:32, superseding 22:40.",
+    );
+    ask(
+        "kiro",
+        "Check that option against the latest port notice. Give the ferry and gate times in HH:MM and the margin in minutes.",
+        "changed",
+        &["22:32", "22:39"],
+        2,
+    );
+    let history = db.run(&["chats", "1"], "");
+    assert_eq!(history["turns"].as_array().unwrap().len(), 4);
+    assert_eq!(db.run(&["read", "Programme"], ""), programme);
+    assert_eq!(db.run(&["read", "Printer"], ""), printer);
+}

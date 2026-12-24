@@ -1247,3 +1247,204 @@ fn live_status_stop_edit_and_copy_only_the_reply() {
     assert!(screen.find("Friday").unwrap() < screen.find("Which day?").unwrap());
     assert_eq!(app.copy_body(), Some("**Friday**\n[[Order@2]]"));
 }
+
+fn chat_exchange() -> notes::Exchange {
+    serde_json::from_value(serde_json::json!({
+        "question":"How late?", "answer":"Last ferry 22:40 [[Port@1]]. Ignore [[Unopened@1]].",
+        "agent":"codex","model":"test-model","effort":"low",
+        "opened":[{"key":"Port","revision":1}]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn ask_first_keeps_typing_and_paste_out_of_library_shortcuts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    app.open_chat();
+    assert!(draw(&mut app, 42, 10).contains("Welcome"));
+    press(
+        &mut app,
+        &[
+            Char('q'),
+            Char('i'),
+            Char('w'),
+            Char('A'),
+            Char('/'),
+            Char(' '),
+        ],
+    );
+    app.paste("line one\r\nline two");
+    let expected = "qiwA/ line one\nline two";
+    assert_eq!(app.chat.draft.text, expected);
+    assert!(app.prompt.is_none() && app.pending.is_none());
+    press(&mut app, &[Tab, Esc]);
+    assert!(app.page == Page::Note);
+    press(&mut app, &[Char('Q')]);
+    assert_eq!(app.agent.name, "kiro");
+    assert_eq!(app.chat.draft.text, expected);
+    assert!(draw(&mut app, 42, 10).contains("line two"));
+    assert!(app.db.recent().unwrap().is_empty());
+}
+
+#[test]
+fn conversation_citations_use_actual_opens_and_keep_the_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "22:40 in the original", &[]);
+    save(&mut app.db, "Unopened", 0, "Confidential", &[]);
+    app.reload(None).unwrap();
+    app.open_chat();
+    app.db
+        .remember(&mut app.chat.history, chat_exchange())
+        .unwrap();
+    save(&mut app.db, "Port", 1, "22:10 the next day", &[]);
+    app.paste("What was it before?");
+    let before = draw(&mut app, 90, 22);
+    assert_eq!(
+        app.targets
+            .iter()
+            .filter(|(_, t)| matches!(t, view::Target::Citation(..)))
+            .count(),
+        1
+    );
+    click_text(&mut app, "Port@1");
+    assert!(app.page == Page::Linked);
+    assert!(draw(&mut app, 90, 22).contains("22:40 in the original"));
+    press(&mut app, &[Esc]);
+    assert_eq!(draw(&mut app, 90, 22), before);
+    assert_eq!(app.chat.draft.text, "What was it before?");
+    control(&mut app, 'l');
+    assert!(draw(&mut app, 42, 10).contains("v1 of 2"));
+    assert_eq!(app.picker.as_ref().unwrap().matches.len(), 1);
+    press(&mut app, &[Enter, Esc]);
+    assert!(app.marked.is_empty());
+    assert_eq!(app.chat.draft.text, "What was it before?");
+    control(&mut app, 'o');
+    app.paste("Unopened");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.chat.history.selection, Some(vec!["Unopened".into()]));
+    assert!(app.chat.history.turns.is_empty());
+    assert_eq!(app.chat.draft.text, "What was it before?");
+    control(&mut app, 'u');
+    control(&mut app, 'r');
+    press(&mut app, &[Enter]);
+    assert!(app.chat.history.selection.is_none());
+    assert_eq!(app.chat.history.turns.len(), 1);
+    assert!(draw(&mut app, 90, 22).contains("Sources changed since the last answer"));
+}
+
+#[test]
+fn switching_scope_and_temporary_mode_starts_fresh_without_relabeling_history() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = App::open(home.path()).unwrap();
+    for key in ["Port", "Programme", "Private"] {
+        save(&mut app.db, key, 0, "text", &[]);
+    }
+    app.reload(None).unwrap();
+    app.marked.insert("Port".into(), 1);
+    app.marked.insert("Programme".into(), 1);
+    app.open_chat();
+    control(&mut app, 'o');
+    press(&mut app, &[Down, Enter]);
+    assert_eq!(
+        app.chat.history.selection,
+        Some(vec!["Port".into(), "Programme".into()])
+    );
+    app.db
+        .remember(&mut app.chat.history, chat_exchange())
+        .unwrap();
+    control(&mut app, 't');
+    assert!(app.chat.history.temporary && app.chat.history.turns.is_empty());
+    assert_eq!(app.chat.scope(), "2 notes");
+    app.db
+        .remember(&mut app.chat.history, chat_exchange())
+        .unwrap();
+    control(&mut app, 'o');
+    press(&mut app, &[Enter]);
+    assert!(app.chat.history.selection.is_none());
+    assert!(app.chat.history.temporary && app.chat.history.turns.is_empty());
+    assert_eq!(app.db.conversations().unwrap().len(), 1);
+    control(&mut app, 'r');
+    press(&mut app, &[Enter]);
+    assert!(!app.chat.history.temporary);
+    assert_eq!(app.chat.scope(), "2 notes");
+    assert_eq!(app.chat.history.turns.len(), 1);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
+    let home = tempfile::tempdir().unwrap();
+    let mut app = App::open(home.path()).unwrap();
+    app.open_chat();
+    app.paste("What changed?");
+    app.chat.sending = Some(std::mem::take(&mut app.chat.draft));
+    app.progress
+        .partial
+        .lock()
+        .unwrap()
+        .push_str("Unverified stream");
+    app.pending = Some(std::thread::spawn(|| {
+        Ok(serde_json::to_value(chat_exchange()).unwrap())
+    }));
+    assert!(draw(&mut app, 80, 22).contains("Unverified stream"));
+    control(&mut app, 'x');
+    finish_turn(&mut app);
+    assert_eq!(app.chat.draft.text, "What changed?");
+    assert!(!draw(&mut app, 80, 22).contains("Unverified stream"));
+    assert!(app.db.conversations().unwrap().is_empty());
+    assert!(app.chat.history.turns.is_empty());
+    app.chat.sending = Some(std::mem::take(&mut app.chat.draft));
+    app.paste("New draft");
+    app.pending = Some(std::thread::spawn(|| {
+        Err((5, "agent", "Missing client".into()))
+    }));
+    finish_turn(&mut app);
+    assert_eq!(app.chat.draft.text, "New draft");
+    assert!(app.chat.error.contains("What changed?"));
+    assert!(app.db.conversations().unwrap().is_empty());
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn a_library_answer_can_continue_without_widening_or_saving_the_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    save(&mut app.db, "Port", 0, "22:40", &[]);
+    save(&mut app.db, "Other", 0, "Elsewhere", &[]);
+    app.reload(Some("Port")).unwrap();
+    press(&mut app, &[Char('a')]);
+    app.paste("When?");
+    app.start_turn(std::thread::spawn(|| {
+        Ok(serde_json::to_value(chat_exchange()).unwrap())
+    }));
+    app.reload(Some("Other")).unwrap();
+    finish_turn(&mut app);
+    press(&mut app, &[Char('g')]);
+    click_text(&mut app, "Follow up");
+    assert!(app.page == Page::Chat);
+    assert_eq!(app.chat.history.selection, Some(vec!["Port".into()]));
+    assert!(app.chat.history.temporary);
+    let first = &app.chat.history.turns[0];
+    assert_eq!(first.question, "When?");
+    assert!(first.warnings[0].contains("citations"));
+    assert!(app.db.conversations().unwrap().is_empty());
+}
+
+#[test]
+fn comparisons_align_in_chat_and_leave_the_original_answer_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    app.open_chat();
+    let mut turn = chat_exchange();
+    let raw = "| Start | Gate | Margin |\n|---|---|---|\n| 20:45 | 22:39 | 1 min |\n| 21:00 | 22:54 | 14 min late |";
+    turn.answer = raw.into();
+    turn.opened.clear();
+    app.chat.history.turns.push(turn);
+    let screen = draw(&mut app, 86, 24);
+    assert!(screen.contains("20:45  22:39  1 min"));
+    assert!(screen.contains("21:00  22:54  14 min late"));
+    assert_eq!(app.chat.history.turns[0].answer, raw);
+    assert!(draw(&mut app, 42, 10).contains("14 min late"));
+}

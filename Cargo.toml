@@ -1,6 +1,6 @@
 [package]
 name = "brn2"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 publish = false
 
@@ -8,6 +8,7 @@ publish = false
 mail-parser = { version = "1.0.3", features = ["full_encoding"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache", "unstable-rendered-line-info"] }
 rusqlite = { version = "0.43", features = ["bundled", "backup"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11.3"
 similar = "3.2.1"

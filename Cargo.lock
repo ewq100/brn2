@@ -46,12 +46,13 @@ dependencies = [
 
 [[package]]
 name = "brn2"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "mail-parser",
  "ratatui",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
  "similar",

@@ -79,12 +79,12 @@ fn stop() {
     let saved = lib.w.run(&["read", "draft"], "", 0);
     let answer = client::turn(
         lib.w.dir.path(),
-        "gpt-6.3-astra",
-        "persistent",
+        ("gpt-6.3-astra", "persistent"),
         QUESTION,
         &std::sync::atomic::AtomicBool::new(false),
         crate::scope::tools().to_vec(),
         |_, _| None,
+        |_| {},
     )
     .unwrap();
     assert!(answer.is_none());

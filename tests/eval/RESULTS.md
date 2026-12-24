@@ -196,3 +196,17 @@ used four calls for each question. Kiro used four and six. Each combination
 ran once. The last trial used a general search instruction, now limited
 to focused questions with more keys than fit in one read. These two examples
 are separate from the 50-task benchmark.
+
+### North Pier conversation
+
+On 24 December 2026 we ran `./check-knowledge --north-pier` once with
+fictional records. Codex (gpt-6.3-astra, persistent) found the 22:40 ferry.
+Kiro (claude-opus-5.5, medium) answered “What was it before?” with 23:10.
+Codex calculated a 22:39 arrival for a hypothetical 20:45 screening and
+distinguished the one-minute margin from cinema clearance.
+
+We replaced the notice with a 22:32 departure. Kiro cited revision 2,
+reported seven minutes late and identified 21:00 as still advertised.
+The programme and printer task were unchanged. This tests a specific
+handoff and correction. It does not measure general factual accuracy or
+completeness across a real library.

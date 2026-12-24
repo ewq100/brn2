@@ -626,3 +626,99 @@ fn unchanged_rechecks_the_article_and_its_sources_after_the_turn() {
         "Newer owner writing"
     );
 }
+
+#[test]
+fn conversations_resume_after_recovery_and_never_become_evidence() {
+    let w = Workspace::new();
+    w.run(&["save", "Programme", "0"], "North Pier, 21:00", 0);
+    w.run(&["save", "Other", "0"], "Private sibling", 0);
+    let hypothetical = "Hypothesis only: 20:45 [[Programme@1]].";
+    let (first, prompt, evidence) = simulate(
+        &w,
+        &["chat", "codex", "only", "Programme"],
+        &["Programme"],
+        hypothetical,
+        0,
+        Some(("Programme", "1")),
+    );
+    assert_eq!(first["conversation"], 1);
+    assert_eq!(first["opened"], json!([{"key":"Programme","revision":1}]));
+    assert!(!prompt.contains("Other"));
+    assert!(evidence.contains("North Pier, 21:00"));
+    assert!(
+        first["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("Programme@2")
+    );
+    assert_eq!(
+        w.run(&["chats"], "", 0)["conversations"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(w.run(&["search", "20:45"], "", 0)["matches"], json!([]));
+    let backup = tempfile::tempdir().unwrap();
+    let dest = backup.path().join("copy");
+    let path = dest.to_str().unwrap();
+    w.run(&["backup", path], "", 0);
+    let recovered = Workspace::new();
+    recovered.run(&["recover", path], "", 0);
+    let resume = ["chat", "codex", "resume", "1"];
+    let (_, prompt, denied) = simulate(&recovered, &resume, &["Other"], "REROUTE", 5, None);
+    assert!(prompt.contains("20:45"));
+    assert!(!prompt.contains("Other"));
+    assert!(denied.contains("unavailable") && !denied.contains("Private sibling"));
+    assert_eq!(
+        recovered.run(&["chats", "1"], "", 0)["turns"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let (second, prompt, evidence) =
+        simulate(&recovered, &resume, &["Programme"], "Updated.", 0, None);
+    assert!(prompt.contains("Summarize the confirmed date."));
+    assert!(prompt.contains("20:45") && !prompt.contains("REROUTE"));
+    assert!(evidence.contains("Newer owner writing"));
+    assert_eq!(second["opened"][0]["revision"], 2);
+    let history = recovered.run(&["chats", "1"], "", 0);
+    assert_eq!(history["selection"], json!(["Programme"]));
+    assert_eq!(history["turns"][0]["answer"], hypothetical);
+    assert_eq!(history["turns"][1]["answer"], "Updated.");
+    assert_eq!(recovered.run(&["read", "Programme"], "", 0)["revision"], 2);
+    let (new, prompt, denied) = simulate(
+        &recovered,
+        &["chat", "codex"],
+        &["fake chat"],
+        "New subject.",
+        0,
+        None,
+    );
+    assert_eq!(new["conversation"], 2);
+    assert!(!prompt.contains("20:45") && !prompt.contains("Updated."));
+    assert!(denied.contains("unavailable"));
+}
+
+#[test]
+fn library_discovery_opens_records_outside_recent_without_sending_the_catalogue() {
+    let w = Workspace::new();
+    w.run(&["save", "Old port notice", "0"], "Friday ferry 22:40", 0);
+    for n in 0..15 {
+        w.run(&["save", &format!("Filler-{n}"), "0"], "Not related", 0);
+    }
+    let (result, prompt, evidence) = simulate(
+        &w,
+        &["chat", "codex"],
+        &["Old port notice"],
+        "22:40 [[Old port notice@1]]",
+        0,
+        None,
+    );
+    assert!(!prompt.contains("Old port notice") && !prompt.contains("22:40"));
+    assert!(prompt.contains("Filler-14"));
+    assert!(evidence.contains("Friday ferry 22:40"));
+    assert_eq!(result["opened"][0]["key"], "Old port notice");
+    assert_eq!(w.run(&["read", "Old port notice"], "", 0)["revision"], 1);
+}

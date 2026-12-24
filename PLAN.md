@@ -324,11 +324,18 @@ Run [the release check](check-release) on a Mac. It exercises setup, automatic c
 
 ## Next change
 
-Build the first North Pier conversation on the [0.2.0 library](CHANGELOG.md).
-Start with a visible scope, ask without selecting a note, follow up through
-the other client, inspect the recorded revision and resume after restarting.
-Check that a hypothetical leaves the programme and its inputs unchanged.
-Keep the selected-note workflow and the scriptable one-shot commands.
+[0.3.0](CHANGELOG.md) covers the first North Pier conversation. Ask without
+selecting a note, follow up through the other client, inspect the recorded
+revision and resume after restarting. The [live exercise](tests/eval/RESULTS.md#north-pier-conversation)
+changes the notice mid-conversation without touching the programme.
+
+Next, take a discussion to a passage. From the 20:30 recommendation, open
+the exact programme revision, show the proposed wording and reason, and
+return to the same conversation with the draft intact. Applying the change
+must be a separate action. Refuse a stale proposal, prove undo, and answer
+“Has it been sent?” from delivery evidence. Keep the printer task open.
+Test a second terminal editing the paragraph during review. Keep ordinary
+note editing simple.
 
 Keep distribution verification separate. Rehearse the [first-run guide](GETTING_STARTED.md)
 on another Mac with its own library, Send to BRN, a scanned document, a
