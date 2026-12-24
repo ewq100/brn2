@@ -165,6 +165,8 @@ struct App<'a> {
     article_key: Option<String>,
     #[cfg(target_os = "macos")]
     article: Option<crate::knowledge::Article>,
+    #[cfg(target_os = "macos")]
+    confirmation: Option<(crate::knowledge::Update, ratatui::text::Text<'static>)>,
 }
 
 impl<'a> App<'a> {
@@ -227,6 +229,8 @@ impl<'a> App<'a> {
             article_key: None,
             #[cfg(target_os = "macos")]
             article: None,
+            #[cfg(target_os = "macos")]
+            confirmation: None,
         };
         app.refresh_home()?;
         Ok(app)
@@ -547,7 +551,8 @@ impl<'a> App<'a> {
     ) -> Result<Option<(String, bool)>, Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         if matches!(prompt, Prompt::Check | Prompt::Refresh | Prompt::Details) {
-            self.review_key(prompt, key.code)?;
+            self.review_key(prompt, key.code)
+                .inspect_err(|_| self.scroll = 0)?;
             return Ok(None);
         }
         match key.code {

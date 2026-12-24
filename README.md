@@ -438,6 +438,14 @@ review first. Select a row to compare the changes locally. A task opens
 in **My work**. Return to **Updates** after each save to see what's left.
 **Q** brings back your conversation and draft.
 
+If a source changed but the wording is still right, choose **Update
+article → Keep wording** (**U**, then **w**). Review the changed passages
+and each proposed citation. If the sources still support the article,
+click **Apply** (**S**). This records your judgment in **Writing details**.
+No agent runs. Esc leaves the article untouched. Press **u** after saving
+to undo. When a changed source needs a page image checked again, or the
+article quotes two versions of a source, use the agent preview instead.
+
 The same order appears in `brn2 attention`. If a record depends on
 another that needs review first, `review_first` names it. Marking Catch
 up reviewed leaves these reminders in place.

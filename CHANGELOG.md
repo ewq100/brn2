@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- **Keep wording** lets you review a changed source and approve a citation
+  update offline. The earlier wording and writing history remain available.
+  Update and fact-check screens now show errors even after scrolling.
+
 - **Past versions** finds old wording even when the current note no longer
   matches. Jump to the passage and compare with today. The search stays
   local and leaves the current note and agent access unchanged.

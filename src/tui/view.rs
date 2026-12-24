@@ -18,6 +18,8 @@ mod work;
 pub(super) use catchup::{change_detail, comparison};
 pub(super) use chat::Transcript;
 use controls::{Targets, button, button_row};
+#[cfg(target_os = "macos")]
+pub(super) use reader::confirmation;
 pub(super) use reader::sources;
 
 const PAPER: Color = Color::Indexed(233);

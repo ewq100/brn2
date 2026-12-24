@@ -13,7 +13,7 @@ fn invalid(message: &str) -> Failure {
 }
 
 fn validate(
-    db: &mut Notes,
+    db: &Notes,
     mut body: &str,
     inputs: &[(&str, i64)],
     pages: &[(String, u32)],
@@ -70,7 +70,7 @@ fn validate(
                 let (key, revision) = expected[reference];
                 // A rendered PDF page may establish facts missing from its text.
                 if pages.iter().any(|(source, _)| source == key)
-                    || !conflicts(&db.read(key, Some(revision))?.text, day, month)
+                    || !conflicts(&db.text_at(key, revision)?, day, month)
                 {
                     continue 'claims;
                 }
@@ -291,6 +291,47 @@ pub struct Update {
 }
 
 impl Update {
+    // A person can approve revised citations after comparing the source text.
+    // A text diff cannot confirm a new image or rewrite quoted history.
+    pub fn can_keep_wording(article: &notes::Note) -> bool {
+        article.is_article
+            && article.comparison.is_none()
+            && article.inputs.iter().any(|i| i.used != i.current)
+            && article
+                .inputs
+                .iter()
+                .all(|i| !i.stale || (i.used != i.current && i.pages.is_empty()))
+    }
+
+    pub fn keep_wording(db: &Notes, key: &str, article: &notes::Note) -> Result<Self, Failure> {
+        if !Self::can_keep_wording(article) {
+            return Err((2, "input", "Review the evidence with a new preview.".into()));
+        }
+        let mut body = article.text.clone();
+        let mut inputs = Vec::new();
+        let mut pages = Vec::new();
+        for i in &article.inputs {
+            if i.used != i.current {
+                body = body.replace(
+                    &format!("[[{}@{}]]", i.key, i.used),
+                    &format!("[[{}@{}]]", i.key, i.current),
+                );
+            }
+            inputs.push((i.key.as_str(), i.current));
+            pages.extend(i.pages.iter().map(|&page| (i.key.clone(), page)));
+        }
+        validate(db, &body, &inputs, &pages)?;
+        Ok(Self {
+            key: key.into(),
+            base: article.revision,
+            previous: article.text.clone(),
+            body,
+            sources: inputs.into_iter().map(|(k, r)| (k.to_owned(), r)).collect(),
+            pages,
+            details: json!({"origin":"owner_review","app_version":env!("CARGO_PKG_VERSION"),"previous_revision":article.revision}),
+        })
+    }
+
     pub fn apply(self, db: &mut Notes) -> Result<i64, Failure> {
         let inputs = self
             .sources

@@ -129,6 +129,133 @@ fn update_moves_to_the_outdated_source_first_and_stops_before_a_paid_turn() {
 
 #[test]
 #[cfg(target_os = "macos")]
+fn local_review_explains_a_conflict_and_never_credits_an_unseen_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = library(dir.path());
+    save(
+        &mut app.db,
+        "Order",
+        0,
+        "Delivery confirmed for 15 November.",
+        &[],
+    );
+    let old = "# Delivery\nDelivery confirmed for 15 November [[Order@1]].";
+    for (name, pages) in [("Text", vec![]), ("Visual", vec![("Order".to_owned(), 1)])] {
+        app.db
+            .save_article(
+                name,
+                0,
+                old.into(),
+                &[("Order", 1)],
+                pages,
+                &serde_json::json!({}),
+            )
+            .unwrap();
+    }
+    save(
+        &mut app.db,
+        "Order",
+        1,
+        "Delivery confirmed for 22 November.",
+        &[],
+    );
+    app.reload(Some("Visual")).unwrap();
+    press(&mut app, &[Char('U')]);
+    assert!(!draw(&mut app, 90, 22).contains("Keep wording"));
+    assert!(app.handle(KeyEvent::from(Char('w')), 90).is_err());
+    press(&mut app, &[Esc]);
+    app.reload(Some("Text")).unwrap();
+    press(&mut app, &[Char('U'), End]);
+    let err = app.handle(KeyEvent::from(Char('w')), 90).unwrap_err();
+    assert_eq!(err.0, 5);
+    app.notice = err.2;
+    let small = draw(&mut app, 42, 10);
+    assert!(
+        small.contains("Check 15 November") && small.contains("Order@2"),
+        "{small}"
+    );
+    assert!(app.confirmation.is_none() && app.pending.is_none());
+    assert_eq!(app.db.latest("Text").unwrap(), 1);
+}
+
+#[test]
+#[cfg(target_os = "macos")]
+fn keep_wording_previews_each_change_and_saves_an_owner_review_offline() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = App::open(dir.path()).unwrap();
+    let mut other = Notes::open(dir.path()).unwrap();
+    save(&mut other, "Port", 0, "22:40\nDesk A", &[]);
+    save(&mut other, "Gate", 0, "Gate X", &[]);
+    let old = "# Trip\nLeave 22:40 [[Port@1]] via Gate X [[Gate@1]].\nFerry [[Port@1]]";
+    let provenance =
+        serde_json::json!({"agent":"codex","app_version":"0.6.0","written_revision":1});
+    other
+        .save_article(
+            "Plan",
+            0,
+            old.into(),
+            &[("Port", 1), ("Gate", 1)],
+            vec![],
+            &provenance,
+        )
+        .unwrap();
+    save(&mut other, "Port", 1, "22:40\nDesk B", &[]);
+    app.paste("When should I leave?");
+    press(&mut app, &[Esc]);
+    app.reload(Some("Plan")).unwrap();
+    app.marked.insert("Gate".into(), 1);
+    press(&mut app, &[Char('U')]);
+    let small = draw(&mut app, 42, 10);
+    assert!(small.contains("Keep wording"), "{small}");
+    click_text(&mut app, "Keep wording");
+    let screen = draw(&mut app, 108, 36);
+    for wanted in [
+        "Desk A",
+        "Desk B",
+        "[[Port@1]]",
+        "[[Port@2]]",
+        "Apply",
+        "Local",
+    ] {
+        assert!(screen.contains(wanted), "{wanted}\n{screen}");
+    }
+    press(&mut app, &[Enter, Esc]);
+    assert!(app.pending.is_none());
+    assert_eq!(other.latest("Plan").unwrap(), 1);
+    press(&mut app, &[Char('w')]);
+    assert!(draw(&mut app, 42, 10).contains("Apply"));
+    click_text(&mut app, "Apply");
+    let article = other.read("Plan", None).unwrap();
+    assert_eq!(article.revision, 2);
+    assert!(article.is_article && article.inputs.iter().all(|i| !i.stale));
+    assert_eq!(article.text, old.replace("Port@1", "Port@2"));
+    let details = article.provenance.unwrap();
+    assert_eq!(details["origin"], "owner_review");
+    assert_eq!(details["app_version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(details["previous_revision"], 1);
+    assert!(details.get("agent").is_none());
+    assert_eq!(
+        other.read("Plan", Some(1)).unwrap().provenance,
+        Some(provenance)
+    );
+    assert!(other.attention().unwrap().is_empty());
+    press(&mut app, &[Char('d')]);
+    assert!(draw(&mut app, 90, 22).contains("Reviewed by you"));
+    press(&mut app, &[Esc, Char('u')]);
+    assert_eq!(other.read("Plan", None).unwrap().text, old);
+    assert!(app.changed());
+    press(&mut app, &[Char('U'), Char('w')]);
+    save(&mut other, "Gate", 1, "Gate Y", &[]);
+    let error = app.handle(KeyEvent::from(Char('S')), 90).unwrap_err();
+    assert_eq!(error.0, 3);
+    assert_eq!(other.latest("Plan").unwrap(), 3);
+    assert!(app.pending.is_none());
+    assert_eq!(app.scope(), ["Gate"]);
+    assert_eq!(app.chat.draft.text, "When should I leave?");
+}
+
+#[test]
+#[cfg(target_os = "macos")]
 fn refresh_lists_only_current_direct_sources_and_rechecks_before_sending() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = library(dir.path());

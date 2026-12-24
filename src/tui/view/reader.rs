@@ -651,6 +651,21 @@ fn writing_details(note: &crate::notes::Note, lines: &mut Text<'static>, full: b
         return;
     };
     let short = |v: &serde_json::Value| value(v).chars().take(12).collect::<String>();
+    if p["origin"] == "owner_review" {
+        lines.push_line(
+            format!("Reviewed by you  ·  BRN {}", value(&p["app_version"]))
+                .fg(LILAC)
+                .bold(),
+        );
+        lines.push_line(
+            format!(
+                "Wording kept from v{}  ·  Citations updated locally",
+                p["previous_revision"]
+            )
+            .fg(MUTED),
+        );
+        return;
+    }
     if let Some(parts) = p["parts"].as_array() {
         for entry in parts {
             lines.push_line(
@@ -771,9 +786,18 @@ fn agent_panel(app: &App, mode: Prompt, lines: &mut Text<'static>) -> String {
         return "Article unavailable".to_owned();
     };
     let title = format!("{}  ·  v{}", label(key), note.revision);
+    #[cfg(target_os = "macos")]
+    if let Some((_, review)) = &app.confirmation {
+        *lines = review.clone();
+        return format!("Keep wording  /  {title}");
+    }
     if mode == Prompt::Details {
         writing_details(note, lines, true);
         return format!("Writing details  /  {title}");
+    }
+    if !app.notice.is_empty() {
+        lines.push_line(label(&app.notice).fg(GOLD).bold());
+        lines.push_line("");
     }
     lines.push_line(
         format!(
@@ -833,6 +857,53 @@ fn saved_at(note: &crate::notes::Note) -> Line<'static> {
         None => "Save time unknown".into(),
     };
     Line::from(text.fg(MUTED))
+}
+
+#[cfg(target_os = "macos")]
+pub(in crate::tui) fn confirmation(
+    db: &crate::Notes,
+    note: &crate::notes::Note,
+    change: &crate::knowledge::Update,
+) -> Result<Text<'static>, crate::Failure> {
+    let mut lines = Text::default();
+    lines.push_line("Check that the wording still holds.".fg(GOLD).bold());
+    for input in note.inputs.iter().filter(|i| i.used != i.current) {
+        source_change(db, input, &mut lines)?;
+    }
+    lines.push_line("Citation changes".fg(LILAC).bold());
+    diff_lines(
+        &mut lines,
+        &body(&change.previous),
+        &body(&change.body),
+        true,
+    );
+    Ok(lines)
+}
+
+fn source_change(
+    db: &crate::Notes,
+    input: &crate::notes::Input,
+    lines: &mut Text<'static>,
+) -> Result<(), crate::Failure> {
+    lines.push_line(
+        format!(
+            "{}   v{} → v{}",
+            label(&input.key),
+            input.used,
+            input.current
+        )
+        .fg(MINT)
+        .bold(),
+    );
+    let old = body(&db.text_at(&input.key, input.used)?);
+    let new = body(&db.text_at(&input.key, input.current)?);
+    if old == new {
+        lines.push_line("No visible text changes.".fg(MUTED));
+    } else {
+        diff_lines(lines, &old, &new, true);
+    }
+    lines.push_line("");
+    Ok(())
 }
 
 pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
@@ -911,21 +982,9 @@ pub(in crate::tui) fn sources(app: &mut App) -> Text<'static> {
             }
             continue;
         }
-        lines.push_line(
-            format!("{key}   v{} → v{}", input.used, input.current)
-                .fg(MINT)
-                .bold(),
-        );
-        match (read(input.used), read(input.current)) {
-            (Ok(old), Ok(new)) if old == new => {
-                lines.push_line("No visible text changes.".fg(MUTED))
-            }
-            (Ok(old), Ok(new)) => {
-                diff_lines(&mut lines, &old, &new, true);
-            }
-            (Err(e), _) | (_, Err(e)) => lines.push_line(crate::Failure::from(e).2.fg(GOLD)),
+        if let Err((_, _, message)) = source_change(&app.db, input, &mut lines) {
+            lines.push_line(message.fg(GOLD));
         }
-        lines.push_line("");
     }
     lines
 }

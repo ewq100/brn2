@@ -176,6 +176,24 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
             }
             Prompt::Check | Prompt::Refresh | Prompt::Details => {
                 let area = inset(bar, 2, 0);
+                #[cfg(target_os = "macos")]
+                if app.confirmation.is_some() {
+                    shortcuts(
+                        frame,
+                        app,
+                        row(area, area.height / 2),
+                        &[
+                            (Char('S'), "S", "Apply"),
+                            (Esc, "Esc", "Back"),
+                            (Down, "↓", "Scroll"),
+                        ],
+                    );
+                    frame.render_widget(
+                        Line::from("Local review  ·  No agent call".fg(MUTED)),
+                        footer,
+                    );
+                    return;
+                }
                 if mode != Prompt::Details {
                     let verb = if mode == Prompt::Refresh {
                         "Preview"
@@ -224,6 +242,21 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
                             (Esc, "Esc", "Back"),
                             (Down, "↓", "Scroll"),
                         ],
+                    );
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                if mode == Prompt::Refresh
+                    && app
+                        .note
+                        .as_ref()
+                        .is_some_and(crate::knowledge::Update::can_keep_wording)
+                {
+                    shortcuts(
+                        frame,
+                        app,
+                        footer,
+                        &[(Char('w'), "w", "Keep wording · local review")],
                     );
                     return;
                 }

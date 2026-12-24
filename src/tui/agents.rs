@@ -131,6 +131,26 @@ impl App<'_> {
     }
 
     pub(super) fn review_key(&mut self, mode: Prompt, key: KeyCode) -> Result<(), Failure> {
+        #[cfg(target_os = "macos")]
+        if self.confirmation.is_some() {
+            match key {
+                Esc | Backspace => {
+                    self.confirmation = None;
+                    self.scroll = 0;
+                }
+                Char('S') => {
+                    let (change, _) = self.confirmation.take().unwrap();
+                    let name = change.key.clone();
+                    self.prompt = None;
+                    let result = change.apply(&mut self.db).map(Some);
+                    self.after_edit(name, result)?;
+                }
+                _ => {
+                    scroll_key(&mut self.scroll, key, self.page_size);
+                }
+            }
+            return Ok(());
+        }
         match key {
             Esc | Backspace => {
                 self.prompt = None;
@@ -141,6 +161,15 @@ impl App<'_> {
             Char('t') if mode == Prompt::Check && !self.check.chain.is_empty() => {
                 self.check.trace = !self.check.trace;
                 self.scroll = 0;
+            }
+            #[cfg(target_os = "macos")]
+            Char('w') if mode == Prompt::Refresh => {
+                if let Some((name, note)) = self.visible_article() {
+                    let change = crate::knowledge::Update::keep_wording(&self.db, name, note)?;
+                    let lines = view::confirmation(&self.db, note, &change)?;
+                    self.confirmation = Some((change, lines));
+                    self.scroll = 0;
+                }
             }
             #[cfg(target_os = "macos")]
             Enter if mode == Prompt::Refresh => {
