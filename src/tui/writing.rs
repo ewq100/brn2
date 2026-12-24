@@ -33,6 +33,10 @@ impl App {
             }
             self.input = Input::default();
             self.input.text = self.note.as_ref().unwrap().text.clone();
+            if self.page == Page::Note {
+                let at = self.find.edit_offset(&self.input.text);
+                self.input.place(at..at, 0);
+            }
             self.prompt = Some(Prompt::Write(Writing::Edit));
         }
         Ok(())
@@ -45,7 +49,14 @@ impl App {
             self.notice = "Unchanged".into();
         } else {
             match self.db.revise(&key, base, &self.input.text) {
-                Ok(rev) => self.after_edit(key, Ok(Some(rev)))?,
+                Ok(rev) => {
+                    let position = (self.reading, self.scroll, self.find.pause());
+                    let from_note = self.page == Page::Note;
+                    self.after_edit(key, Ok(Some(rev)))?;
+                    if from_note {
+                        (self.reading, self.scroll, self.find) = position;
+                    }
+                }
                 Err((3, _, _)) => {
                     self.notice =
                         "Note or sources changed. Save a copy or cancel and reload.".into();

@@ -18,30 +18,55 @@ pub fn comparison(unicode: bool) -> fn(&str) -> String {
     if unicode { fold } else { str::to_lowercase }
 }
 
-// Both lowercasing and composition change UTF-8 lengths. Map each hit
-// back to whole displayed graphemes.
-pub fn ranges(line: &str, query: &str) -> Vec<Range<usize>> {
-    find(line, query, usize::MAX)
+// Use the same comparison for the whole query as in the library. Merge
+// intersecting clues so one highlighted passage takes one jump.
+pub fn ranges(line: &str, terms: &[impl AsRef<str>]) -> Vec<Range<usize>> {
+    find(line, terms, usize::MAX)
 }
 
 pub fn first(line: &str, query: &str) -> Option<Range<usize>> {
-    find(line, query, 1).pop()
+    find(line, &[query], 1).pop()
 }
 
-fn find(line: &str, query: &str, limit: usize) -> Vec<Range<usize>> {
-    if query.is_empty() {
+fn merge_overlaps(next: &mut Range<usize>, prev: &mut Range<usize>) -> bool {
+    if next.start >= prev.end {
+        return false;
+    }
+    prev.end = prev.end.max(next.end);
+    true
+}
+
+fn find(line: &str, terms: &[impl AsRef<str>], limit: usize) -> Vec<Range<usize>> {
+    if terms.is_empty() {
         return vec![];
     }
-    let compare = comparison(!query.is_ascii());
+    let compare = comparison(terms.iter().any(|q| !q.as_ref().is_ascii()));
     let lower = compare(line);
-    let mut hits = lower.match_indices(query).peekable();
-    if hits.peek().is_none() {
-        return vec![];
+    let mut hits = vec![];
+    for term in terms {
+        let term = term.as_ref();
+        if !term.is_empty() {
+            hits.extend(
+                lower
+                    .match_indices(term)
+                    .take(limit)
+                    .map(|(i, s)| i..i + s.len()),
+            );
+        }
+    }
+    if hits.is_empty() {
+        return hits;
+    }
+    if terms.len() > 1 {
+        hits.sort_unstable_by_key(|r| r.start);
+        hits.dedup_by(merge_overlaps);
     }
     if line.is_ascii() {
-        return hits.take(limit).map(|(i, s)| i..i + s.len()).collect();
+        return hits;
     }
-    let mut result = vec![];
+    // Both lowercasing and composition change UTF-8 lengths. Walk
+    // graphemes once, stopping as soon as the last hit has been mapped.
+    let mut index = 0;
     let mut offset = 0;
     let mut start = 0;
     for (i, g) in line.grapheme_indices(true) {
@@ -51,27 +76,26 @@ fn find(line: &str, query: &str, limit: usize) -> Vec<Range<usize>> {
             } else {
                 compare(g).len()
             };
-        while let Some(&(at, _)) = hits.peek() {
-            if at >= next {
+        while let Some(hit) = hits.get_mut(index) {
+            if hit.start >= next {
                 break;
             }
-            if at >= offset {
+            if hit.start >= offset {
                 start = i;
             }
-            if at + query.len() > next {
+            if hit.end > next {
                 break;
             }
-            if result.last().is_none_or(|r: &Range<usize>| r.end <= start) {
-                result.push(start..i + g.len());
-                if result.len() == limit {
-                    return result;
-                }
-            }
-            hits.next();
+            *hit = start..i + g.len();
+            index += 1;
+        }
+        if index == hits.len() {
+            break;
         }
         offset = next;
     }
-    result
+    hits.dedup_by(merge_overlaps);
+    hits
 }
 
 // Keep the match visible, including when a lowercase expansion changes

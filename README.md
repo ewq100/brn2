@@ -393,6 +393,11 @@ the same. If another source changes, the draft stays open. Use **Save
 copy** to keep it separately. Articles have their own **Update article**
 review so a text edit alone cannot claim a page you haven't checked.
 
+For a long note, find the passage first. **Ctrl+F** looks within the
+open note. Move between matches with **Next** and **Previous**. **Edit**
+places the cursor just after the selected wording. Saving returns to the
+same place and keeps the original version in History.
+
 For a quick note, press **c**, type a name on the first line, press **Enter**
 and write or paste the body. **Ctrl+S** saves a new note. If the name is
 taken, edit the first line and save again. **Esc** pauses the capture in

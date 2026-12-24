@@ -13,6 +13,10 @@ include the commit from `git rev-parse --short HEAD` in bug reports.
 
 ## Unreleased · 0.7.0-dev
 
+- Edit at the selected search result and keep your place after saving.
+  Windows line endings survive edits. Accents and combined characters
+  work in long documents without scanning the entire file per keystroke.
+
 - **Replies** follows email headers between saved messages, even after
   a subject change. Agents can check replies within the selected notes.
   Existing libraries index their saved email headers once on upgrade.

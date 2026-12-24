@@ -123,7 +123,10 @@ pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: Strin
         Rect::new(2, bar.y + 1, bar.width - 4, bar.height - 1)
     };
     let (rows, index, column) = input.visible(editor.width.into(), editor.height.into());
-    let top = (index + 1).saturating_sub(editor.height.into());
+    let height = usize::from(editor.height);
+    let top = index
+        .saturating_sub(height / 2)
+        .min(rows.len().saturating_sub(height));
     for i in 0..editor.height {
         let end = input.text.len();
         let range = rows.get(top + usize::from(i)).cloned().unwrap_or(end..end);

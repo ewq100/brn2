@@ -215,13 +215,13 @@ fn canonically_equivalent_clues_point_at_the_original_characters_in_notes_and_ch
 #[test]
 fn unicode_matches_keep_original_byte_boundaries_and_display_style() {
     let text = "İ ÖÖ école e\u{301}";
-    let ranges = search::ranges(text, "ö");
+    let ranges = search::ranges(text, &["ö"]);
     assert_eq!(
         ranges.iter().map(|r| &text[r.clone()]).collect::<Vec<_>>(),
         ["Ö", "Ö"]
     );
-    assert_eq!(&text[search::ranges(text, "i")[0].clone()], "İ");
-    assert_eq!(&text[search::ranges(text, "e")[1].clone()], "e\u{301}");
+    assert_eq!(&text[search::ranges(text, &["i"])[0].clone()], "İ");
+    assert_eq!(&text[search::ranges(text, &["e"])[1].clone()], "e\u{301}");
     let (_dir, mut app) = in_library();
     save(&mut app.db, "Order", 0, text, &[]);
     press(&mut app, &[Char('/'), Char('ö'), Enter]);
@@ -235,4 +235,16 @@ fn unicode_matches_keep_original_byte_boundaries_and_display_style() {
         .collect();
     assert_eq!(matches.len(), 2);
     assert_ne!(matches[0].bg, matches[1].bg);
+}
+
+#[test]
+fn clues_touching_the_same_grapheme_make_one_highlight() {
+    let line = "İx";
+    let hits = search::ranges(line, &["i", "\u{307}x"]);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0], 0..line.len());
+    let line = "e\u{301} and õ";
+    let hits = search::ranges(line, &["e", "õ"]);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(&line[hits[0].clone()], "õ");
 }

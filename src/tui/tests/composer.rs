@@ -279,3 +279,52 @@ fn click_to_edit_and_choose_evidence_preserves_the_multiline_prompt() {
     assert_eq!(app.input.text, "Please also check\nnow");
     assert!(app.pending.is_none());
 }
+
+#[test]
+fn edit_starts_at_the_active_match_and_preserves_original_line_endings() {
+    let (dir, mut app) = in_library();
+    let raw = format!(
+        "First: Café, closed.\r\n{}Last:\tCafe\u{301} open\r\nTiming follows.\r\n",
+        "Another line.\r\n".repeat(90)
+    );
+    save(&mut app.db, "Schedule", 0, &raw, &[]);
+    press(&mut app, &[Char('R'), Char('/')]);
+    app.paste("café");
+    press(&mut app, &[Enter, Enter]);
+    draw(&mut app, 42, 10);
+    press(&mut app, &[Char(']')]);
+    assert!(draw(&mut app, 42, 10).contains("open"));
+    press(&mut app, &[Char('e')]);
+    let screen = draw(&mut app, 42, 10);
+    assert!(
+        screen.contains("open") && screen.contains("Timing follows"),
+        "{screen}"
+    );
+    app.paste(" South");
+    press(&mut app, &[End, Char('!'), Enter]);
+    app.paste("On Saturday.");
+    control(&mut app, 's');
+    let after = draw(&mut app, 42, 10);
+    assert!(
+        after.contains("South open!") && after.contains("On Saturday."),
+        "{after}"
+    );
+    let mut db = Notes::open(dir.path()).unwrap();
+    let expected = raw.replace(" open", " South open!\r\nOn Saturday.");
+    assert_eq!(db.read("Schedule", None).unwrap().text, expected);
+    assert_eq!(db.read("Schedule", Some(1)).unwrap().text, raw);
+}
+
+#[test]
+fn inserting_a_base_character_or_a_joiner_never_leaves_the_cursor_inside_a_grapheme() {
+    for (before, insert, expected) in [
+        ("\u{301} on", "e", "e\u{301}! on"),
+        ("🚢 stop", "🧑\u{200d}", "🧑\u{200d}🚢! stop"),
+    ] {
+        let mut input = Input::default();
+        input.text = before.into();
+        input.insert(insert);
+        input.insert("!");
+        assert_eq!(input.text, expected);
+    }
+}

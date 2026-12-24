@@ -15,29 +15,16 @@ pub(in crate::tui) struct Find {
 struct Document {
     text: Measured<'static>,
     markdown: bool,
-    // Cumulative number of matches through each row. Empty for normal reading.
-    counts: Vec<usize>,
+    matches: Vec<MatchedLine>,
 }
 
-// A repeated word or a shorter clue inside another word is one
-// highlighted passage. Keep the same ranges for jumps and drawing.
-fn matches_in(line: &str, terms: &[String]) -> Vec<std::ops::Range<usize>> {
-    if let [term] = terms {
-        return search::ranges(line, term);
-    }
-    let mut hits: Vec<_> = terms
-        .iter()
-        .flat_map(|term| search::ranges(line, term))
-        .collect();
-    hits.sort_unstable_by_key(|r| r.start);
-    hits.dedup_by(|next, prev| {
-        if next.start >= prev.end {
-            return false;
-        }
-        prev.end = prev.end.max(next.end);
-        true
-    });
-    hits
+// Only lines with hits need a search index. A very long logical line
+// can be split for rendering, so track its displayed prefix separately.
+struct MatchedLine {
+    row: usize,
+    first: usize,
+    source: usize,
+    prefix: usize,
 }
 
 impl Find {
@@ -70,6 +57,34 @@ impl Find {
         }
     }
 
+    fn active(&self) -> Option<(&MatchedLine, &str, usize)> {
+        let doc = self.layout.as_ref()?;
+        let i = doc.matches.partition_point(|m| m.first <= self.hit);
+        let m = doc.matches.get(i.checked_sub(1)?)?;
+        let line = doc.text.starts[m.row].1.spans[0].content.as_ref();
+        let hits = search::ranges(line, &self.terms);
+        Some((m, line, hits.get(self.hit - m.first)?.end))
+    }
+
+    // Undo tab expansion and hidden controls on the selected line only.
+    pub fn edit_offset(&self, raw: &str) -> usize {
+        let Some((m, _, end)) = self.active() else {
+            return 0;
+        };
+        let mut visible = 0;
+        for (i, c) in raw[m.source..].char_indices() {
+            visible += match c {
+                '\t' => 4,
+                c if c.is_control() => 0,
+                c => c.len_utf8(),
+            };
+            if visible >= m.prefix + end {
+                return m.source + i + c.len_utf8();
+            }
+        }
+        raw.len()
+    }
+
     pub(super) fn page(
         &mut self,
         prefix: Text<'static>,
@@ -87,25 +102,39 @@ impl Find {
             for line in prefix.lines {
                 text.push(line);
             }
-            let mut counts = vec![];
+            let mut matches = Vec::new();
             self.hits = 0;
             if self.terms.is_empty() {
                 for line in reader::markdown(&body(raw), markdown).lines {
                     text.push(line);
                 }
             } else {
-                counts.resize(text.starts.len(), 0);
-                for line in body(raw).lines() {
-                    let style = if line.starts_with("# ") || line.starts_with("## ") {
-                        line.to_owned().fg(MINT).bold()
+                let mut source = 0;
+                for line in raw.split_inclusive('\n') {
+                    let visible = body(line.strip_suffix('\n').unwrap_or(line));
+                    let style = if visible.starts_with("# ") || visible.starts_with("## ") {
+                        visible.fg(MINT).bold()
                     } else {
-                        line.to_owned().fg(INK)
+                        visible.fg(INK)
                     };
+                    let start = text.starts.len();
                     text.push_searchable(Line::from(style), &self.terms);
-                }
-                for (_, line) in &text.starts[counts.len()..] {
-                    self.hits += matches_in(&line.spans[0].content, &self.terms).len();
-                    counts.push(self.hits);
+                    let mut prefix = 0;
+                    for (row, (_, part)) in text.starts.iter().enumerate().skip(start) {
+                        let chunk = &part.spans[0].content;
+                        let count = search::ranges(chunk, &self.terms).len();
+                        if count > 0 {
+                            matches.push(MatchedLine {
+                                row,
+                                first: self.hits,
+                                source,
+                                prefix,
+                            });
+                            self.hits += count;
+                        }
+                        prefix += chunk.len();
+                    }
+                    source += line.len();
                 }
             }
             if text.starts.is_empty() {
@@ -114,17 +143,14 @@ impl Find {
             self.layout = Some(Document {
                 text,
                 markdown,
-                counts,
+                matches,
             });
         }
         let layout = self.layout.as_ref().unwrap();
         if self.follow && self.hits > 0 {
             self.hit = self.hit.min(self.hits - 1);
-            let row = layout.counts.partition_point(|&count| count <= self.hit);
-            let (start, line) = &layout.text.starts[row];
-            let line = &line.spans[0].content;
-            let previous = layout.counts[..row].last().copied().unwrap_or(0);
-            let end = matches_in(line, &self.terms)[self.hit - previous].end;
+            let (m, line, end) = self.active().unwrap();
+            let start = layout.text.starts[m.row].0;
             let through = wrapped_height(&Line::raw(&line[..end]), area.width);
             *scroll = (start + through).saturating_sub(usize::from(area.height).div_ceil(2));
         }
@@ -134,15 +160,15 @@ impl Find {
     }
 
     fn highlight<'a>(&self, i: usize, line: &Line<'a>) -> Line<'a> {
-        let counts = &self.layout.as_ref().unwrap().counts;
-        let at = counts[..i].last().copied().unwrap_or(0);
-        if counts[i] == at {
+        let matches = &self.layout.as_ref().unwrap().matches;
+        let Ok(found) = matches.binary_search_by_key(&i, |m| m.row) else {
             return line.clone();
-        }
+        };
+        let at = matches[found].first;
         let raw = &line.spans[0].content;
         let mut row = Line::default().style(line.spans[0].style);
         let mut pos = 0;
-        for (at, hit) in (at..).zip(matches_in(raw, &self.terms)) {
+        for (at, hit) in (at..).zip(search::ranges(raw, &self.terms)) {
             row.push_span(raw[pos..hit.start].to_owned());
             row.push_span(
                 raw[hit.clone()]
@@ -313,7 +339,7 @@ fn chunks(line: &Line, query: &[String]) -> Vec<Line<'static>> {
     let mut count = 0;
     for span in &line.spans {
         let mut start = 0;
-        let matches = matches_in(&span.content, query);
+        let matches = search::ranges(&span.content, query);
         for (i, g) in span.content.grapheme_indices(true) {
             count += 1;
             if count >= u16::MAX - u16::MAX / 4 || (count > u16::MAX / 2 && g == " ") {

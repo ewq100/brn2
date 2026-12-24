@@ -6,7 +6,7 @@ use ratatui::{
     text::Span,
 };
 use std::ops::Range;
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 #[derive(Default)]
 pub(super) struct Input {
@@ -27,29 +27,42 @@ impl Input {
     }
 
     pub fn insert(&mut self, text: &str) {
+        // Pasted text and Enter arrive with LF. Continue the note's own
+        // line ending without rewriting any existing bytes.
+        let windows;
+        let text = if text.contains('\n')
+            && !text.contains('\r')
+            && self
+                .text
+                .split_once('\n')
+                .is_some_and(|(first, _)| first.ends_with('\r'))
+        {
+            windows = text.replace('\n', "\r\n");
+            &windows
+        } else {
+            text
+        };
         self.text.insert_str(self.cursor, text);
         self.cursor += text.len();
-        // Inserting before a combining mark can join the two graphemes.
-        if self.cursor == self.text.len()
-            || (self.cursor > 0 && self.text.as_bytes()[self.cursor - 1..=self.cursor].is_ascii())
-        {
-            return;
+        // A combining mark or joiner can extend the grapheme at the
+        // insertion point. The whole buffer is available for context.
+        let mut cursor = GraphemeCursor::new(self.cursor, self.text.len(), true);
+        if !cursor.is_boundary(&self.text, 0).unwrap() {
+            self.cursor = cursor
+                .next_boundary(&self.text, 0)
+                .unwrap()
+                .unwrap_or(self.text.len());
         }
-        self.cursor = self
-            .text
-            .grapheme_indices(true)
-            .map(|(i, _)| i)
-            .find(|&i| i >= self.cursor)
-            .unwrap_or(self.text.len());
+    }
+
+    fn line_end(&self) -> usize {
+        self.cursor + self.text[self.cursor..].lines().next().map_or(0, str::len)
     }
 
     pub fn erase(&mut self, key: KeyCode) {
         let before = &self.text[..self.cursor];
         if key == Char('k') {
-            let end = self.text[self.cursor..]
-                .find('\n')
-                .map_or(self.text.len(), |i| self.cursor + i);
-            self.text.drain(self.cursor..end);
+            self.text.drain(self.cursor..self.line_end());
         } else {
             let start = if key == Char('w') {
                 before
@@ -103,7 +116,7 @@ impl Input {
                 }
             }
             Home => self.cursor = before.rfind('\n').map_or(0, |i| i + 1),
-            End => self.cursor += after.find('\n').unwrap_or(after.len()),
+            End => self.cursor = self.line_end(),
             Up | Down => {
                 let (rows, row, col) = self.visible(width, 2);
                 let target = if key == Up {
@@ -151,10 +164,13 @@ impl Input {
             .rmatch_indices('\n')
             .nth(n)
             .map_or(0, |(i, _)| i + 1);
-        let end = self.text[self.cursor..]
-            .match_indices('\n')
-            .nth(n)
-            .map_or(self.text.len(), |(i, _)| self.cursor + i);
+        let end = self.text[self.cursor..].match_indices('\n').nth(n).map_or(
+            self.text.len(),
+            |(i, _)| {
+                let newline = self.cursor + i;
+                newline - usize::from(self.text[..newline].ends_with('\r'))
+            },
+        );
         self.measure(width, start..end, usize::MAX)
     }
 
@@ -172,7 +188,8 @@ impl Input {
         for (offset, g) in text.grapheme_indices(true).chain([(text.len(), "")]) {
             let i = range.start + offset;
             let cells = cells(g);
-            let newline = g == "\n" || (g.is_empty() && range.end < self.text.len());
+            let line_break = matches!(g, "\n" | "\r\n");
+            let newline = line_break || (g.is_empty() && range.end < self.text.len());
             if !newline && (col == width || col + cells > width) {
                 rows.push(start..i);
                 start = i;
@@ -181,9 +198,9 @@ impl Input {
             if self.cursor == i {
                 cursor = (rows.len(), col.min(width - 1) as u16);
             }
-            if g == "\n" {
+            if line_break {
                 rows.push(start..i);
-                start = i + 1;
+                start = i + g.len();
                 col = 0;
             } else {
                 col += cells;
