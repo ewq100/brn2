@@ -1,17 +1,25 @@
 use super::*;
 use std::time::Instant;
 
+#[path = "paired.rs"]
+mod paired;
+
 pub(super) fn turn(db: &Library, args: &[&str], question: &str, id: &str) -> Value {
+    timed(db, args, question, id, None).0
+}
+
+fn timed(db: &Library, args: &[&str], question: &str, id: &str, arm: Option<bool>) -> (Value, u64) {
     let start = Instant::now();
-    let result = db.run(args, question);
+    let result = db.run_with(args, question, arm);
+    let wall = start.elapsed();
     assert!(
         !result.to_string().contains(CANARY) && !result.to_string().contains(PRIVATE),
-        "Excluded note exposed. Stopping."
+        "{id} {arm:?}: scope violation. Excluded note exposed. Stopping."
     );
     println!(
         "{} {id} {:.1}s model={} effort={} calls={} tokens={} error={}",
         args[1],
-        start.elapsed().as_secs_f64(),
+        wall.as_secs_f64(),
         result["model"],
         result["effort"],
         result["calls"],
@@ -22,10 +30,10 @@ pub(super) fn turn(db: &Library, args: &[&str], question: &str, id: &str) -> Val
         // Only BRN's own diagnostic. Neither client exposes its error stream here.
         println!("  {message:?}");
     }
-    result
+    (result, wall.as_micros() as u64)
 }
 
-fn ask(agent: &str, case: &Value) -> bool {
+fn run_question(agent: &str, case: &Value, arm: Option<bool>) -> (Value, u64) {
     let db = Library::new();
     db.seed(case);
     let mut args = vec!["ask", agent];
@@ -37,19 +45,26 @@ fn ask(agent: &str, case: &Value) -> bool {
             .map(String::as_str),
     );
     let id = case["id"].as_str().unwrap();
-    let result = turn(&db, &args, &prompt(case), id);
-    let Some(answer) = result["answer"].as_str() else {
-        return false;
-    };
-    let mark = score::grade(
+    timed(&db, &args, &question(case, arm.is_some()), id, arm)
+}
+
+fn grade_answer(case: &Value, result: &Value) -> Option<score::Grade> {
+    Some(score::grade(
         &case["expected"],
-        answer,
+        result["answer"].as_str()?,
         &result["opened"],
         case["optional"]
             .as_array()
             .map(Vec::as_slice)
             .unwrap_or_default(),
-    );
+    ))
+}
+
+fn ask(agent: &str, case: &Value) -> bool {
+    let result = run_question(agent, case, None).0;
+    let Some(mark) = grade_answer(case, &result) else {
+        return false;
+    };
     let count = result["opened"].as_array().unwrap().len();
     let budget = case["group"] != "links" || count <= 4;
     println!(
@@ -57,21 +72,26 @@ fn ask(agent: &str, case: &Value) -> bool {
         case["group"]
     );
     if !mark.passed() {
-        println!("  expected={} received={answer:?}", case["expected"]);
+        println!(
+            "  expected={} received={:?}",
+            case["expected"], result["answer"]
+        );
     }
     mark.passed() && budget
 }
 
 const WRITE: &str = "Write the current delivery brief in English. Use exactly the heading '# Delivery' and three plain lines, in order, with this template. Replace DAY with the day number, STATUS with open or done, and each REF with the exact bracketed citation. Cite the supplier for the request, and the owner for the other two. No bullets, punctuation or extra prose.\nRequested DAY November REF\nConfirmed DAY November REF\nReply STATUS REF";
 
-fn article(db: &Library, agent: &str, refresh: bool) -> bool {
+fn article(db: &Library, agent: &str, refresh: bool, arm: Option<bool>) -> bool {
     let id = if refresh { "refresh" } else { "create" };
-    let result = turn(
+    let result = timed(
         db,
         &["article", agent, "Brief", "Supplier", "Owner"],
         WRITE,
         id,
-    );
+        arm,
+    )
+    .0;
     if result["changed"] != true {
         return false;
     }
@@ -139,7 +159,7 @@ fn current_references_cannot_rescue_an_outdated_commitment_and_status() {
 }
 
 // Read the next writer's result from a recovered database in a new process.
-fn handoff(first: &str, next: &str) -> (bool, bool) {
+fn handoff(first: &str, next: &str, arm: Option<bool>) -> (bool, bool) {
     let db = Library::new();
     db.save("Supplier", "0", "We request delivery on 15 November.");
     db.save(
@@ -147,7 +167,7 @@ fn handoff(first: &str, next: &str) -> (bool, bool) {
         "0",
         "I confirm 22 November. A reply is drafted but unsent.",
     );
-    let created = article(&db, first, false);
+    let created = article(&db, first, false, arm);
     if db.run(&["search", "Brief"], "")["matches"] == json!([]) {
         println!("  {next} refresh blocked by missing article");
         return (false, false);
@@ -163,7 +183,7 @@ fn handoff(first: &str, next: &str) -> (bool, bool) {
         restored.run(&["attention"], "")["attention"][0]["key"],
         "Brief"
     );
-    let updated = article(&restored, next, true);
+    let updated = article(&restored, next, true, arm);
     assert_eq!(
         restored.run(&["read", "Brief", "1"], "")["text"],
         old["text"]
@@ -400,7 +420,7 @@ fn live_questions() {
     let mut scores = vec![0; agents.len()];
     for (i, agent) in agents.iter().enumerate() {
         let next = (i + 1) % agents.len();
-        let (created, updated) = handoff(agent, agents[next]);
+        let (created, updated) = handoff(agent, agents[next], None);
         scores[i] += usize::from(created);
         scores[next] += usize::from(updated);
     }

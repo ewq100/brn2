@@ -33,7 +33,7 @@ pub fn turn(
         let mut final_id = None;
         let mut interrupted = false;
         let mut calls = 0;
-        let mut tokens = Value::Null;
+        let mut usage = Value::Null;
         let mut plan = Value::Null;
         for line in BufReader::new(output).lines() {
             let msg: Value = serde_json::from_str(&line?)?;
@@ -149,9 +149,7 @@ pub fn turn(
                     final_id = None;
                     answer = p["item"]["text"].as_str().map(str::to_owned);
                 }
-                (Some("thread/tokenUsage/updated"), _) => {
-                    tokens = p["tokenUsage"]["total"]["totalTokens"].clone()
-                }
+                (Some("thread/tokenUsage/updated"), _) => usage = p["tokenUsage"]["total"].clone(),
                 (Some("turn/completed"), _) => {
                     if interrupted && p["turn"]["status"] == "interrupted" {
                         return Ok(None);
@@ -162,9 +160,9 @@ pub fn turn(
                     let answer = answer
                         .filter(|s| !s.trim().is_empty())
                         .ok_or("Missing final answer")?;
-                    return Ok(Some(
-                        json!({"agent":"codex","model":model,"effort":effort,"route":"chatgpt","plan":plan,"answer":answer,"tokens":tokens,"calls":calls}),
-                    ));
+                    let result = json!({"agent":"codex","model":model,"effort":effort,"route":"chatgpt",
+                        "plan":plan,"answer":answer,"tokens":null,"calls":calls});
+                    return Ok(Some(crate::with_usage(result, &usage)));
                 }
                 (Some(_), Some(_)) => return Err("Unexpected server request".into()),
                 _ => {}

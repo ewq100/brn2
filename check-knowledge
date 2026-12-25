@@ -24,13 +24,25 @@ esac
 usage() {
     echo 'Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit |
     --work|--changes|--memory|--pins|--trace|--lookup|--saved|--replies [codex|kiro|both] |
-    --six-months [offline|codex|kiro|both] [ID] |
+    --six-months [offline|codex|kiro|both] [ID] | --explore [offline|codex|kiro|both] |
     --visual|--refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]' >&2
     exit 2
 }
 
 client=${2-}
 case "$1" in
+    --explore)
+        [ "$#" -le 2 ] || usage
+        case "${2-offline}" in
+            offline)
+                cargo test --release --frozen --test explore
+                exec cargo test --release --frozen --test knowledge_eval -- --nocapture --exact explore::offline ;;
+            codex|kiro|both)
+                [ "$(uname -s)" = Darwin ] || { echo "Live mode requires macOS." >&2; exit 2; }
+                export BRN_EVAL_AGENT="$2"
+                exec cargo test --release --frozen --test knowledge_eval -- --ignored --nocapture --exact live::paired::live_explore ;;
+            *) usage ;;
+        esac ;;
     --six-months)
         [ "$#" -le 3 ] || usage
         client=${2-offline}

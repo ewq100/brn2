@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use unicode_normalization::UnicodeNormalization;
 
+mod explore;
+pub use explore::explore_tool;
+
 pub const READ_LIMIT: usize = 12;
 const SEARCH_LIMIT: usize = 40;
 
@@ -85,11 +88,13 @@ pub struct Coverage {
     pub pdf_text: bool,
     pub total: u64,
     pub read: BTreeSet<u64>,
+    pub excerpts: BTreeSet<u64>,
 }
 
 #[derive(Default)]
 pub struct Scope {
     notes: BTreeMap<String, Entry>,
+    pub explore_enabled: bool,
     has_pdf: bool,
     long_pdf: bool,
     // Only the whole library has change times and reverse evidence paths.
@@ -210,6 +215,20 @@ impl Scope {
             note["comparison"] = json!(q);
         }
         let revision = note["revision"].as_i64()?;
+        let backlinks = self.backlinks(db, key, revision, usize::MAX)?;
+        if !backlinks.is_empty() {
+            note["backlinks"] = json!(backlinks);
+        }
+        Some(note)
+    }
+
+    fn backlinks(
+        &self,
+        db: &Connection,
+        key: &str,
+        revision: i64,
+        limit: usize,
+    ) -> Option<Vec<String>> {
         let mut backlinks = Vec::new();
         search::visit(
             db,
@@ -217,7 +236,8 @@ impl Scope {
             Versions::Snapshot,
             None,
             |source, rev, text, _| {
-                if source != key
+                if backlinks.len() < limit
+                    && source != key
                     && self.revision(source) == Some(rev)
                     && crate::references::in_text(text)
                         .any(|(target, pin)| target == key && pin.unwrap_or(revision) == revision)
@@ -227,11 +247,8 @@ impl Scope {
             },
         )
         .ok()?;
-        if !backlinks.is_empty() {
-            backlinks.sort_unstable();
-            note["backlinks"] = json!(backlinks);
-        }
-        Some(note)
+        backlinks.sort_unstable();
+        Some(backlinks)
     }
 
     fn search(&self, db: &Connection, args: &Value) -> Option<Value> {
@@ -322,19 +339,31 @@ impl Scope {
             self.parts.remove(key);
         } else if previous.is_none() || self.parts.contains_key(key) {
             let (number, total, pdf_text) = if let Some(page) = note["page"].as_u64() {
-                (page, &note["pdf"]["pages"], true)
+                (page, note["pdf"]["pages"].as_u64().unwrap(), true)
             } else {
-                (note["part"].as_u64().unwrap(), &note["parts"], false)
+                (
+                    note["part"].as_u64().unwrap_or(1),
+                    note["parts"].as_u64().unwrap_or(1),
+                    false,
+                )
             };
-            self.parts
+            let coverage = self
+                .parts
                 .entry(key.to_owned())
                 .or_insert_with(|| Coverage {
                     pdf_text,
-                    total: total.as_u64().unwrap(),
+                    total,
                     read: BTreeSet::new(),
-                })
-                .read
-                .insert(number);
+                    excerpts: BTreeSet::new(),
+                });
+            if note["excerpt"] == true {
+                if !coverage.read.contains(&number) {
+                    coverage.excerpts.insert(number);
+                }
+            } else {
+                coverage.excerpts.remove(&number);
+                coverage.read.insert(number);
+            }
         }
     }
 
@@ -342,6 +371,7 @@ impl Scope {
         let denied = json!({"error":"unavailable"});
         match tool {
             "search" => self.search(db, args).unwrap_or(denied),
+            "explore" if self.explore_enabled => self.explore(db, args).unwrap_or(denied),
             "read" => {
                 let Some(keys) = args["keys"].as_array() else {
                     return denied;

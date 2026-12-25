@@ -398,6 +398,10 @@ impl Notes {
 
     pub fn library_tool(&self, scope: &mut Scope, tool: &str, args: &Value) -> Value {
         let mut result = scope.call_in(&self.0, tool, args);
+        // Explore has its own bounded relationships and excerpt accounting.
+        if tool != "read" {
+            return result;
+        }
         // Link a stale answer to the revisions visible when this turn began.
         // Only keys in this scope can supply a hint. It isn't an opened source.
         let Some(notes) = result.get_mut("notes").and_then(Value::as_array_mut) else {

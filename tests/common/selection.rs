@@ -4,8 +4,11 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 pub struct Selection {
-    db: Connection,
+    pub db: Connection,
     pub tools: Scope,
+    pub calls: usize,
+    pub bytes: usize,
+    pub local: std::time::Duration,
 }
 
 impl Selection {
@@ -13,6 +16,9 @@ impl Selection {
         Self {
             db: brn2::storage::initialize(Connection::open_in_memory().unwrap()).unwrap(),
             tools: Scope::default(),
+            calls: 0,
+            bytes: 0,
+            local: std::time::Duration::ZERO,
         }
     }
 
@@ -40,6 +46,11 @@ impl Selection {
     }
 
     pub fn call(&mut self, tool: &str, args: &Value) -> Value {
-        self.tools.call_in(&self.db, tool, args)
+        let start = std::time::Instant::now();
+        let reply = self.tools.call_in(&self.db, tool, args);
+        self.local += start.elapsed();
+        self.calls += 1;
+        self.bytes += reply.to_string().len();
+        reply
     }
 }

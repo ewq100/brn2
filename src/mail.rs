@@ -51,6 +51,13 @@ pub struct Related {
 // The reader and the agent choose the visible revisions independently.
 // A question may have frozen an older revision before a later import.
 pub fn related(db: &Connection, key: &str, revision: i64) -> Result<Vec<Related>> {
+    // Most turns open no mail. Avoid preparing both joins for ordinary notes.
+    if !db
+        .prepare_cached("SELECT 1 FROM mail_sources WHERE key=?1 AND revision=?2")?
+        .exists((key, revision))?
+    {
+        return Ok(Vec::new());
+    }
     db.prepare_cached(
         "SELECT reply,reply_revision,1 FROM mail_replies WHERE key=?1 AND revision=?2
          UNION ALL

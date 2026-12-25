@@ -13,6 +13,17 @@ use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+// Both comparison arms use the same search-neutral instructions. Ordinary
+// launches keep the existing instructions and tool set.
+pub fn explore_mode() -> Option<bool> {
+    match std::env::var("BRN_EXPLORE").as_deref() {
+        Ok("0") => Some(false),
+        Ok("1") => Some(true),
+        _ => None,
+    }
+}
 
 pub enum Request<'a> {
     Chat {
@@ -52,6 +63,8 @@ pub fn run(
     };
     let article = matches!(request, Request::Article(..));
     let (mut scope, mut introduction) = freeze(&db, request)?;
+    // A selected historical comparison is delivered by a full read only.
+    scope.explore_enabled = explore_mode() == Some(true) && scope.comparison.is_none();
     let attached = scope
         .comparison
         .as_ref()
@@ -86,7 +99,7 @@ pub fn run(
         let policy = if agent.name == "codex" {
             codex::BASE.len() + codex::DEVELOPER.len()
         } else {
-            kiro::PROFILE.len()
+            kiro::profile().len()
         };
         meta["brn_input_bytes"] =
             json!(prompt.len() + policy + serde_json::to_vec(&tools).unwrap().len());
@@ -95,6 +108,9 @@ pub fn run(
     let mut pages = Vec::new();
     let mut suggestion = None;
     let mut memory = None;
+    let mut local_time = std::time::Duration::ZERO;
+    let mut explorations = 0;
+    let mut repeated = 0;
     let mut result = agent.turn(dir, &prompt, tools, progress, |tool, args| {
         if tool == "remember" {
             let Some(owner) = owner.filter(|_| memory.is_none()) else {
@@ -132,10 +148,22 @@ pub fn run(
             progress.pages.store(pages.len(), Ordering::Relaxed);
             return result;
         }
+        let before = scope.opened.len();
+        let start = Instant::now();
         let result = db.library_tool(&mut scope, tool, args);
+        local_time += start.elapsed();
+        if tool == "explore" && scope.explore_enabled {
+            explorations += 1;
+            let shown = result["notes"].as_array().map_or(0, Vec::len);
+            repeated += shown - (scope.opened.len() - before);
+        }
         progress.opened.store(scope.opened.len(), Ordering::Relaxed);
         result
     })?;
+    if explore_mode().is_some() {
+        result["retrieval"] = json!({"micros":local_time.as_micros(), "explore_calls":explorations,
+            "notes":scope.opened.len()+repeated, "enabled":scope.explore_enabled});
+    }
     record_evidence(&db, scope, images, &mut result);
     if let Some(mut details) = details {
         for field in ["agent", "model", "effort", "route", "parts"] {
@@ -278,6 +306,9 @@ fn instructions(
 ) -> (String, Vec<Value>, bool) {
     let discovery = scope.through.is_some();
     let mut tools = Vec::from(scope::tools(discovery));
+    if scope.explore_enabled {
+        tools.push(scope::explore_tool());
+    }
     if chat {
         tools.push(crate::conversation::proposal_tool());
         tools.push(crate::conversation::task_tool());
@@ -302,7 +333,9 @@ fn instructions(
     if !discovery && !article {
         prompt.push_str("A stale note relied on older evidence. For current facts read relevant newer_sources available in this selection. Distinguish the old account from what you can verify now. Say when a correction is outside the selection.\n");
     }
-    if scope.count() > scope::READ_LIMIT {
+    if scope.count() > scope::READ_LIMIT && explore_mode().is_some() {
+        prompt.push_str("For focused questions locate the subject and follow relevant links and backlinks. Open only the evidence needed.\n");
+    } else if scope.count() > scope::READ_LIMIT {
         prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed.\n");
     }
     if scope.count() > 1 {
@@ -338,7 +371,7 @@ fn provenance(agent: &Agent, prompt: &str, tools: &[Value], article: bool) -> Va
     };
     let client = match agent.name {
         "codex" => json!({"base":codex::BASE,"developer":codex::DEVELOPER}),
-        _ => json!({"profile":kiro::PROFILE}),
+        _ => json!({"profile":kiro::profile()}),
     };
     let mut instructions = json!({"client":client, "evidence":prompt, "tools":tools});
     if !article {
@@ -369,8 +402,16 @@ pub fn record_evidence(db: &Notes, scope: Scope, images: bool, result: &mut Valu
         } else {
             "parts"
         };
+        if !coverage.excerpts.is_empty() {
+            record["excerpts"] = json!(coverage.excerpts);
+        }
         parts.push(record);
-        if (coverage.read.len() as u64) < total {
+        if coverage.read.is_empty() && !coverage.excerpts.is_empty() {
+            warnings.push(format!(
+                "Only an excerpt of {key}@{revision} was opened. Unread text may affect the answer."
+            ));
+            result["partial_read"] = json!(true);
+        } else if (coverage.read.len() as u64) < total {
             warnings.push(format!(
                 "Read {} of {total} {unit} of {key}@{revision}. Unread text may affect the answer.",
                 coverage.read.len()

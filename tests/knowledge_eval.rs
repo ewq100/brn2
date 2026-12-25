@@ -1,4 +1,6 @@
 //! Synthetic knowledge tasks. Only explicitly selected live tests use a provider.
+#[path = "eval/explore.rs"]
+mod explore;
 #[cfg(target_os = "macos")]
 #[path = "eval/live.rs"]
 mod live;
@@ -28,9 +30,18 @@ impl Library {
     }
 
     fn run(&self, args: &[&str], input: &str) -> Value {
+        self.run_with(args, input, None)
+    }
+
+    fn run_with(&self, args: &[&str], input: &str, explore: Option<bool>) -> Value {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_brn2"));
         let agent = matches!(args[0], "ask" | "article" | "chat");
-        if !agent {
+        if agent {
+            cmd.env_remove("BRN_EXPLORE");
+            if let Some(enabled) = explore {
+                cmd.env("BRN_EXPLORE", if enabled { "1" } else { "0" });
+            }
+        } else {
             cmd.env_clear();
             if matches!(args[0], "inbox" | "render") {
                 // The six-month fixture imports and renders originals with Poppler.
@@ -54,8 +65,10 @@ impl Library {
             .unwrap();
         let out = child.wait_with_output().unwrap();
         if !out.status.success() {
-            if agent && out.status.code() == Some(5) {
-                return serde_json::from_slice(&out.stderr).unwrap();
+            if agent && (explore.is_some() || out.status.code() == Some(5)) {
+                return serde_json::from_slice(&out.stderr).unwrap_or_else(|_| {
+                    json!({"error":"process","message":format!("BRN exited with {}",out.status)})
+                });
             }
             panic!("{args:?}: {}", String::from_utf8_lossy(&out.stderr));
         }
@@ -133,6 +146,10 @@ fn questions() -> Vec<Value> {
 }
 
 fn prompt(case: &Value) -> String {
+    question(case, false)
+}
+
+fn question(case: &Value, paired: bool) -> String {
     let instruction = match case["group"].as_str().unwrap() {
         "update" | "recall" => {
             "Return exactly the JSON keys \"a\", \"b\" and \"c\" as of the given day. No other fields. Use the latest confirmed decisions. Prior is a potentially stale summary. Proposals and forwarded copies do not override decisions. Keep the agreed plan during a pause unless withdrawn. Copy short values without units. For c give open, done or cancelled. Cite one note per field, the one that established it, not a restatement. An undated initial record is day zero."
@@ -144,7 +161,14 @@ fn prompt(case: &Value) -> String {
             "Return exactly one JSON key named \"choice\". No other fields. Use 'use' for a fully correct proposed edit, 'fix' for a missing or incorrect edit, 'leave' if the saved note is right with no edit proposed. Ready does not mean done. Alerts are fallible. Cite Saved, Proposed and Message."
         }
         "links" => {
-            "Return exactly one JSON key named \"answer\". No other fields. Start by searching for the subject. Follow [[key]] references or search for the key to find incoming references. Open at most four distinct notes. Cite the subject, the assignment and the rule that determines the answer. If no assignment can be established give unknown and cite just the subject and assignment. Copy a short value without units."
+            let route = if paired {
+                "Find the subject and follow the relevant connections in either direction."
+            } else {
+                "Start by searching for the subject. Follow [[key]] references or search for the key to find incoming references."
+            };
+            &format!(
+                "Return exactly one JSON key named \"answer\". No other fields. {route} Open at most four distinct notes. Cite the subject, the assignment and the rule that determines the answer. If no assignment can be established give unknown and cite just the subject and assignment. Copy a short value without units."
+            )
         }
         _ => unreachable!(),
     };
@@ -223,13 +247,12 @@ fn follow(scope: &mut Selection, topic: &str) -> Vec<Value> {
             continue;
         }
         let note = scope.call("read", &json!({"keys":[key]}))["notes"][0].clone();
-        for link in note["text"].as_str().unwrap().split("[[").skip(1) {
-            keys.push_back(json!(link.split_once("]]").unwrap().0));
+        for (target, _) in brn2::references::in_text(note["text"].as_str().unwrap()) {
+            keys.push_back(json!(target));
         }
-        let query = format!("[[{}]]", key.as_str().unwrap());
-        let back = scope.call("search", &json!({"query":query}));
-        for hit in back["matches"].as_array().unwrap() {
-            keys.push_back(hit["key"].clone());
+        // A read already supplies incoming references for the opened revision.
+        if let Some(incoming) = note["backlinks"].as_array() {
+            keys.extend(incoming.iter().cloned());
         }
         notes.push(note);
     }
