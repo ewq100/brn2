@@ -8,6 +8,8 @@ Run from the repository root after the first `./check`.
 | --- | --- | ---: |
 | `./check-knowledge` | All offline tests, plus PDF extraction and rendering when Poppler is available | 0 |
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
+| `./check-knowledge --explore` | [Compare linked retrieval](EXPLORE.md) locally on 20 questions and check boundaries | 0 |
+| `./check-knowledge --explore both` | Paired comparison with both providers, including article handoffs | 360 |
 | `./check-knowledge --six-months` | Rehearse the [June–November archive](months/README.md) locally on macOS with Poppler | 0 |
 | `./check-knowledge --six-months codex` | Ask 200 questions as one library grows, including 100 follow-ups. Substitute `kiro` or `both` for independent runs | 200 per client |
 | `./check-knowledge --north-pier` | Follow a question across both clients and a corrected source | 4 |

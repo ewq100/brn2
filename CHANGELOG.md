@@ -27,6 +27,9 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
 
 ### Personal memory
 
+- The optional [linked evidence experiment](tests/eval/EXPLORE.md) opens a
+  subject, connecting records and possible corrections in one bounded call.
+  It stays off by default pending a live comparison.
 - Saved Library chats can remember one short statement in your own
   words during the answer. Open **Remembered** to inspect the revision.
   Use **Actions → Memories** or `brn2 memory` to review and withdraw facts.

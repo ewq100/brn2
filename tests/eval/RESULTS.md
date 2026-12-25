@@ -6,6 +6,9 @@ also completed both article handoffs in the second run. Review important
 answers against the saved evidence. The runs reuse the same fictional
 records, so these scores cannot predict error rates on a personal library.
 
+The [linked evidence experiment](EXPLORE.md) has a separate offline
+comparison. Live measurements for that experiment are still pending.
+
 ## What if a note changes while the owner writes?
 
 In the terminal we searched 91 fictional receipts, picked one with two

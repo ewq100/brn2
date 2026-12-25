@@ -1262,6 +1262,21 @@ decisions and dates in other formats. A manual edit protects
 that revision against automatic replacement. Copilot and Antigravity remain
 handoff experiments.
 
+### Try linked evidence
+
+On macOS, launch `BRN_EXPLORE=1 brn2 tui` to let the agent look up a
+subject and follow two links in one call. For example, it could open a
+handbook entry, the schedule it cites and an email changing that schedule.
+Ordinary search and reading stay available. Close BRN and start it
+normally to return to the default tools.
+
+The agent gets at most four passages, with a combined response limit of
+8 KiB. Each passage identifies the record, version and connection. An
+excerpt still needs a full read to establish coverage. A reply can be an
+acknowledgement. Check the wording before treating it as a correction.
+The [comparison](tests/eval/EXPLORE.md) explains what has been verified
+offline and what still needs testing with each client.
+
 ### Check an article
 
 Press **Esc** after a saved answer to return to the article. Press **F**

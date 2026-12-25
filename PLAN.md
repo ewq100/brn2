@@ -371,6 +371,12 @@ then commits the note and conversation together. New chats receive short
 title hints. Keep the initial BRN context below 16 KiB excluding owner
 input, and measure it separately from later evidence reads.
 
+For [issue #1](https://github.com/ewq100/brn2/issues/1), keep the optional
+linked read behind `BRN_EXPLORE=1`. The [paired comparison](tests/eval/EXPLORE.md)
+checks which evidence reaches each client, calls, latency, usage and
+strict citation accuracy. Leave the default alone until there is a measured
+benefit on live questions. Preserve the current selection at every step.
+
 The [six-month evaluation](tests/eval/months/README.md) awaits its first
 run. Its 200 questions include 100 follow-ups, cross-chat recall,
 corrections, withdrawal, temporary turns and a recovery. Report lost
