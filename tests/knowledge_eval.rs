@@ -48,6 +48,10 @@ impl Library {
                 cmd.env("PATH", std::env::var_os("PATH").unwrap_or_default());
             }
         }
+        self.execute(cmd, args, input, explore.is_some())
+    }
+
+    fn execute(&self, mut cmd: Command, args: &[&str], input: &str, paired: bool) -> Value {
         let mut child = cmd
             .current_dir(self.0.path())
             .args(["--data-dir", "."])
@@ -65,7 +69,9 @@ impl Library {
             .unwrap();
         let out = child.wait_with_output().unwrap();
         if !out.status.success() {
-            if agent && (explore.is_some() || out.status.code() == Some(5)) {
+            if matches!(args[0], "ask" | "article" | "chat")
+                && (paired || out.status.code() == Some(5))
+            {
                 return serde_json::from_slice(&out.stderr).unwrap_or_else(|_| {
                     json!({"error":"process","message":format!("BRN exited with {}",out.status)})
                 });

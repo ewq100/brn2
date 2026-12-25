@@ -38,8 +38,10 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
   dependent summaries and their originating turns from future agent context.
 - Fresh chats start with a bounded list of names. The client opens
   relevant records on demand. Chat metadata records input size in bytes.
-- The separate [six-month evaluation](tests/eval/months/README.md)
-  now has 200 questions per client. No scores have been recorded.
+- The [six-month evaluation](tests/eval/months/README.md) now schedules
+  250 turns per client. It checks memory across 200 questions, grades 30
+  article tasks and adds 20 reads to test whether the guides help.
+  No live scores have been recorded.
 
 - Paste into an empty library and click **Create note** to review and save
   locally. In a conversation, use **Save as note** before sending or

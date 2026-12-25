@@ -676,9 +676,17 @@ pub(super) fn inspect(db: &Library, month: u8) {
         }
         9 => {
             let attention = db.run(&["attention"], "");
-            assert_eq!(attention["attention"][0]["key"], "Island handbook");
-            assert_eq!(attention["attention"][1]["review_first"], "Island handbook");
-            assert_eq!(attention["attention"][1]["key"], "Crew card");
+            // Other generated pages can also be waiting for a refresh.
+            let island: Vec<_> = attention["attention"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["key"] == "Island handbook" || r["key"] == "Crew card")
+                .collect();
+            assert_eq!(island.len(), 2);
+            assert_eq!(island[0]["key"], "Island handbook");
+            assert_eq!(island[1]["review_first"], "Island handbook");
+            assert_eq!(island[1]["key"], "Crew card");
             for (revision, time) in [("1", "20:40"), ("2", "20:10")] {
                 let note = db.run(&["read", "pdf-791bd1d7", revision], "");
                 assert!(note["text"].as_str().unwrap().contains(time));

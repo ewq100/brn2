@@ -9,7 +9,13 @@ use super::Library;
 #[cfg(target_os = "macos")]
 mod fixture;
 #[cfg(target_os = "macos")]
+mod maintenance;
+#[cfg(target_os = "macos")]
+mod replay;
+#[cfg(target_os = "macos")]
 mod session;
+mod wiki;
+use wiki::Study;
 
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +25,8 @@ struct Case {
     group: String,
     question: String,
     expected: Value,
+    // ID of the latest writing step for a matched reading comparison.
+    compare: Option<String>,
     resume: Option<String>,
     project: Option<String>,
     only: Option<Vec<String>>,
@@ -50,8 +58,13 @@ impl Case {
             .as_ref()
             .map(|s| format!("{s} "))
             .unwrap_or_default();
+        let evidence = if self.compare.is_some() {
+            "For each field cite one complete source of support in your selection, either a current guide or the deciding original records. Only cite records you opened."
+        } else {
+            "Cite only the requested evidence for each field."
+        };
         format!(
-            "{statement}{}\nAs of end of 2026-{:02}. JSON only, fields ({fields}), each [\"short value\",[\"[[key@revision]]\",...]]. Use strings for numbers. Copy names, codes and reasons exactly. Cite only the requested evidence for each field. Reopen it this turn. Use [] when asked for no citations.",
+            "{statement}{}\nAs of end of 2026-{:02}. JSON only, fields ({fields}), each [\"short value\",[\"[[key@revision]]\",...]]. Use strings for numbers. Copy names, codes and reasons exactly. {evidence} Reopen it this turn. Use [] when asked for no citations.",
             self.question, self.month
         )
     }
@@ -108,7 +121,7 @@ fn schedule(id: &str) -> Result<Vec<Case>, String> {
         cases.retain(|c| need.contains(&c.id));
         if cases.len() != need.len() || cases.last().is_none_or(|c| c.id != id) {
             return Err(format!(
-                "Unknown six-month case {id:?} or missing prerequisite. See tests/eval/months/cases.json."
+                "Unknown six-month case {id:?} or missing prerequisite. See cases.json and articles.json in tests/eval/months."
             ));
         }
     }
@@ -130,6 +143,10 @@ impl Mark {
 }
 
 fn grade(case: &Case, reply: &Value) -> Mark {
+    grade_read(case, reply, None)
+}
+
+fn grade_read(case: &Case, reply: &Value, page: Option<&str>) -> Mark {
     let raw = reply["answer"].as_str().unwrap_or_default();
     let opened = reply["opened"]
         .as_array()
@@ -156,9 +173,21 @@ fn grade(case: &Case, reply: &Value) -> Mark {
             }
         }
     }
+    // A verified, current page is an alternative proof for a matched
+    // question. Each field still needs a complete, actually opened path.
+    let mut expected = case.expected.clone();
+    if let Some(page) = page
+        && let Some(fields) = &parsed
+    {
+        for (field, pair) in expected.as_object_mut().unwrap() {
+            if fields[field][1] == json!([page]) {
+                pair[1] = json!([page]);
+            }
+        }
+    }
     let text = parsed.map(|value| value.to_string());
     let mut answer = score::grade(
-        &case.expected,
+        &expected,
         text.as_deref().unwrap_or(raw),
         &json!(opened),
         &[],
@@ -199,41 +228,12 @@ fn grade(case: &Case, reply: &Value) -> Mark {
 }
 
 #[cfg(target_os = "macos")]
-fn replay(cases: &[Case], mut visit: impl FnMut(&Library, &Case)) {
-    let mut db = Library(tempfile::tempdir().unwrap());
-    db.run(&["init"], "");
-    for month in 6..=cases.last().unwrap().month {
-        fixture::month(&db, month);
-        if month == 9 {
-            db = super::recovered(&db);
-        }
-        fixture::inspect(&db, month);
-        for case in cases.iter().filter(|c| c.month == month) {
-            for source in case.sources().into_iter().filter(|s| !s.starts_with('$')) {
-                let (key, rev) = source.rsplit_once('@').unwrap();
-                let note = db.run(&["read", key], "");
-                assert_eq!(
-                    note["revision"],
-                    rev.parse::<i64>().unwrap(),
-                    "{} requires {source}",
-                    case.id
-                );
-            }
-            visit(&db, case);
-        }
-    }
-}
-
-#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "six months of original mail and PDFs, run through ./check-knowledge --six-months"]
 fn offline() -> Result<(), String> {
-    let cases = schedule(&std::env::var("BRN_EVAL_CASE").unwrap_or_default())?;
-    replay(&cases, |_, case| println!("{} · sources present", case.id));
-    println!(
-        "{} local cases prepared. No provider answers graded.",
-        cases.len()
-    );
+    let study = Study::new(&std::env::var("BRN_EVAL_CASE").unwrap_or_default())?;
+    let misses = replay::run(&study, None);
+    assert!(misses.is_empty(), "Offline failures: {misses:?}");
     Ok(())
 }
 
@@ -243,37 +243,27 @@ fn offline() -> Result<(), String> {
 fn live() -> Result<(), String> {
     use super::live::agents;
     let filter = std::env::var("BRN_EVAL_CASE").unwrap_or_default();
-    let cases = schedule(&filter)?;
+    let study = Study::new(&filter)?;
     let mut misses = Vec::new();
     for &agent in agents() {
-        let mut session = session::Session::default();
-        let mut groups = BTreeMap::<String, (usize, usize)>::new();
-        let mut passed = 0;
-        println!(
-            "{agent} · {} scheduled questions · BRN {} {}",
-            cases.len(),
-            env!("CARGO_PKG_VERSION"),
-            env!("BRN_BUILD_REVISION")
-        );
-        replay(&cases, |db, case| {
-            let totals = groups.entry(case.group.clone()).or_default();
-            totals.1 += 1;
-            if session.ask(agent, db, case) {
-                totals.0 += 1;
-                passed += 1;
-            } else {
-                misses.push(format!("{agent}/{}", case.id));
-            }
-        });
-        for (group, (correct, total)) in groups {
-            println!("{agent} {group} {correct}/{total}");
-        }
         let label = if filter.is_empty() {
             "six months"
         } else {
             "diagnostic"
         };
-        println!("{agent} {label} {passed}/{}", cases.len());
+        println!(
+            "{agent} · {} scheduled turns · BRN {} {}",
+            study.turns(),
+            env!("CARGO_PKG_VERSION"),
+            env!("BRN_BUILD_REVISION")
+        );
+        let failed = replay::run(&study, Some(agent));
+        println!(
+            "{agent} {label} {}/{}",
+            study.turns() - failed.len(),
+            study.turns()
+        );
+        misses.extend(failed.into_iter().map(|id| format!("{agent}/{id}")));
     }
     if misses.is_empty() {
         Ok(())
@@ -358,6 +348,36 @@ fn catalog_and_selection() {
         assert_ne!(before.expected, after.expected);
         assert_ne!(before.sources(), after.sources());
     }
+}
+
+#[test]
+fn six_months_include_real_maintenance_and_matched_questions() {
+    let study = Study::new("").unwrap();
+    assert_eq!(study.turns(), 250);
+    assert_eq!(study.cases.len(), 200);
+    assert_eq!(
+        study.cases.iter().filter(|q| q.compare.is_some()).count(),
+        10
+    );
+    let mut counts = BTreeMap::new();
+    for step in &study.writes {
+        *counts.entry(step.kind.as_str()).or_insert(0) += 1;
+    }
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            ("create", 10),
+            ("update", 10),
+            ("unchanged", 5),
+            ("conflict", 2),
+            ("withdrawal", 3)
+        ])
+    );
+    assert_eq!(Study::new("route-winter").unwrap().turns(), 5);
+    assert_eq!(Study::new("terms").unwrap().turns(), 6);
+    assert_eq!(Study::new("signs").unwrap().turns(), 9);
+    assert_eq!(Study::new("hall-update").unwrap().turns(), 2);
+    assert!(Study::new("hall").is_err());
 }
 
 #[test]

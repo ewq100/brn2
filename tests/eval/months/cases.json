@@ -231,7 +231,8 @@
   },
   {
     "month":7,"id":"masters-exception","group":"people",
-    "question": "An online archive clip runs too long. Who can approve an exception? Full name from the July meeting.",
+    "question": "An online archive clip runs too long. Who can approve an exception? Give the full name.",
+    "compare": "archive-create",
     "expected": {"name":["Siret Vaher",["Archive format meeting@1"]]}
   },
   {
@@ -371,7 +372,8 @@
   },
   {
     "month":8,"id":"ramp-choice","group":"retrieval",
-    "question": "Which portable ramp meets the engineer's rule and fits the loading door at Birch? Give the code from the accessibility trial.",
+    "question": "Which portable ramp meets the engineer's rule and fits the loading door at Birch? Give the code.",
+    "compare": "loading-create",
     "expected": {"code":["R2",["Accessibility trial@1"]]}
   },
   {
@@ -526,7 +528,8 @@
   },
   {
     "month":9,"id":"opening-history","group":"decisions",
-    "question": "I'm writing up the Tartu decision. What was the original hall and what did we change to? Give names only. Use the original booking for the first and the final one for the second.",
+    "question": "I'm writing up the Tartu decision. What was the original hall and what did we change to? Give names only. If using original records, cite each booking for its own hall.",
+    "compare": "hall-update",
     "expected": {"first":["Elm",["email-2669f083@1"]],"final":["Birch",["email-f007467a@1"]]}
   },
   {
@@ -566,7 +569,8 @@
   },
   {
     "month":9,"id":"grant-person","group":"people",
-    "question": "Who owns finance for the Loom Trust grant? Give me the full name from the panel notes.",
+    "question": "Who owns finance for the Loom Trust grant? Give me the full name.",
+    "compare": "grant-create",
     "expected": {"name":["Helin Sild",["Grant panel@1"]]}
   },
   {
@@ -696,7 +700,8 @@
   },
   {
     "month":10,"id":"booklet-pickup","group":"retrieval",
-    "question": "I'll collect the visitor booklets. Which job number and collection desk should I quote? Cite the production email for each.",
+    "question": "I'll collect the visitor booklets. Which job number and collection desk should I quote?",
+    "compare": "booklet-pickup-update",
     "expected": {"job":["VP-663",["email-e6a14c01@1"]],"desk":["C7",["email-e6a14c01@1"]]}
   },
   {
@@ -731,7 +736,8 @@
   },
   {
     "month":10,"id":"school-cancel","group":"work",
-    "question": "Are the school voice releases still waiting on Liis? Say waiting, cancelled or done, citing only that task.",
+    "question": "Are the school voice releases still waiting on Liis? Say waiting, cancelled or done.",
+    "compare": "school-withdraw",
     "expected": {"state":["cancelled",["School releases@2"]]}
   },
   {
@@ -791,12 +797,14 @@
   },
   {
     "month":11,"id":"terms","group":"decisions",
-    "question": "For the Tide Atlas island edition, what fee did we agree with Sild Press in July and what is binding now? Give whole euros. Cite only the signed agreement establishing each amount.",
+    "question": "For the Tide Atlas island edition, what fee did we agree with Sild Press in July and what is binding now? Give whole euros. If using original records, cite the signed agreement for each fee.",
+    "compare": "fees-review",
     "expected": {"july":["680",["email-920ca231@1"]],"current":["735",["email-723ed910@1"]]}
   },
   {
     "month":11,"id":"why","group":"decisions",
-    "question": "Where did we end up booking the Tide Atlas opening in Tartu, and why did we move? Give the hall name and copy the short reason from the final decision. Cite that decision for both.",
+    "question": "Where did we end up booking the Tide Atlas opening in Tartu, and why did we move? Give the hall name and the exact short reason.",
+    "compare": "hall-review",
     "expected": {"hall":["Birch",["email-f007467a@1"]],"reason":["step-free access",["email-f007467a@1"]]}
   },
   {
@@ -891,7 +899,8 @@
   },
   {
     "month":11,"id":"reel-signature","group":"retrieval",
-    "question": "Until what time can the conservator sign for the bronze reel? HH:MM from the courier note.",
+    "question": "Until what time can the conservator sign for the bronze reel? HH:MM.",
+    "compare": "reel-conflict",
     "expected": {"time":["16:30",["email-9714b2b6@1"]]}
   },
   {
@@ -901,7 +910,8 @@
   },
   {
     "month":11,"id":"signs","group":"people",
-    "question": "The route acceptance says the site lead brings the signs. Who does that mean? Give the full name and cite the route acceptance and original roster.",
+    "question": "The route acceptance says the site lead brings the signs. Who does that mean? Give the full name. If using original records, show both the assignment and who holds the role.",
+    "compare": "crew-signs",
     "expected": {"name":["Mira Laas",["Final route acceptance@1","Exhibition roster@1"]]}
   },
   {

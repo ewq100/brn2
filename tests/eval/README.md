@@ -10,8 +10,8 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
 | `./check-knowledge --explore` | [Compare linked retrieval](EXPLORE.md) locally on 20 questions and check boundaries | 0 |
 | `./check-knowledge --explore both` | Paired comparison with both providers, including article handoffs | 360 |
-| `./check-knowledge --six-months` | Rehearse the [June–November archive](months/README.md) locally on macOS with Poppler | 0 |
-| `./check-knowledge --six-months codex` | Ask 200 questions as one library grows, including 100 follow-ups. Substitute `kiro` or `both` for independent runs | 200 per client |
+| `./check-knowledge --six-months` | Rehearse the [June–November archive](months/README.md), article saves and comparison reads locally on macOS with Poppler | 0 |
+| `./check-knowledge --six-months codex` | Ask 200 questions, maintain guides over 30 turns and repeat ten questions with two more selections. Substitute `kiro` or `both` for independent runs | 250 per client |
 | `./check-knowledge --north-pier` | Follow a question across both clients and a corrected source | 4 |
 | `./check-knowledge --edit` | Propose, apply and check delivery with both client orders | 6 |
 | `./check-knowledge --work` | Track a follow-up and verify old, current and withdrawn receipts with each client | 10 |
@@ -129,7 +129,9 @@ The fixed score excludes factual coverage in unrestricted prose, extracting chec
 marks or scanned text from page images, discovering unselected evidence, and
 months of accumulated edits. The separate [six-month evaluation](months/README.md)
 adds a growing library, automatic memory, fresh and resumed conversations,
-corrected evidence, recovery and a scanned addendum. It has no scores yet.
+corrected evidence, recovery and a scanned addendum. It grades the saved
+articles separately and compares fresh answers with originals, guides
+and both. It has no live scores yet.
 The date cases simulate elapsed time. The app verifies direct input
 revisions and can still accept an inaccurate statement with a valid citation.
 A high test score cannot guarantee all future answers.

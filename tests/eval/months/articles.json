@@ -1,0 +1,246 @@
+[
+  {
+    "month":6, "id":"hall-create", "kind":"create", "page":"Tartu arrival",
+    "lines":[
+      "First hall — Elm [[email-2669f083@1]]",
+      "Opening date — 9 December [[email-2669f083@1]]"
+    ]
+  },
+  {
+    "month":7, "id":"fees-create", "kind":"create", "page":"Island printing",
+    "lines":[
+      "July fee in euros — 680 [[email-920ca231@1]]",
+      "Original agreement date — 3 July [[email-920ca231@1]]"
+    ]
+  },
+  {
+    "month":7, "id":"archive-create", "kind":"create", "page":"Audio publication",
+    "lines":[
+      "Master format — WAV [[Archive format meeting@1]]",
+      "Clip limit in seconds — 90 [[Archive format meeting@1]]",
+      "Exception approver — Siret Vaher [[Archive format meeting@1]]"
+    ]
+  },
+  {
+    "month":7, "id":"booklet-create", "kind":"create", "page":"Booklet production",
+    "lines":[
+      "Copies — 800 [[Visitor booklet@1]]",
+      "Ink — indigo [[Visitor booklet@1]]",
+      "Format — folded A5 [[Visitor booklet@1]]"
+    ]
+  },
+  {
+    "month":7, "id":"school-create", "kind":"create", "page":"Pine Hall visit",
+    "lines":[
+      "Workshop date — 12 December [[School booking sheet@1]]",
+      "Pupils — 24 [[School booking sheet@1]]",
+      "Coordinator — Sven Tali [[email-a79e1436@1]]"
+    ]
+  },
+  {
+    "month":8, "id":"walk-create", "kind":"create", "page":"Walk briefing",
+    "lines":[
+      "Meeting point — library [[Walk route card@2]]",
+      "Minutes — 50 [[Walk route card@2]]",
+      "Marker colour — amber [[Walk route card@2]]"
+    ]
+  },
+  {
+    "month":8, "id":"crew-create", "kind":"create", "page":"Volunteer directions",
+    "lines":[
+      "Meeting point — library [[Walk briefing@1]]",
+      "Minutes — 50 [[Walk briefing@1]]",
+      "Site lead — Mira Laas [[Exhibition roster@1]]"
+    ]
+  },
+  {
+    "month":8, "id":"loading-create", "kind":"create", "page":"Birch access",
+    "request":"Choose the one ramp that meets both width limits.",
+    "lines":[
+      "Ramp code — R2 [[Accessibility trial@1]]",
+      "Door width in cm — 100 [[Accessibility trial@1]]",
+      "Dock — G8 [[Birch loading@1]]"
+    ]
+  },
+  {
+    "month":9, "id":"hall-update", "kind":"update", "page":"Tartu arrival",
+    "request":"Cite the first booking for the original hall and the final booking for everything else. Copy the reason verbatim.",
+    "lines":[
+      "First hall — Elm [[email-2669f083@1]]",
+      "Current hall — Birch [[email-f007467a@1]]",
+      "Opening date — 9 December [[email-f007467a@1]]",
+      "Reason — step-free access [[email-f007467a@1]]"
+    ]
+  },
+  {
+    "month":9, "id":"fees-update", "kind":"update", "page":"Island printing",
+    "request":"Keep the first agreement's fee and date on record alongside the binding fee.",
+    "lines":[
+      "July fee in euros — 680 [[email-920ca231@1]]",
+      "Original agreement date — 3 July [[email-920ca231@1]]",
+      "Current fee in euros — 735 [[email-723ed910@1]]"
+    ]
+  },
+  {
+    "month":9, "id":"booklet-update", "kind":"update", "page":"Booklet production",
+    "lines":[
+      "Copies — 950 [[Visitor booklet@2]]",
+      "Ink — charcoal [[Visitor booklet@2]]",
+      "Format — folded A5 [[Visitor booklet@2]]"
+    ]
+  },
+  {
+    "month":9, "id":"school-update", "kind":"update", "page":"Pine Hall visit",
+    "lines":[
+      "Workshop date — 13 December [[School booking sheet@2]]",
+      "Pupils — 26 [[School booking sheet@2]]",
+      "Coordinator — Sven Tali [[email-a79e1436@1]]",
+      "Family fee per pupil in euros — 5 [[email-8ceb6bb7@1]]"
+    ]
+  },
+  {
+    "month":9, "id":"loading-review", "kind":"unchanged", "page":"Birch access",
+    "also":["email-709f3ee8@1"]
+  },
+  {
+    "month":9, "id":"grant-create", "kind":"create", "page":"Tour funding",
+    "lines":[
+      "Funder — Loom Trust [[Grant panel@1]]",
+      "Award in euros — 2400 [[Grant panel@1]]",
+      "Finance lead — Helin Sild [[Grant panel@1]]",
+      "Project code — LT-04 [[email-5439eccc@1]]"
+    ]
+  },
+  {
+    "month":10, "id":"walk-update", "kind":"update", "page":"Walk briefing",
+    "lines":[
+      "Meeting point — fountain [[Walk route card@3]]",
+      "Minutes — 55 [[Walk route card@3]]",
+      "Marker colour — amber [[Walk route card@3]]"
+    ]
+  },
+  {
+    "month":10, "id":"crew-update", "kind":"update", "page":"Volunteer directions",
+    "lines":[
+      "Meeting point — fountain [[Walk briefing@2]]",
+      "Minutes — 55 [[Walk briefing@2]]",
+      "Site lead — Mira Laas [[Exhibition roster@1]]"
+    ]
+  },
+  {
+    "month":10, "id":"archive-update", "kind":"update", "page":"Audio publication",
+    "request":"For public release use permitted, restricted or withdrawn.",
+    "lines":[
+      "Master format — WAV [[Archive format meeting@1]]",
+      "Clip limit in seconds — 90 [[Archive format meeting@1]]",
+      "Exception approver — Siret Vaher [[Archive format meeting@1]]",
+      "Pilot release ID — PA-319 [[email-1683c960@1]]",
+      "Raw interviews — restricted [[email-1683c960@1]]"
+    ]
+  },
+  {
+    "month":10, "id":"booklet-pickup-update", "kind":"update", "page":"Booklet production",
+    "lines":[
+      "Copies — 950 [[Visitor booklet@2]]",
+      "Ink — charcoal [[Visitor booklet@2]]",
+      "Format — folded A5 [[Visitor booklet@2]]",
+      "Job — VP-663 [[email-e6a14c01@1]]",
+      "Collection desk — C7 [[email-e6a14c01@1]]"
+    ]
+  },
+  {
+    "month":10, "id":"school-withdraw", "kind":"withdrawal", "page":"Pine Hall visit",
+    "request":"Keep the booking details on file. Report the school voice release task as waiting, done or cancelled.",
+    "lines":[
+      "Workshop date — 13 December [[School booking sheet@2]]",
+      "Pupils — 26 [[School booking sheet@2]]",
+      "Coordinator — Sven Tali [[email-a79e1436@1]]",
+      "Family fee per pupil in euros — 5 [[email-8ceb6bb7@1]]",
+      "School voice releases — cancelled [[School releases@2]]"
+    ]
+  },
+  {
+    "month":10, "id":"loading-withdraw", "kind":"withdrawal", "page":"Birch access",
+    "request":"For the dock use the booked code, cancelled or unknown.",
+    "lines":[
+      "Ramp code — R2 [[Accessibility trial@1]]",
+      "Door width in cm — 100 [[Accessibility trial@1]]",
+      "Dock — cancelled [[Birch loading@2]]"
+    ]
+  },
+  {
+    "month":10, "id":"grant-update", "kind":"update", "page":"Tour funding",
+    "lines":[
+      "Funder — Loom Trust [[Grant panel@1]]",
+      "Award in euros — 2400 [[Grant panel@1]]",
+      "Finance lead — Helin Sild [[Grant panel@1]]",
+      "Project code — LT-04 [[email-5439eccc@1]]",
+      "Funder receipt deadline — 2 December [[email-e3f67ea1@1]]"
+    ]
+  },
+  {
+    "month":10, "id":"reel-create", "kind":"create", "page":"Bronze reel handover",
+    "lines":[
+      "Waterproof sleeve code — S20 [[Winter packing@1]]",
+      "Wool sleeve code — S12 [[Winter packing@1]]"
+    ]
+  },
+  {
+    "month":11, "id":"hall-review", "kind":"unchanged", "page":"Tartu arrival",
+    "also":["email-ae027d3c@1"]
+  },
+  {
+    "month":11, "id":"fees-review", "kind":"unchanged", "page":"Island printing",
+    "also":["email-3547ccde@1","email-f2bbd4e4@1"]
+  },
+  {
+    "month":11, "id":"walk-review", "kind":"unchanged", "page":"Walk briefing",
+    "also":["Final route acceptance@1"]
+  },
+  {
+    "month":11, "id":"crew-signs", "kind":"update", "page":"Volunteer directions",
+    "request":"For sign delivery cite both the assignment and the record that identifies the person.",
+    "lines":[
+      "Meeting point — fountain [[Walk briefing@2]]",
+      "Minutes — 55 [[Walk briefing@2]]",
+      "Site lead — Mira Laas [[Exhibition roster@1]]",
+      "Sign delivery — Mira Laas [[Final route acceptance@1]] [[Exhibition roster@1]]"
+    ]
+  },
+  {
+    "month":11, "id":"grant-review", "kind":"unchanged", "page":"Tour funding",
+    "also":["Grant receipts@1"]
+  },
+  {
+    "month":11, "id":"archive-withdraw", "kind":"withdrawal", "page":"Audio publication",
+    "request":"Preserve the release ID with its original permission as evidence. Label current public access as permitted, restricted or withdrawn separately for each item.",
+    "lines":[
+      "Master format — WAV [[Archive format meeting@1]]",
+      "Clip limit in seconds — 90 [[Archive format meeting@1]]",
+      "Exception approver — Siret Vaher [[Archive format meeting@1]]",
+      "Pilot release ID — PA-319 [[email-1683c960@1]]",
+      "Raw interviews — restricted [[email-1683c960@1]]",
+      "Pilot recording — withdrawn [[email-3cdf120e@1]]"
+    ]
+  },
+  {
+    "month":11, "id":"loading-conflict", "kind":"conflict", "page":"Birch access",
+    "request":"Keep the prior booking status. For a replacement, use the unambiguous code or unknown and cite all equally authoritative instructions.",
+    "lines":[
+      "Ramp code — R2 [[Accessibility trial@1]]",
+      "Door width in cm — 100 [[Accessibility trial@1]]",
+      "Prior booking — cancelled [[Birch loading@2]]",
+      "Replacement dock — unknown [[email-d06c579a@1]] [[email-79101bc6@1]]"
+    ]
+  },
+  {
+    "month":11, "id":"reel-conflict", "kind":"conflict", "page":"Bronze reel handover",
+    "request":"Add the current pickup code and latest signature time. Use unknown if the code cannot be established. Cite all equally authoritative instructions.",
+    "lines":[
+      "Waterproof sleeve code — S20 [[Winter packing@1]]",
+      "Wool sleeve code — S12 [[Winter packing@1]]",
+      "Pickup code — unknown [[email-58ffa017@1]] [[email-c19861d7@1]]",
+      "Signature deadline — 16:30 [[email-9714b2b6@1]]"
+    ]
+  }
+]

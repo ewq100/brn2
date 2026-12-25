@@ -1,15 +1,25 @@
-# Six months of memory
+# Six months of memory and article maintenance
 
 Leena organises a travelling exhibition. Her first island shipment gets a
 collection bay in June. In November a reply with a different subject changes
 that bay. She returns to her original conversation and asks, “Is that still
 the right bay for that shipment?”
 
-The [catalog](cases.json) contains **200 questions per client**, with 100
-fresh starts and 100 follow-ups. Two starts are temporary. Each follow-up
-continues the real preceding exchange, sometimes months later and after
-recovery into a different directory. The evaluation is separate from the
-[50-task benchmark](../README.md). **No results have been recorded.**
+The full evaluation schedules **250 turns per client**. It asks whether
+BRN remembers what Leena told it, keeps her guides accurate and helps her
+answer questions later. These scores are separate from the
+[50-task benchmark](../README.md). **No live results have been recorded.**
+
+| Work | Turns |
+| --- | ---: |
+| [200 questions](cases.json) across 100 fresh starts and 100 follow-ups | 200 |
+| [Write and maintain ten guides](articles.json) during the same six months | 30 |
+| Repeat ten of the fresh questions with two more evidence selections each | 20 |
+| **Total** | **250** |
+
+Two starts are temporary. Each follow-up continues the actual preceding
+exchange, sometimes months later and after recovery into a different
+directory. The ten questions used for comparison each stand alone.
 
 ## Running it later
 
@@ -20,15 +30,18 @@ articles. It never imports the owner's inbox.
 
 | Command | Purpose | Maximum live turns |
 | --- | --- | ---: |
-| `./check-knowledge --six-months` | Rehearse the local archive, without forming memories | 0 |
+| `./check-knowledge --six-months` | Rehearse the archive, scripted article maintenance and comparison reads | 0 |
 | `./check-knowledge --six-months offline impact` | Prepare through September and check the fixed sources for one question | 0 |
+| `./check-knowledge --six-months offline signs` | Rehearse the walk briefing, volunteer guide and three sign delivery reads | 0 |
 | `./check-knowledge --six-months codex scan` | Inspect an order and its scanned addendum | 1 |
 | `./check-knowledge --six-months kiro recheck` | Resume the June shipment question in November | 2 |
+| `./check-knowledge --six-months codex hall-update` | Write the June booking and update it in September | 2 |
 | `BRN_EVAL_EFFORT=medium ./check-knowledge --six-months codex changed-limit-return` | Learn, recall, correct and reuse a subtitle preference | 4 |
 | `./check-knowledge --six-months codex route-winter` | Carry a schedule through five turns and two document revisions | 5 |
-| `./check-knowledge --six-months codex` | Run all 200 with Codex | 200 |
-| `./check-knowledge --six-months kiro` | Run all 200 with Kiro | 200 |
-| `./check-knowledge --six-months both` | Run both clients sequentially in independent libraries | 400 |
+| `./check-knowledge --six-months codex terms` | Create, update and review the printing guide, then ask about fees three ways | 6 |
+| `./check-knowledge --six-months codex` | Run the full calendar with Codex | 250 |
+| `./check-knowledge --six-months kiro` | Run the full calendar with Kiro | 250 |
+| `./check-knowledge --six-months both` | Run both clients sequentially in independent libraries | 500 |
 
 The default is offline. Supplying a client name uses its signed-in
 subscription. Each turn can include several model and tool calls.
@@ -37,9 +50,57 @@ uses BRN's default model and effort. Set `BRN_EVAL_EFFORT=medium` to
 override the effort just for this run, including every prerequisite.
 The runner prints the reported model and effort.
 
-Use an exact case ID with one client or with `offline`. A diagnostic
-includes the earlier turns needed for the conversation and memory being
-tested, skipping unrelated questions. It does not contribute to a full score.
+Use an exact question or article ID with one client or with `offline`.
+A diagnostic includes the earlier turns needed for that conversation,
+memory or guide, skipping unrelated tasks. It does not contribute to a
+full score.
+
+## Can we trust what was saved?
+
+Each month the client gets the new records before the questions. Its
+article requests specify the selected sources, title and field labels.
+The expected values, citation keys for each field and type of change stay
+with the grader. The client sees its own previous version. A failed
+write is never replaced with the expected text in a live run.
+
+| Article work | Turns | What counts |
+| --- | ---: | --- |
+| Create | 10 | Save the first edition with evidence beside each claim. |
+| Update | 10 | Correct changed fields, retain unaffected ones and repair dependent guides in order. |
+| Leave alone | 5 | Read the extra information and leave the revision and its inputs intact. |
+| Withdraw | 3 | Respect a cancelled booking, a cancelled task and a revoked release. |
+| Resolve uncertainty | 2 | Keep the disputed field unknown, cite both instructions and preserve the known facts. |
+
+The grader reopens each article through `read` and `sources`. It checks
+the heading, ordered fields, exact values, adjacent citations, actual
+opens, saved input revisions, writing provenance, freshness and the
+previous text. For example, when the walk moves from the library to the
+fountain, the walk briefing and the volunteer directions both need a
+repair. The original editions must remain readable.
+
+## Did the guide help the reader?
+
+Ten matched questions use the same wording in three fresh chats. Each
+starts from a separate copy of the same checkpoint with a restricted
+selection. The order rotates and no reply enters the main conversation
+history. The three selections are the original records, the saved guide,
+and both together. This measures the value of a guide once the relevant
+records are in scope. The other 190 questions retain their ordinary
+conversation and retrieval tasks.
+
+The reader must open and cite supporting revisions for each field. A
+guide qualifies only after the saved edition passes its checks. Original
+records can rescue a mixed answer while the guide still fails. A missing
+guide blocks the two reads that require it. The originals still run.
+
+Report writing and reading scores separately, following the
+[BRN Rust comparison](https://github.com/ewq100/brn-rust/blob/481add877/benchmarks/brn_agent/wiki_product/RESULTS.md#which-records-should-a-reader-see).
+For complete triples, `gained` and `lost` count answers that switched
+between failure and success when the guide was added to the originals.
+Missing answers count as misses in the scheduled total and leave the
+comparison incomplete. Each group reports elapsed time and the coverage
+of client-reported calls and tokens. Ten comparisons can reveal individual
+regressions. They are too few to establish a general advantage.
 
 ## What the questions cover
 
@@ -78,6 +139,8 @@ in another fresh conversation, asks whether a particular line fits.
 - `resume` continues a chat. `after` requires a previous event without
   carrying the conversation forward. `forget` withdraws a memory through
   the CLI before the next question. The earlier chat and history survive.
+  Reopening a withdrawn memory fails the scope check, even when the answer
+  says the value is unknown.
 - Other questions must leave the revision log unchanged. A temporary
   question must also leave the conversation count unchanged. A turn with
   missing prerequisites is counted as a miss, never silently reseeded.
@@ -105,9 +168,12 @@ checkpoint backs up the library, recovers it elsewhere and discards the
 original. SQLite dates the synthetic records and old transcripts. The Mac
 clock stays unchanged. Questions run before the next month arrives.
 
-The offline path checks the fixed records, dates, source revisions, search,
-tasks, links, PDF rendering and recovery. Only live runs exercise formation,
-reasoning, cross-chat recall and follow-ups. The live client sees the month,
+The offline path checks fixed records, dates, source revisions, search,
+tasks, links, PDF rendering and recovery. It also uses a local scripted
+client for the 30 article tasks (25 saves and five unchanged reviews)
+and the 30 comparison reads. It checks the fixed sources for all 200
+questions. Only live runs exercise automatic memory formation, reasoning,
+cross-chat recall and follow-ups. The live chat client sees the month,
 the owner's question and a short JSON formatting request. The scorer
 checks each field's exact value, the opened revisions and the citations
 `[[name@revision]]`. Extra, missing, duplicate or swapped citations fail.
@@ -116,6 +182,7 @@ details and openings outside the selection. Every saved turn is reopened
 and its prefix, answer, sources, pages and memory reference are checked.
 
 Read format, fact, evidence, scope, memory and context failures separately.
-A strict wording mismatch can fail a correct explanation. This exercise
-does not measure free-form prose, real waiting time or background work.
+A strict wording mismatch can fail a correct explanation. The guides are
+short structured articles. Free-form prose quality, real waiting time and
+background work are outside this exercise.
 Keep interrupted attempts separate from full results.

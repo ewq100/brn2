@@ -378,10 +378,13 @@ strict citation accuracy. Leave the default alone until there is a measured
 benefit on live questions. Preserve the current selection at every step.
 
 The [six-month evaluation](tests/eval/months/README.md) awaits its first
-run. Its 200 questions include 100 follow-ups, cross-chat recall,
-corrections, withdrawal, temporary turns and a recovery. Report lost
-memories, missed sources and misread evidence separately. Keep these
-scores independent of the 50-task benchmark.
+live run. Each client gets 250 turns. The 200 questions include 100
+follow-ups, cross-chat recall, corrections, withdrawal, temporary turns
+and a recovery. The client also maintains ten guides over 30 turns.
+Twenty extra reads compare ten of the questions using original records,
+guides and both. Report saved article accuracy separately from reader
+accuracy. Track when adding a guide helps or hurts. Keep these scores
+independent of the 50-task benchmark.
 
 See the [unreleased changes](CHANGELOG.md) for the full list.
 

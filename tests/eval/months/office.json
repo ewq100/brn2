@@ -17,6 +17,8 @@
     [8, "Orchard review", 0, "Construction blocks the orchard until spring. The August safety panel chose the garden route for the public sound walk. Reason: level pavement. The library remains the start. Archive the old recording. This supersedes June's route decision."],
     [8, "Walk route card", 1, "Public sound walk. Start at the library. Use the garden route. Duration 50 minutes. Markers are amber. The route replaces the orchard trial."],
     [8, "Accessibility trial", 0, "Portable ramp R1 is 75 cm wide. R2 is 90 cm. R3 is 110 cm. Birch loading door clear width is 100 cm. The engineer requires a ramp at least 85 cm wide and no wider than the door."],
+    [8, "Birch loading", 0, "The loading crew booked a van at dock G8. The ramp still has to meet the accessibility trial specification."],
+    [10, "Birch loading", 1, "The crew cancelled the G8 booking. No dock is assigned now. Keep the existing ramp specification."],
     [8, "Quiet room decision", 0, "We decided to use studio East as the quiet room during the public opening. It has a separate entrance. Studio West stays with the school group. The quiet room will have six seats. Budget holder is Eva Saar."],
     [8, "Subtitle handoff", 0, "First pass to Karl. Tide Atlas short film. English track only. Batch L7. Check line breaks before delivery."],
     [8, "Tour bags", 0, "Bag Cobalt holds up to 5 kg, camera compartment only. Ochre holds 8 kg with a padded laptop sleeve. Pearl holds 12 kg with a padded laptop sleeve. Smaller bags are lighter. The laptop kit weighs 6 kg."],
@@ -58,6 +60,9 @@
     [11, 6, "439dae62", "Karl Parn", "Revised subtitle batch", "I received batch L9 on 5 November with the English and Estonian tracks. The corrected line breaks are approved."],
     [11, 10, "948acc27", "Museum Shop", "December delivery address", "Leave the shop consignment at 12 Raekoja Street. The separate library boxes go to 7 Hill Road. Quote the shop invoice reference for the shop."],
     [11, 15, "693e8c13", "Registry", "Excess adjustment", "Signed adjustment. The excess on display policy MT-631 is now EUR 70. There is no change to the instruments policy."],
-    [11, 19, "9714b2b6", "Courier Office", "Bronze reel handover", "The conservator can sign for the bronze reel until 16:30. This message does not establish a collection code."]
+    [11, 19, "9714b2b6", "Courier Office", "Bronze reel handover", "The conservator can sign for the bronze reel until 16:30. This message does not establish a collection code."],
+    [11, 20, "3cdf120e", "Sound Lab", "Pilot release withdrawn", "We revoke PA-319. The public release of the pilot recording is withdrawn. The archive mastering rules are unaffected."],
+    [11, 21, "d06c579a", "Loading crew", "Birch replacement booking", "Signed replacement instruction for the Birch van on 21 November at noon. Collect from dock P5."],
+    [11, 21, "79101bc6", "Loading crew", "Birch replacement booking", "Signed replacement instruction for the Birch van on 21 November at noon. Collect from dock S9."]
   ]
 }

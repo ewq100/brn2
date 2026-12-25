@@ -990,12 +990,14 @@ follow-up dates, a task suggestion, two receipts and a correction.
 `./check-knowledge --changes` uses two turns per client to check an
 overnight follow-up, a new programme, a corrected receipt and a quiet review.
 
-The [six-month memory evaluation](tests/eval/months/README.md) follows
-one exhibition organiser from June through November. On a Mac with Poppler,
-`./check-knowledge --six-months` builds the fictional library offline.
-Adding `codex` or `kiro` opts into **200 questions per client**, half
-of them follow-ups. A single case ID includes any prerequisite turns.
-This expanded evaluation has no results yet.
+The [six-month evaluation](tests/eval/months/README.md) follows an
+exhibition organiser from June through November. On a Mac with Poppler,
+`./check-knowledge --six-months` rehearses the fictional library and
+scripted article work offline. Adding `codex` or `kiro` opts into
+**250 turns per client**. The client answers 200 questions, maintains ten
+guides over 30 turns and repeats ten questions with two more evidence
+selections to see when the guides help. An exact case ID runs just that
+diagnostic and its prerequisites. There are no live results yet.
 
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
