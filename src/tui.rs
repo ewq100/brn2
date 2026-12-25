@@ -517,7 +517,7 @@ impl App {
         let editing = self.review.as_ref().is_some_and(review::Review::dirty)
             || self.work.dirty()
             || matches!(self.prompt, Some(Prompt::Write(_)));
-        if (!self.unsaved_capture() && self.chat.draft.text.is_empty() && !editing)
+        if (!self.unsaved_capture() && !self.chat.has_drafts() && !editing)
             || self.warning == Some(Warning::Quit)
         {
             return true;
@@ -816,6 +816,7 @@ impl App {
             Char('L') => self.used_by()?,
             Char('K') => self.updates()?,
             Char('P') => self.manage_pins()?,
+            Char('B') => self.show_memories()?,
             Char('*')
                 if self.page == Page::Note
                     && let Some(key) = current =>

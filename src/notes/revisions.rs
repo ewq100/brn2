@@ -56,7 +56,20 @@ impl Notes {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        kind.verify(&tx, key, base, inputs)?;
+        let next = Self::write_revision(&tx, key, base, edit, inputs, kind)?;
+        tx.commit()?;
+        Ok(next)
+    }
+
+    pub(super) fn write_revision(
+        tx: &Transaction,
+        key: &str,
+        base: i64,
+        edit: Edit,
+        inputs: &[(&str, i64)],
+        kind: Kind<'_>,
+    ) -> Result<i64, Error> {
+        kind.verify(tx, key, base, inputs)?;
         let next = base
             .checked_add(1)
             .ok_or(rusqlite::Error::IntegralValueOutOfRange(0, base))?;
@@ -70,7 +83,7 @@ impl Notes {
                     // Naming the target only adds a guard.
                     if input != key {
                         if base > 0 {
-                            super::evidence::independent(&tx, key, input, observed)?;
+                            super::evidence::independent(tx, key, input, observed)?;
                         }
                         tx.prepare_cached(
                             "INSERT INTO revision_inputs (key, revision, input_key, input_revision)
@@ -79,9 +92,9 @@ impl Notes {
                         .execute(params![key, next, input, observed])?;
                     }
                 }
-                kind.record(&tx, key, base, next)?;
+                kind.record(tx, key, base, next)?;
                 if let Some(file) = file {
-                    file.record(&tx, key, next, matches!(kind, Kind::Note))?;
+                    file.record(tx, key, next, matches!(kind, Kind::Note))?;
                 }
             }
             Edit::Restore(from) => {
@@ -93,7 +106,7 @@ impl Notes {
                 if copied == 0 {
                     return Err(Error::Missing);
                 }
-                copy_metadata(&tx, key, from, next, true)?;
+                copy_metadata(tx, key, from, next, true)?;
             }
         }
         if let Kind::Passage {
@@ -107,7 +120,6 @@ impl Notes {
                 params![key,next,conversation,serde_json::to_string(change).unwrap()],
             )?;
         }
-        tx.commit()?;
         Ok(next)
     }
 }

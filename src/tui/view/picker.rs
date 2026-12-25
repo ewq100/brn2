@@ -54,7 +54,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         empty(frame, app, picker, inner);
         return;
     }
-    let rows = if matches!(picker.kind, Kind::Matches(..)) {
+    let rows = if matches!(picker.kind, Kind::Matches(..) | Kind::Memories(_)) {
         2
     } else {
         1
@@ -102,6 +102,8 @@ fn title<'a>(app: &App, picker: &'a Picker) -> &'a str {
         Kind::Checklist(Selection::Pins, _) => "Library pins",
         Kind::ProjectName(_) => "Name this project",
         Kind::ForgetProject(_) => "Forget project?",
+        Kind::Memories(_) => "Memories from chats",
+        Kind::ForgetMemory(_) => "Forget this memory?",
         Kind::Open => "Open note",
         Kind::Effort => "Choose effort",
         Kind::Matches(..) if app.page == Page::Chat => "Matching notes · Open to read",
@@ -137,6 +139,9 @@ fn buttons(frame: &mut Frame, picker: &Picker, targets: &mut Targets, foot: Rect
             actions.push(controls::shortcut(F(5), next));
         }
     } else if count > 0 {
+        if matches!(picker.kind, Kind::Memories(_)) {
+            actions.push(controls::shortcut(F(5), "Forget"));
+        }
         if count > 1 {
             actions.push(controls::shortcut(Down, "Next"));
         }
@@ -220,6 +225,7 @@ fn empty(frame: &mut Frame, app: &App, picker: &Picker, inner: Rect) {
                 true,
             ) => "  No saved chats in this scope",
             (Kind::Chats { .. }, true) => "  No saved conversations",
+            (Kind::Memories(_), true) => "  No automatic memories yet",
             _ => "  No matches",
         };
         frame.render_widget(Line::from(empty.fg(MUTED)), row(inner, 2));
@@ -233,11 +239,21 @@ fn item(frame: &mut Frame, app: &App, picker: &Picker, index: usize, rect: Rect)
         frame.render_widget(Block::default().bg(FOCUS), rect);
     }
 
-    if let Kind::Matches(hits, _) = &picker.kind {
-        let hit = &hits[picker.matches[index]];
+    if matches!(picker.kind, Kind::Matches(..) | Kind::Memories(_)) {
+        let i = picker.matches[index];
+        let (key, version) = match &picker.kind {
+            Kind::Memories(items) => {
+                let m = &items[i];
+                (
+                    m.key.trim_start_matches("Memory · "),
+                    format!("Chat {} · turn {}  ", m.conversation, m.turn),
+                )
+            }
+            Kind::Matches(hits, _) => (hits[i].key.as_str(), format!("v{} ", hits[i].revision)),
+            _ => unreachable!(),
+        };
         let icon = if selected { "›" } else { " " };
-        let version = format!("v{} ", hit.revision);
-        let title = key_label(&hit.key, rect.width, version.len() + 2);
+        let title = key_label(key, rect.width, version.len() + 2);
         let heading = Line::from(vec![
             format!("{icon} ").fg(SKY),
             version.fg(MUTED),

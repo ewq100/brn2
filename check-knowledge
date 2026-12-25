@@ -24,12 +24,34 @@ esac
 usage() {
     echo 'Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit |
     --work|--changes|--memory|--pins|--trace|--lookup|--saved|--replies [codex|kiro|both] |
+    --six-months [offline|codex|kiro|both] [ID] |
     --visual|--refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]' >&2
     exit 2
 }
 
 client=${2-}
 case "$1" in
+    --six-months)
+        [ "$#" -le 3 ] || usage
+        client=${2-offline}
+        case "$client" in
+            offline) test_name=offline ;;
+            codex|kiro|both) test_name=live ;;
+            *) usage ;;
+        esac
+        if [ "$#" -eq 3 ]; then
+            [ -n "$3" ] && [ "$client" != both ] || usage
+        fi
+        case "${BRN_EVAL_EFFORT-}" in
+            ''|low|medium|high|xhigh|max) ;;
+            ultra|persistent) [ "$client" = codex ] || usage ;;
+            *) usage ;;
+        esac
+        [ "$(uname -s)" = Darwin ] || { echo "This fixture uses BRN's macOS Keep command." >&2; exit 2; }
+        export BRN_EVAL_AGENT="$client" BRN_EVAL_CASE="${3-}"
+        pdftotext -v
+        pdftoppm -v
+        exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact "months::$test_name" ;;
     --work|--changes|--memory|--pins|--trace|--lookup|--saved|--replies)
         [ "$#" -le 2 ] || usage
         client=${2-both}

@@ -76,10 +76,18 @@ fn quoted_history_is_grounded_only_when_attached_and_untouched() {
     let original = app.chat.draft.text.clone();
     let quote = app.chat.comparison(&original).unwrap().clone();
     assert!(quote.text.contains("23:10"));
-    assert!(!app.chat.turn_prompt(&original).contains("23:10"));
+    assert!(
+        !app.chat
+            .turn_prompt(&original, &app.db.withdrawn().unwrap())
+            .contains("23:10")
+    );
     let fake = original.replace("23:10", "23:40");
     assert!(app.chat.comparison(&fake).is_none());
-    assert!(app.chat.turn_prompt(&fake).contains("23:40"));
+    assert!(
+        app.chat
+            .turn_prompt(&fake, &app.db.withdrawn().unwrap())
+            .contains("23:40")
+    );
     let request = app.chat.replace_draft(Default::default());
     let answer = "Was 23:10 [[Port@1]], now 22:40 [[Port@2]].";
     let supplied = port_answer(&app.db, answer, Some(quote));

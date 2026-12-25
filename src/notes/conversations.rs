@@ -1,5 +1,5 @@
 //! Conversations are local history. They never enter note search, attention,
-//! article inputs or agent tools. Only completed question/answer pairs belong here.
+//! article inputs or agent tools. A remembered sentence has its own note.
 use super::{Error, Notes};
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,11 @@ pub struct Exchange {
     pub effort: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub generation: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<Source>,
+    // Local to the running turn. Never replay a tool call when resuming.
+    #[serde(default, skip_serializing)]
+    pub pending_memory: Option<super::memory::Draft>,
     #[serde(default)]
     pub warnings: Vec<String>,
     #[serde(default)]
@@ -288,25 +293,55 @@ impl Notes {
         if chat.temporary {
             return Ok(());
         }
-        let item = serde_json::to_string(chat.turns.last().unwrap()).unwrap();
+        let number = chat.turns.len() as i64;
+        let turn = chat.turns.last_mut().unwrap();
+        let pending = turn.pending_memory.take();
         let scope = serde_json::to_string(&chat.scope).unwrap();
-        if let Some(id) = chat.id {
-            let count = self.0.execute(
-                "UPDATE conversations SET updated = datetime('now'),
-                  turns = json_insert(turns, '$[#]', json(?1))
-                 WHERE id = ?2 AND scope = ?3 AND json_array_length(turns) = ?4",
-                params![item, id, scope, chat.turns.len() as i64 - 1],
-            )?;
-            if count == 0 {
-                return Err(Error::Stale("conversation".into()));
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.0,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
+        let id = match chat.id {
+            Some(id) => id,
+            None => {
+                tx.execute(
+                    "INSERT INTO conversations(scope, turns) VALUES(?1, '[]')",
+                    [&scope],
+                )?;
+                tx.last_insert_rowid()
+            }
+        };
+        let mut item = serde_json::to_value(&*turn).unwrap();
+        let memory = if let Some(draft) = pending
+            && chat.scope.keys().is_none()
+        {
+            match draft.save(&tx, id, number, turn) {
+                Ok(source) => {
+                    item["memory"] = serde_json::json!(source);
+                    Some(source)
+                }
+                Err(Error::Stale(_)) => {
+                    turn.warnings.push("Memory changed or was edited by hand. Your answer was saved without changing the note.".into());
+                    item["warnings"] = serde_json::json!(turn.warnings);
+                    None
+                }
+                Err(e) => return Err(e),
             }
         } else {
-            self.0.execute(
-                "INSERT INTO conversations(scope, turns) VALUES(?1, json_array(json(?2)))",
-                params![scope, item],
-            )?;
-            chat.id = Some(self.0.last_insert_rowid());
+            None
+        };
+        let count = tx.execute(
+            "UPDATE conversations SET updated = datetime('now'),
+              turns = json_insert(turns, '$[#]', json(?1))
+             WHERE id = ?2 AND scope = ?3 AND json_array_length(turns) = ?4",
+            params![item.to_string(), id, scope, number - 1],
+        )?;
+        if count == 0 {
+            return Err(Error::Stale("conversation".into()));
         }
+        tx.commit()?;
+        turn.memory = memory;
+        chat.id = Some(id);
         Ok(())
     }
 }
@@ -324,6 +359,8 @@ mod tests {
             model: "sample".into(),
             effort: "low".into(),
             generation: None,
+            memory: None,
+            pending_memory: None,
             through: None,
             opened: vec![],
             comparison: None,
@@ -363,5 +400,26 @@ mod tests {
         assert!(reopened.search("discussion").unwrap().is_empty());
         assert!(reopened.recent().unwrap().is_empty());
         assert!(reopened.read("Start", None).is_err());
+    }
+
+    #[test]
+    fn a_stale_chat_cannot_leave_an_orphan_memory() {
+        let home = tempfile::tempdir().unwrap();
+        let db = Notes::open(home.path()).unwrap();
+        let mut a = Conversation::default();
+        db.remember(&mut a, exchange("Start")).unwrap();
+        let mut b = db.conversation(a.id.unwrap()).unwrap();
+        db.remember(&mut b, exchange("What next?")).unwrap();
+        let mut turn = exchange("I use a pencil.");
+        turn.pending_memory = Some(
+            serde_json::from_value(serde_json::json!({
+                "key":"Memory · Tools","base":0,"words":"I use a pencil."
+            }))
+            .unwrap(),
+        );
+        assert!(matches!(db.remember(&mut a, turn), Err(Error::Stale(_))));
+        let db = Notes::open(home.path()).unwrap();
+        assert!(db.memories().unwrap().is_empty());
+        assert!(db.latest("Memory · Tools").is_err());
     }
 }

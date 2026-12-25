@@ -74,10 +74,13 @@ pub struct Report {
 impl Report {
     // Discovery is an index. Titles, people, due dates, changed text and
     // the local mark token stay out of the model's initial context.
-    pub fn overview(&self) -> Value {
-        let items: Vec<_> = self
+    pub fn overview(&self, withdrawn: &super::memory::Withdrawn) -> Value {
+        let visible = self
             .items
             .iter()
+            .filter(|row| !withdrawn.contains(&row.key, row.revision));
+        let count = visible.clone().count();
+        let items: Vec<_> = visible
             .take(10)
             .map(|row| {
                 let mut item = json!({"key":row.key,"revision":row.revision});
@@ -101,7 +104,7 @@ impl Report {
             "last_review_local":self.last_check.as_ref().map(|r|&r.local_time),
             "as_of_utc":self.as_of,
             "earlier_undated":self.earlier_undated,
-            "count":self.items.len(),"partial":items.len()<self.items.len(),"items":items
+            "count":count,"partial":items.len()<count,"items":items
         })
     }
 }

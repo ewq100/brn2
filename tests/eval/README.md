@@ -8,6 +8,8 @@ Run from the repository root after the first `./check`.
 | --- | --- | ---: |
 | `./check-knowledge` | All offline tests, plus PDF extraction and rendering when Poppler is available | 0 |
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
+| `./check-knowledge --six-months` | Rehearse the [June–November archive](months/README.md) locally on macOS with Poppler | 0 |
+| `./check-knowledge --six-months codex` | Ask 200 questions as one library grows, including 100 follow-ups. Substitute `kiro` or `both` for independent runs | 200 per client |
 | `./check-knowledge --north-pier` | Follow a question across both clients and a corrected source | 4 |
 | `./check-knowledge --edit` | Propose, apply and check delivery with both client orders | 6 |
 | `./check-knowledge --work` | Track a follow-up and verify old, current and withdrawn receipts with each client | 10 |
@@ -121,10 +123,12 @@ real failure, write a fictional reproducer, record the expected facts and
 evidence before changing the implementation, then check both the original and a
 changed scenario. Keep new unseen cases separate when comparing versions.
 
-Still unmeasured are factual coverage in unrestricted prose, extracting check
+The fixed score excludes factual coverage in unrestricted prose, extracting check
 marks or scanned text from page images, discovering unselected evidence, and
-months of accumulated edits. The PDF test checks a missing-text warning and
-rendering. The date cases simulate elapsed time. The app verifies direct input
+months of accumulated edits. The separate [six-month evaluation](months/README.md)
+adds a growing library, automatic memory, fresh and resumed conversations,
+corrected evidence, recovery and a scanned addendum. It has no scores yet.
+The date cases simulate elapsed time. The app verifies direct input
 revisions and can still accept an inaccurate statement with a valid citation.
 A high test score cannot guarantee all future answers.
 

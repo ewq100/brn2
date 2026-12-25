@@ -210,6 +210,42 @@ printf 'When does the ferry leave?' | brn2 chat codex project "North Pier"
 brn2 project forget "North Pier"
 ```
 
+### Automatic memory
+
+In a saved **Library** chat, try “I prefer window seats on long trips.
+Which seats are available?” The agent can pick one lasting preference,
+personal fact or settled decision while answering. BRN checks that the
+sentence comes from your current message and saves it with the completed
+chat. The **Remembered** line opens the exact version. No line means
+there was no automatic save. There is no second agent run or background
+scan of past conversations.
+
+- **Actions → Memories** lists active memories with your words, the chat
+  number and the turn. Filter the list, then click a result to read it.
+  **Esc** returns to your draft.
+- To correct a preference, state the new rule. The agent must open the
+  existing memory and reuse its topic. BRN checks the revision again
+  before saving. For direct control, edit the note in **Browse**. It then
+  becomes a regular searchable note and automatic updates stop.
+- **Forget** withdraws the fact and removes its pin. BRN leaves that
+  memory out of agent searches, opening summaries and resumed chats. It
+  also withholds revisions that depend on it and turns that saved or
+  opened those revisions. You can still inspect the chat and earlier
+  versions locally, or state a new rule for the same topic. Independent
+  copies, text you explicitly paste or quote, and backups remain intact.
+  BRN follows recorded evidence links and cannot recognise every paraphrase.
+- **Temporary** turns off chat saving and memory formation. It still has
+  access to the selected library material. Projects, selected-note chats
+  and questions with a BRN quotation also skip automatic formation. Use
+  a restricted scope to control which notes the client can read.
+
+Each automatic memory is a short Markdown note named `Memory · <topic>`
+in the existing SQLite library. The agent chooses what is durable and
+can miss a fact, misinterpret pasted text or pick a different name for
+a correction. BRN checks the wording. You decide whether the memory
+captures what you meant. Use the manual
+controls below for anything essential.
+
 ### Remember something in your own words
 
 Type a decision or preference, for example “For trips to Riga I prefer
@@ -225,8 +261,8 @@ restricted conversation keeps its original selection.
 
 For something you want BRN to consider again, choose **Save & pin**.
 For example, pin a note named “Overnight travel” with your preferences
-for seats and budget. Even after hundreds of other saves, the name
-appears in the list of reminders for each Library question. The agent
+for seats and budget. The reminder list stays separate from recent saves.
+Very long names can be omitted from the preview. The agent
 still has to open the note to see the text. Check the citation in its
 answer. A pin cannot guarantee the agent will use it.
 
@@ -235,7 +271,7 @@ answer. A pin cannot guarantee the agent will use it.
 - Choose **Actions → Pinned notes** to manage up to 12 pins, enough to
   open together in one read. **Save** commits the list, even when empty.
   Removing a pin keeps the note searchable and leaves its history intact.
-- A Library question includes the names even in a temporary chat.
+- A Library question can include the names even in a temporary chat.
   Projects, selected notes, articles and fact checks keep their own scopes.
 - From the command line use `brn2 pin "Overnight travel"`, `brn2 pin` to
   list pins, or `brn2 unpin "Overnight travel"`.
@@ -954,6 +990,13 @@ follow-up dates, a task suggestion, two receipts and a correction.
 `./check-knowledge --changes` uses two turns per client to check an
 overnight follow-up, a new programme, a corrected receipt and a quiet review.
 
+The [six-month memory evaluation](tests/eval/months/README.md) follows
+one exhibition organiser from June through November. On a Mac with Poppler,
+`./check-knowledge --six-months` builds the fictional library offline.
+Adding `codex` or `kiro` opts into **200 questions per client**, half
+of them follow-ups. A single case ID includes any prerequisite turns.
+This expanded evaluation has no results yet.
+
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
 
@@ -1067,6 +1110,8 @@ brn2 chats search 'last ferry'
 brn2 keep 1 1 'Ferry times'
 printf 'What was it before?' | brn2 chat kiro resume 1
 printf 'Which time is advertised?' | brn2 chat codex only Programme Cinema
+printf 'Can I make the connection?' | brn2 chat codex temporary
+brn2 memory
 ```
 
 Use the returned `conversation` number instead of 1 in an existing library.
@@ -1078,6 +1123,10 @@ gate 'North Pier'` looks for both clues within one question and its reply.
 `keep ID TURN NAME` copies a cited answer into a new article without a
 provider call. It refuses to overwrite an existing note.
 Use `ask` with explicit keys for a question without local chat history.
+Use `chat AGENT temporary` for one unsaved Library turn. An automatic
+save returns `memory.key` and `memory.revision`. List the current words
+and their origin with `brn2 memory`. To withdraw one, use
+`brn2 memory forget KEY BASE` with its exact name and current revision.
 
 When a reply includes `task`, check its next step, person, date and
 document. `brn2 apply ID TURN` saves that suggestion once as an open task.
@@ -1094,7 +1143,19 @@ also shows these details under Sources and History.
 
 ### Evidence access
 
-Each conversation turn starts a new client session. BRN includes up to
+Every turn starts a new client session. A **fresh conversation** starts
+with no previous exchanges or note bodies. BRN limits the automatic
+Library overview to about 3.3 KB of JSON. Up to four matching memory
+titles may be suggested alongside recent notes and pins. The agent
+can search for others. Reading the text requires a tool call.
+
+`generation.brn_input_bytes` records the size in UTF-8 bytes of the
+assembled prompt, BRN's client instructions and tool schemas. It includes
+your question. It excludes provider-specific overhead and later tool
+results. The [startup checks](tests/knowledge.rs) enforce a 16 KiB
+budget for a fresh chat after subtracting the owner's question.
+
+Only when continuing a conversation does BRN include up to
 12 recent exchanges within 24,000 bytes of history, newest first when
 choosing what fits. If a long reply would crowd out a whole exchange,
 BRN includes a marked excerpt with the beginning and conclusion when
@@ -1107,12 +1168,14 @@ comparison keeps its live source in that list even if only the older
 side is quoted. The full record of what the agent opened stays in Sources.
 BRN also identifies the last local change in the conversation. It asks the client
 to reopen evidence for factual claims. Conversation history stays out of
-note search, article sources and the attention list.
+note search, article sources and the attention list. A saved memory
+sentence has its own searchable revision.
 
 In library scope, the client gets a count, names of recent notes, the brief
 if present, up to ten names with stale inputs and an outstanding count
-with up to 30 task keys and statuses in My work order. Longer lists include
-the total waiting count and a partial-list warning. The client also sees
+with up to 30 task keys and statuses in My work order. Long names can
+shorten these lists. More than 30 open tasks also trigger a count of
+waiting tasks. The client sees
 the review point, the count of new items and up to ten entries with
 keys, versions, save times and attention labels. A question from a
 day view includes that day's own index with the same limit. Each index
@@ -1144,8 +1207,8 @@ The client has to open each record to read its contents. Project and
 selected chats receive no library-wide list.
 
 For a restricted chat BRN sends the question and selected keys. When the
-names total more than 2 KiB and there are more than twelve, BRN sends a
-count and the first twelve names. Both clients can search and read
+encoded names exceed 2 KiB, BRN sends a count and up to twelve names
+that fit. Both clients can search and read
 the selected snapshots. When an agent reads a note, it also sees the names
 of other selected notes that link to that version. It must open each one
 to read it. A backlink from an unselected note stays private.

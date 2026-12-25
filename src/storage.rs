@@ -5,8 +5,8 @@ pub fn initialize(mut db: Connection) -> Result<Connection> {
     // Reserve the writer only on first setup or upgrade. A normal open
     // still needs the connection-local views and can run alongside edits.
     let install = db.query_row(
-        "SELECT count(*) < 5 FROM sqlite_schema WHERE name IN
-         ('terms','pinned_notes','last_import','mail_ids','conversations_by_date')",
+        "SELECT count(*) < 6 FROM sqlite_schema WHERE name IN
+         ('terms','pinned_notes','last_import','mail_ids','conversations_by_date','memory_sources')",
         [],
         |r| r.get::<_, bool>(0),
     )?;

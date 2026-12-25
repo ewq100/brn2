@@ -364,9 +364,11 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     let hint = if empty {
         "Type or paste your first note below."
     } else if app.chat.history.temporary {
-        "Temporary · BRN keeps no chat history."
+        "Temporary · no history, no new memories."
+    } else if app.chat.history.scope.keys().is_none() {
+        "BRN may remember preferences you share."
     } else {
-        "Type or paste a question to begin."
+        "Selected notes only · no new memories."
     };
     frame.render_widget(Line::from(hint.fg(MUTED)), row(area, first + 1));
     let suggestions = if empty {
@@ -519,6 +521,11 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
             info = full;
         }
         text.push(Line::from(excerpt(&info, space as u16).fg(MUTED)));
+        if let Some(source) = &turn.memory {
+            let topic = source.key.trim_start_matches("Memory · ");
+            let label = format!("Remembered · {topic} · v{}", source.revision);
+            text.push(Line::from(excerpt(&label, area.width).fg(MINT)));
+        }
         if turn.task.is_some() || turn.proposal.is_some() {
             history.reviews.push((index, text.rows));
             text.push(Line::default());
@@ -597,7 +604,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     // The source picker also covers a citation wrapped across screen lines.
     let first = history
         .answers
-        .partition_point(|(_, r)| r.end < chat.scroll);
+        .partition_point(|(_, r)| r.end + 1 < chat.scroll);
     for (turn, (question_at, range)) in history
         .answers
         .iter()
@@ -616,6 +623,19 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
             app.targets.push((rect, Target::Words(turn)));
         }
         if range.start >= chat.scroll + usize::from(area.height) {
+            continue;
+        }
+        let at = range.end + 1;
+        if chat.history.turns[turn].memory.is_some()
+            && app.pending.is_none()
+            && (chat.scroll..chat.scroll + usize::from(area.height)).contains(&at)
+        {
+            app.targets.push((
+                row(area, (at - chat.scroll) as u16),
+                Target::Remembered(turn),
+            ));
+        }
+        if range.end < chat.scroll {
             continue;
         }
         if cfg!(target_os = "macos")

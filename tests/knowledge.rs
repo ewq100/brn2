@@ -128,10 +128,33 @@ fn simulate(
     status: i32,
     late_edit: Option<(&str, &str)>,
 ) -> (Value, String, String) {
+    exchange(
+        w,
+        args,
+        keys,
+        answer,
+        status,
+        late_edit,
+        ("Summarize the confirmed date.", None),
+    )
+}
+
+fn exchange(
+    w: &Workspace,
+    args: &[&str],
+    keys: &[&str],
+    answer: &str,
+    status: i32,
+    late_edit: Option<(&str, &str)>,
+    (question, memory): (&str, Option<Value>),
+) -> (Value, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let read = json!({"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":keys}}});
     std::fs::write(dir.path().join("read"), format!("{read}\n")).unwrap();
-    if answer == "Track the print run." {
+    if let Some(arguments) = memory {
+        let call = json!({"id":11,"method":"item/tool/call","params":{"tool":"remember","arguments":arguments}});
+        std::fs::write(dir.path().join("proposal"), format!("{call}\n")).unwrap();
+    } else if answer == "Track the print run." {
         let proposal = json!({"id":11,"method":"item/tool/call","params":{
             "tool":"propose_task","arguments":{"step":"Send the programme","waiting_for":"Lina",
                 "by":"2026-12-28","document":"Programme"}
@@ -204,7 +227,7 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    writeln!(child.stdin.take().unwrap(), "Summarize the confirmed date.").unwrap();
+    writeln!(child.stdin.take().unwrap(), "{question}").unwrap();
     if let Some((key, base)) = late_edit {
         let start = std::time::Instant::now();
         while !dir.path().join("turn").exists() {
@@ -245,6 +268,38 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
             result["effort"]
         );
         assert_eq!(request["params"]["effort"], result["effort"]);
+        if args[0] == "chat" && args.len() == 2 {
+            let size = thread["params"]["dynamicTools"].to_string().len()
+                + thread["params"]["baseInstructions"].as_str().unwrap().len()
+                + thread["params"]["developerInstructions"]
+                    .as_str()
+                    .unwrap()
+                    .len()
+                + request["params"]["input"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .len()
+                - question.len();
+            eprintln!("Fresh chat, BRN instructions + tools + automatic context: {size} bytes");
+            assert!(size <= 16_384, "Fresh context grew to {size} bytes");
+            let mut schemas = thread["params"]["dynamicTools"].clone();
+            for tool in schemas.as_array_mut().unwrap() {
+                tool.as_object_mut().unwrap().remove("type");
+            }
+            assert_eq!(
+                result["generation"]["brn_input_bytes"],
+                request["params"]["input"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .len()
+                    + schemas.to_string().len()
+                    + thread["params"]["baseInstructions"].as_str().unwrap().len()
+                    + thread["params"]["developerInstructions"]
+                        .as_str()
+                        .unwrap()
+                        .len()
+            );
+        }
         if let Some(details) = result.get("provenance") {
             assert_eq!(
                 thread["params"]["developerInstructions"],
@@ -263,6 +318,198 @@ echo '{"method":"turn/completed","params":{"turn":{"status":"completed"}}}'
         turn,
         std::fs::read_to_string(dir.path().join("evidence")).unwrap_or_default(),
     )
+}
+
+#[test]
+fn fresh_chat_keeps_documents_history_and_oversize_titles_out_of_the_prompt() {
+    let w = Workspace::new();
+    w.run(&["save", "Guide", "0"], "NO-PRELOAD", 0);
+    simulate(&w, &["chat", "codex"], &["Guide"], "OLD-ANSWER", 0, None);
+    let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
+    for i in 0..15 {
+        let name = format!("Very long {i} {}", "🏝\"".repeat(500));
+        db.execute(
+            "INSERT INTO revisions VALUES (?1,1,?2)",
+            (&name, "NO-PRELOAD".repeat(10000)),
+        )
+        .unwrap();
+        if i < 12 {
+            db.execute("INSERT INTO pinned_notes VALUES (?1)", [&name])
+                .unwrap();
+        }
+    }
+    let (_, prompt, _) = simulate(&w, &["chat", "codex"], &["Guide"], "Seen.", 0, None);
+    assert!(!prompt.contains("NO-PRELOAD") && !prompt.contains("OLD-ANSWER"));
+    assert!(prompt.contains("Partial"));
+}
+
+#[test]
+fn forgetting_removes_automatic_context_and_dependent_reads_but_keeps_local_history() {
+    let w = Workspace::new();
+    w.run(&["save", "Studio", "0"], "Open weekdays.", 0);
+    let topic = "Violet binders";
+    let key = "Memory · Violet binders";
+    let words = "I keep rehearsal scores in violet binders.";
+    let remember = |text| Some(json!({"topic":topic,"words":text}));
+    let chat = ["chat", "codex"];
+    let first = exchange(
+        &w,
+        &chat,
+        &["Studio"],
+        "OK.",
+        0,
+        None,
+        (words, remember(words)),
+    )
+    .0;
+    assert_eq!(first["memory"]["key"], key);
+    let answer = format!("Use violet binders [[{key}@1]].");
+    simulate(&w, &chat, &[key], &answer, 0, None);
+    w.run(&["keep", "2", "1", "Rehearsal supplies"], "", 0);
+    w.run(
+        &[
+            "save",
+            "Packing",
+            "0",
+            "--if-current",
+            "Rehearsal supplies",
+            "1",
+        ],
+        "Pack the violet binders.",
+        0,
+    );
+    w.run(&["pin", "Packing"], "", 0);
+    simulate(&w, &chat, &["Packing"], "Pack violet binders.", 0, None);
+    simulate(
+        &w,
+        &["chat", "codex", "resume", "1"],
+        &["Studio"],
+        "Doors open at nine.",
+        0,
+        None,
+    );
+    w.run(&["memory", "forget", key, "1"], "", 0);
+    let restricted = w.run(&["chat", "codex", "only", "Packing"], "What to pack?", 4);
+    assert_eq!(restricted["error"], "withdrawn");
+    w.run(&["backup", "after-forget"], "", 0);
+    let restored = Workspace::new();
+    restored.run(
+        &[
+            "recover",
+            w.dir.path().join("after-forget").to_str().unwrap(),
+        ],
+        "",
+        0,
+    );
+    for args in [
+        &chat[..],
+        &["chat", "codex", "resume", "1"],
+        &["chat", "codex", "resume", "2"],
+        &["chat", "codex", "resume", "3"],
+    ] {
+        let (_, prompt, _) = simulate(&restored, args, &["Studio"], "OK.", 0, None);
+        assert!(
+            !prompt.to_lowercase().contains("violet"),
+            "{args:?} revived a withdrawal"
+        );
+        assert!(!prompt.contains("Packing") && !prompt.contains("Rehearsal supplies"));
+        if args.last() == Some(&"1") {
+            assert!(prompt.contains("Doors open at nine."));
+        }
+    }
+    let (turn, _, body) = simulate(&w, &chat, &["Packing"], "Unknown.", 0, None);
+    assert!(!body.contains("violet"));
+    assert_eq!(turn["opened"], json!([]));
+    assert_eq!(w.run(&["chats", "1"], "", 0)["turns"][0]["question"], words);
+    assert_eq!(w.run(&["read", key, "1"], "", 0)["text"], words);
+    assert_eq!(
+        w.run(&["read", "Packing"], "", 0)["text"],
+        "Pack the violet binders."
+    );
+    let new = "I prefer the blue folders now.";
+    let updated = exchange(&w, &chat, &["Studio"], "OK.", 0, None, (new, remember(new))).0;
+    assert_eq!(updated["memory"], json!({"key":key,"revision":3}));
+    let (_, prompt, body) = simulate(
+        &w,
+        &["chat", "codex", "resume", "2"],
+        &[key],
+        "OK.",
+        0,
+        None,
+    );
+    assert!(!prompt.contains("Use violet") && !prompt.contains("Packing"));
+    assert!(body.contains(new));
+}
+
+#[test]
+fn a_saved_chat_forms_and_corrects_one_verbatim_memory_across_restarts() {
+    let w = Workspace::new();
+    w.run(&["save", "Map", "0"], "Station", 0);
+    let name = "Memory · Sleeper trains";
+    let args = ["chat", "codex"];
+    let words = "On sleeper trains I prefer the lower bunk.";
+    let candidate = |words| Some(json!({"topic":"Sleeper trains", "words":words}));
+    let (first, _, _) = exchange(
+        &w,
+        &args,
+        &["Map"],
+        "OK.",
+        0,
+        None,
+        (
+            &format!("{words} Which train should I take?"),
+            candidate(words),
+        ),
+    );
+    assert_eq!(first["memory"], json!({"key":name,"revision":1}));
+    assert_eq!(w.run(&["read", name], "", 0)["text"], words);
+    for i in 0..12 {
+        w.run(&["save", &format!("other-{i}"), "0"], "unrelated", 0);
+    }
+    let updated = "I now use the upper bunk on sleeper trains.";
+    let (second, prompt, _) = exchange(
+        &w,
+        &args,
+        &[name],
+        "Got it.",
+        0,
+        None,
+        (updated, candidate(updated)),
+    );
+    assert!(prompt.contains(name) && !prompt.contains(words));
+    assert_eq!(second["memory"], json!({"key":name,"revision":2}));
+    assert_eq!(w.run(&["read", name, "1"], "", 0)["text"], words);
+    assert_eq!(w.run(&["read", name], "", 0)["text"], updated);
+    assert_eq!(
+        w.run(&["chats", "2"], "", 0)["turns"][0]["memory"],
+        second["memory"]
+    );
+    let listing = w.run(&["memory"], "", 0);
+    assert_eq!(listing["items"][0]["conversation"], 2);
+    assert_eq!(listing["items"][0]["turn"], 1);
+    w.run(&["memory", "forget", name, "1"], "", 3);
+    w.run(&["pin", name], "", 0);
+    w.run(&["memory", "forget", name, "2"], "", 0);
+    assert_eq!(w.run(&["memory"], "", 0)["items"], json!([]));
+    assert_eq!(w.run(&["pin"], "", 0)["pins"], json!([]));
+    assert_eq!(
+        w.run(&["search", "upper bunk"], "", 0)["matches"],
+        json!([])
+    );
+    assert!(
+        !w.run(&["read", name], "", 0)["text"]
+            .as_str()
+            .unwrap()
+            .contains("upper")
+    );
+    // A withdrawn topic can be used again, but the original chat alone
+    // can never reactivate it.
+    let (_, _, fetched) = simulate(&w, &args, &[name], "No preference.", 0, None);
+    assert!(!fetched.contains("lower bunk") && !fetched.contains("upper bunk"));
+    let new = "I now choose a sleeper cabin with a desk.";
+    let (fresh, _, _) = exchange(&w, &args, &[name], "Noted.", 0, None, (new, candidate(new)));
+    assert_eq!(fresh["memory"], json!({"key":name,"revision":4}));
+    assert_eq!(w.run(&["memory"], "", 0)["items"][0]["words"], new);
 }
 
 #[test]
@@ -1694,4 +1941,159 @@ fn checking_a_saved_article_points_out_later_replies_without_sending_them() {
     from_sources(&w, &["report", "reply"], revised, 0, None);
     assert!(w.run(&["sources", "delivery"], "", 0)["later_replies"].is_null());
     assert_eq!(w.run(&["sources", "delivery", "1"], "", 0), sources);
+}
+
+#[test]
+fn memory_never_copies_model_guesses_or_changes_a_manual_note_or_project() {
+    let w = Workspace::new();
+    let name = "Memory · Vans";
+    let args = ["chat", "codex"];
+    let words = "My usual van is blue.";
+    let candidate = || Some(json!({"topic":"Vans","words":words}));
+    w.run(&["save", "Map", "0"], words, 0);
+    let (private, _, denied) = exchange(
+        &w,
+        &["chat", "codex", "temporary"],
+        &["Map"],
+        "Fine.",
+        0,
+        None,
+        (words, candidate()),
+    );
+    assert!(private["conversation"].is_null() && private.get("memory").is_none());
+    assert!(denied.contains("error"));
+    assert_eq!(w.run(&["chats"], "", 0)["conversations"], json!([]));
+    w.run(&["project", "save", "Trip", "Map"], "", 0);
+    for (command, question) in [
+        (&args[..], "Which van was that?"),
+        (&args, "It's false that My usual van is blue."),
+        (&["chat", "codex", "project", "Trip"], words),
+        (&["chat", "codex", "only", "Map"], words),
+        (&["ask", "codex", "Map"], words),
+    ] {
+        let (reply, _, result) = exchange(
+            &w,
+            command,
+            &["Map"],
+            "Fine.",
+            0,
+            None,
+            (question, candidate()),
+        );
+        assert!(result.contains("error"), "{result}");
+        assert!(reply.get("memory").is_none());
+    }
+    exchange(
+        &w,
+        &args,
+        &["Map"],
+        "REROUTE",
+        5,
+        None,
+        (words, candidate()),
+    );
+    assert_eq!(w.run(&["memory"], "", 0)["items"], json!([]));
+    w.run(&["save", name, "0"], "My own writing", 0);
+    let (reply, _, result) = exchange(&w, &args, &[name], "OK.", 0, None, (words, candidate()));
+    assert!(reply.get("memory").is_none() && result.contains("error"));
+    w.run(&["memory", "forget", name, "1"], "", 4);
+    assert_eq!(w.run(&["read", name], "", 0)["text"], "My own writing");
+}
+
+#[test]
+fn memory_requires_read_before_correction_and_preserves_a_racing_owner_edit() {
+    let w = Workspace::new();
+    let name = "Memory · Receipts";
+    let args = ["chat", "codex"];
+    w.run(&["save", "Map", "0"], "Office", 0);
+    let ask = |key: &str, words: &str, late| {
+        exchange(
+            &w,
+            &args,
+            &[key],
+            "OK.",
+            0,
+            late,
+            (words, Some(json!({"topic":"Receipts","words":words}))),
+        )
+    };
+    let first = "I file receipts on Monday.";
+    let next = "I now file receipts on Friday.";
+    ask("Map", first, None);
+    assert_eq!(ask(name, first, None).0["memory"]["revision"], 1);
+    assert!(ask("Map", next, None).2.contains("error"));
+    let (reply, _, _) = ask(name, next, Some((name, "1")));
+    assert!(reply.get("memory").is_none());
+    assert!(reply["warnings"].to_string().contains("Memory changed"));
+    assert!(ask(name, next, None).2.contains("error"));
+    assert_eq!(w.run(&["read", name], "", 0)["text"], "Newer owner writing");
+    assert_eq!(w.run(&["memory"], "", 0)["items"], json!([]));
+}
+
+#[test]
+fn three_thousand_memories_add_at_most_four_topic_hints_and_no_bodies() {
+    let w = Workspace::new();
+    w.run(&["save", "Map", "0"], "Map", 0);
+    let db = rusqlite::Connection::open(w.dir.path().join("brn2.sqlite3")).unwrap();
+    db.execute_batch(
+        "INSERT INTO conversations(scope,turns) VALUES('null','[]');
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<3000)
+        INSERT INTO revisions SELECT 'Memory · Walk route '||i,1,'My private canary is '||i FROM n;
+        INSERT INTO memory_sources SELECT key,1,1,1 FROM revisions WHERE key LIKE 'Memory · %';
+        INSERT INTO revisions VALUES ('Atlas',1,printf('%020000d',1));
+        INSERT INTO pdf_documents VALUES ('Atlas',1,NULL,30,1);
+        INSERT INTO pinned_notes SELECT key FROM memory_sources LIMIT 12;",
+    )
+    .unwrap();
+    let ask = |q| exchange(&w, &["chat", "codex"], &["Map"], "OK.", 0, None, (q, None)).1;
+    let request = ask("Which walk route?");
+    let request: Value = serde_json::from_str(&request).unwrap();
+    let prompt = request["params"]["input"][0]["text"].as_str().unwrap();
+    assert!(!prompt.contains("My private canary"));
+    let (_, topics) = prompt.split_once("\"memory_topics\":").unwrap();
+    assert_eq!(
+        topics
+            .split(']')
+            .next()
+            .unwrap()
+            .matches("Memory ·")
+            .count(),
+        4
+    );
+    // Body-only clues still work through explicit search, never by loading
+    // all remembered sentences into the opening request.
+    assert!(!ask("What about the canary?").contains("memory_topics\\\":"));
+}
+
+#[test]
+fn repeating_the_same_statement_or_changing_topic_case_does_not_create_twins() {
+    let w = Workspace::new();
+    w.run(&["save", "Map", "0"], "Local routes.", 0);
+    let name = "Memory · Öised sõidud";
+    let old = "Hilja õhtul võtan takso.";
+    let new = "Hilja õhtul sõidan nüüd bussiga.";
+    let tell = |topic: &str, words: &str, read: &str| {
+        exchange(
+            &w,
+            &["chat", "codex"],
+            &[read],
+            "Selge.",
+            0,
+            None,
+            (words, Some(json!({"topic":topic,"words":words}))),
+        )
+        .0
+    };
+    tell("Öised sõidud", old, "Map");
+    tell("Hilised retked", old, "Map");
+    assert_eq!(
+        w.run(&["memory"], "", 0)["items"].as_array().unwrap().len(),
+        1
+    );
+    let changed = tell("öised sõidud", new, name);
+    assert_eq!(changed["memory"], json!({"key":name,"revision":2}));
+    assert_eq!(
+        w.run(&["memory"], "", 0)["items"].as_array().unwrap().len(),
+        1
+    );
 }

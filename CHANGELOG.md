@@ -27,6 +27,17 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
 
 ### Personal memory
 
+- Saved Library chats can remember one short statement in your own
+  words during the answer. Open **Remembered** to inspect the revision.
+  Use **Actions → Memories** or `brn2 memory` to review and withdraw facts.
+  A temporary or restricted chat creates no automatic memories.
+- Forget keeps the history on your Mac and excludes withdrawn revisions,
+  dependent summaries and their originating turns from future agent context.
+- Fresh chats start with a bounded list of names. The client opens
+  relevant records on demand. Chat metadata records input size in bytes.
+- The separate [six-month evaluation](tests/eval/months/README.md)
+  now has 200 questions per client. No scores have been recorded.
+
 - Paste into an empty library and click **Create note** to review and save
   locally. In a conversation, use **Save as note** before sending or
   **Save my words** afterward. BRN leaves an intact attached quote out

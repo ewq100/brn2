@@ -113,9 +113,19 @@ type words from an old answer. If you remember separate clues, choose
 **Ctrl+D** starts over. **Ctrl+T** starts a fresh temporary conversation,
 which BRN keeps only in memory. Provider retention still applies. Recent
 questions and answers go to the client you choose on the next send.
-Asking a question cannot change your notes. **Ctrl+C** quits.
+In a saved Library chat, BRN may remember a preference you state.
+Document changes still need your approval. **Ctrl+C** quits.
 
 ## Save a decision or a preference
+
+Try sending “I like a quiet carriage on longer trips. Which train should
+I take?” If BRN remembers your preference, click **Remembered** below the
+answer to see exactly what it saved. Open **Actions → Memories** to see
+your words and their origin or choose **Forget** to withdraw a fact.
+BRN skips the memory and linked answers when sending context to an agent.
+The earlier chat and note history remain available locally. **Temporary** keeps
+new statements out of memory. For an important decision, you can always
+save the wording yourself.
 
 Type “I prefer the train to Riga.” Click **Save as note** beside
 **Send**. Name it “Riga travel”, check the wording and click **Save**.

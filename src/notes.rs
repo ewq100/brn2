@@ -8,6 +8,7 @@ mod changes;
 mod conversations;
 mod evidence;
 mod links;
+pub mod memory;
 mod projects;
 mod revisions;
 pub mod work;
@@ -21,6 +22,8 @@ pub use projects::{ChatScope, Project};
 pub enum Error {
     Missing,
     MissingConversation,
+    #[cfg(target_os = "macos")]
+    Withdrawn,
     ManagedWork,
     PinsFull,
     CorruptOriginal,

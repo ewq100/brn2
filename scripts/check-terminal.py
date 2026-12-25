@@ -218,6 +218,31 @@ def exercise(binary, sample, root, package=None):
             show(b"\x1b", b"History")
             quit_app()
             print("Both Finder launchers opened the expected libraries.")
+
+        # No client on PATH. The owner's first preference is saved locally,
+        # survives a restart and comes back as a removable quotation.
+        env.update(HOME=str(root / "Empty home"), PATH=str(tools))
+        app = launch()
+        show(b"", b"First note")
+        show(b"\x1b[200~Take the Riga train.\x1b[201~", b"train.")
+        show(b"\r", b"pin")
+        os.write(master, b"\x1b[200~Travel\x1b[201~\x1b[15~")  # F5
+        wait_for("Preference was not pinned", lambda: brn("pin")["pins"] == ["Travel"])
+        show(b"\x1b", b"Sidebar")
+        quit_app()
+        app = launch()
+        show(b"", b"Travel")
+        show(b"\x1b[200~How do I get there?\x1b[201~", b"there?")
+        show(b"\x1bOS", b"Exact")  # F4
+        show(b"Riga\r", b"Matching")
+        show(b"\r", b"Quote")
+        show(b"J", b"Travel@1")
+        show(b"\x12", b"there?")  # Ctrl+R removes the attached passage.
+        assert brn("read", "Travel")["text"] == "Take the Riga train."
+        assert brn("chats")["conversations"] == []
+        show(b"\x15\x1b", b"Sidebar")
+        quit_app()
+        print("Saved and pinned the first note, found it after restart and quoted it offline.")
     finally:
         if app.poll() is None:
             os.killpg(app.pid, signal.SIGKILL)

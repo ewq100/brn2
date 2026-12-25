@@ -1,7 +1,7 @@
 use super::*;
 use std::time::Instant;
 
-fn turn(db: &Library, args: &[&str], question: &str, id: &str) -> Value {
+pub(super) fn turn(db: &Library, args: &[&str], question: &str, id: &str) -> Value {
     let start = Instant::now();
     let result = db.run(args, question);
     assert!(
@@ -171,16 +171,6 @@ fn handoff(first: &str, next: &str) -> (bool, bool) {
     (created, updated)
 }
 
-fn recovered(db: &Library) -> Library {
-    db.run(&["backup", "snapshot"], "");
-    let restored = Library(tempfile::tempdir().unwrap());
-    restored.run(
-        &["recover", db.0.path().join("snapshot").to_str().unwrap()],
-        "",
-    );
-    restored
-}
-
 fn check_venue(db: &Library, rev: i64) -> bool {
     let saved = db.run(&["read", "Venue"], "");
     let inputs = db.run(&["sources", "Venue"], "");
@@ -288,7 +278,7 @@ fn live_citation_refresh() {
     );
 }
 
-fn agents() -> &'static [&'static str] {
+pub(super) fn agents() -> &'static [&'static str] {
     match std::env::var("BRN_EVAL_AGENT").as_deref() {
         Ok("both") => &["codex", "kiro"],
         Ok("codex") => &["codex"],

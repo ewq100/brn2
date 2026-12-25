@@ -20,6 +20,8 @@ pub(super) enum Kind {
     Checklist(Selection, BTreeSet<String>),
     ProjectName(Vec<String>),
     ForgetProject(String),
+    Memories(Vec<notes::memory::Memory>),
+    ForgetMemory(notes::Source),
     Chats {
         locations: Vec<(i64, usize)>,
         quote_in: Option<notes::ChatScope>,
@@ -107,6 +109,7 @@ impl Picker {
         if app.pending.is_none() && app.chat.history.scope.keys().is_none() {
             actions.push(('K', "Review updates · notes with changed evidence"));
             actions.push(('P', "Pinned notes · Library questions"));
+            actions.push(('B', "Memories · review or forget"));
             actions.push((
                 '3',
                 if app.chat.catchup.is_some() {
@@ -198,6 +201,7 @@ impl Picker {
             ('W', "My work · tasks and follow-ups"),
             ('K', "Review updates · notes with changed evidence"),
             ('P', "Pinned notes · Library questions"),
+            ('B', "Memories · review or forget"),
             ('@', "Open a note"),
             (
                 '/',
@@ -505,6 +509,7 @@ impl Picker {
         for (i, (name, _)) in self.entries.iter().enumerate() {
             let lower = match &self.kind {
                 Kind::Matches(hits, _) => crate::text::fold(&format!("{} {}", hits[i].key, name)),
+                Kind::Memories(items) => crate::text::fold(&format!("{} {}", items[i].key, name)),
                 _ => crate::text::fold(name),
             };
             // Prefer exact names, prefixes and substrings over scattered letters.
@@ -539,6 +544,13 @@ impl App {
     pub(super) fn is_pinned(&self) -> bool {
         self.key()
             .is_some_and(|key| self.pins.iter().any(|k| k == key))
+    }
+
+    pub(super) fn show_memories(&mut self) -> Result<(), Failure> {
+        let items = self.db.memories()?;
+        let labels = items.iter().map(|m| m.words.clone()).collect();
+        self.picker = Some(Picker::notes(Kind::Memories(items), labels));
+        Ok(())
     }
 
     pub(super) fn manage_pins(&mut self) -> Result<(), Failure> {
@@ -609,6 +621,21 @@ impl App {
     pub(super) fn picker_key(&mut self, key: KeyEvent) -> Result<Option<KeyCode>, Failure> {
         let picker = self.picker.as_mut().unwrap();
         match key.code {
+            F(5) if let Kind::Memories(items) = &picker.kind => {
+                if let Some(&i) = picker.matches.get(picker.selected) {
+                    let m = &items[i];
+                    self.picker = Some(Picker::notes(
+                        Kind::ForgetMemory(notes::Source {
+                            key: m.key.clone(),
+                            revision: m.revision,
+                        }),
+                        vec![
+                            format!("Keep {}", m.key),
+                            "Forget · keep chat and history".into(),
+                        ],
+                    ));
+                }
+            }
             F(5) => self.finish_checklist()?,
             Enter => return self.choose(),
             Esc => self.picker = None,
@@ -660,6 +687,19 @@ impl App {
                 }
             }
             Kind::Changes => self.catch_action(catchup::Action::Inspect(i))?,
+            Kind::Memories(items) => {
+                let m = &items[i];
+                self.follow(self.opened_link(&m.key, m.revision)?)?;
+            }
+            Kind::ForgetMemory(source) => {
+                if i == 1 {
+                    self.db.forget_memory(&source.key, source.revision)?;
+                    if self.page != Page::Chat && self.key() == Some(&source.key) {
+                        self.reload(Some(&source.key))?;
+                    }
+                    self.notice = "Forgot the fact · chat and history kept".into();
+                }
+            }
             Kind::Updates(keys) => self.open_update(&keys[i])?,
             Kind::Scope(mut choices) => {
                 if i < choices.len() {

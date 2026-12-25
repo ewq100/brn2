@@ -1,7 +1,9 @@
-//! Synthetic knowledge tasks. Only the ignored live test can contact a provider.
+//! Synthetic knowledge tasks. Only explicitly selected live tests use a provider.
 #[cfg(target_os = "macos")]
 #[path = "eval/live.rs"]
 mod live;
+#[path = "eval/months/mod.rs"]
+mod months;
 #[path = "eval/score.rs"]
 mod score;
 
@@ -30,6 +32,10 @@ impl Library {
         let agent = matches!(args[0], "ask" | "article" | "chat");
         if !agent {
             cmd.env_clear();
+            if matches!(args[0], "inbox" | "render") {
+                // The six-month fixture imports and renders originals with Poppler.
+                cmd.env("PATH", std::env::var_os("PATH").unwrap_or_default());
+            }
         }
         let mut child = cmd
             .current_dir(self.0.path())
@@ -66,6 +72,17 @@ impl Library {
             self.save(key, "0", text.as_str().unwrap());
         }
     }
+}
+
+#[cfg(target_os = "macos")]
+fn recovered(db: &Library) -> Library {
+    db.run(&["backup", "snapshot"], "");
+    let restored = Library(tempfile::tempdir().unwrap());
+    restored.run(
+        &["recover", db.0.path().join("snapshot").to_str().unwrap()],
+        "",
+    );
+    restored
 }
 
 fn core() -> Vec<Value> {

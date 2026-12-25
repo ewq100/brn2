@@ -167,7 +167,9 @@ fn a_catch_up_question_can_refer_to_the_visible_change_without_sending_the_old_t
     save(&mut app.db, "Programme", 1, "Current programme text", &[]);
     press(&mut app, &[F(3), Enter]);
     assert!(draw(&mut app, 90, 22).contains("Ask about Programme"));
-    let prompt = app.chat.turn_prompt("Why does this matter?");
+    let prompt = app
+        .chat
+        .turn_prompt("Why does this matter?", &app.db.withdrawn().unwrap());
     assert!(
         prompt.contains("\"displayed_revision\":2") && prompt.contains("\"key\":\"Programme\"")
     );
@@ -175,11 +177,15 @@ fn a_catch_up_question_can_refer_to_the_visible_change_without_sending_the_old_t
         !prompt.contains("Wording that was removed") && !prompt.contains("Current programme text")
     );
     press(&mut app, &[Esc, Right]);
-    let prompt = app.chat.turn_prompt("What was saved here?");
+    let prompt = app
+        .chat
+        .turn_prompt("What was saved here?", &app.db.withdrawn().unwrap());
     assert!(prompt.contains("local saves on") && prompt.contains("Programme"));
     app.paste("What changed?");
     app.set_scope(notes::ChatScope::Notes(vec!["Other".into()]));
-    let prompt = app.chat.turn_prompt(&app.chat.draft.text);
+    let prompt = app
+        .chat
+        .turn_prompt(&app.chat.draft.text, &app.db.withdrawn().unwrap());
     assert!(!prompt.contains("Programme") && !prompt.contains("local saves on"));
     assert!(prompt.contains("What changed?"));
 }

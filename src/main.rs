@@ -48,7 +48,8 @@ Run brn2 to open your library. Use brn2 --data-dir DIR COMMAND for a separate on
   brn2 agent [AGENT [--model ID] [--effort LEVEL] | AGENT --reset]
   brn2 project list | save NAME KEY... | forget NAME
   brn2 pin [KEY] | unpin KEY  (suggest notes for Library questions)
-  brn2 chat AGENT [OPTIONS] [only KEY... | project NAME | resume ID]  (macOS, saved locally, library scope by default)
+  brn2 memory [forget KEY BASE]  (list automatic memories or withdraw one, keeping history)
+  brn2 chat AGENT [OPTIONS] [temporary | only KEY... | project NAME | resume ID]  (macOS, saved locally unless temporary)
   brn2 chats [ID]  (list or read saved conversations)
   brn2 chats search TEXT [ALSO...]  (match one saved question and its answer)
   brn2 keep ID TURN NAME  (save a cited answer as a new article, locally)
@@ -122,6 +123,8 @@ impl From<notes::Error> for Failure {
                 (1, "storage", "Original file failed its checksum.".into())
             }
             notes::Error::Missing => (4, "missing", "Note or revision does not exist.".into()),
+            #[cfg(target_os = "macos")]
+            notes::Error::Withdrawn => (4, "withdrawn", "A selected revision uses a forgotten memory. Review it locally or choose other notes.".into()),
             notes::Error::MissingConversation => {
                 (4, "missing", "Conversation does not exist.".into())
             }
@@ -201,6 +204,11 @@ fn input_error(e: io::Error) -> Failure {
 fn run(dir: &Path, command: &str, args: &[String]) -> Result<Value, Failure> {
     let open = || Notes::open(dir);
     match (command, args) {
+        ("memory", []) => return Ok(json!({"items":open()?.memories()?})),
+        ("memory", [op, key, base]) if op == "forget" => {
+            let revision = open()?.forget_memory(key, revision(base)?)?;
+            return Ok(json!({"key":key, "revision":revision, "history_kept":true}));
+        }
         ("pin", []) | ("pin" | "unpin", [_]) => {
             let mut db = open()?;
             if let [key] = args {

@@ -336,7 +336,9 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
     app.paste("Why did we propose that?");
     #[cfg(target_os = "macos")]
     {
-        let prompt = app.chat.turn_prompt(&app.chat.draft.text);
+        let prompt = app
+            .chat
+            .turn_prompt(&app.chat.draft.text, &app.db.withdrawn().unwrap());
         assert!(prompt.contains("Saffron") && prompt.contains("Other reply 26."));
         assert!(!prompt.contains("Other reply 2.") && !prompt.contains("Secret"));
         assert_eq!(prompt.matches("What about option ").count(), 12);
@@ -348,7 +350,11 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
     #[cfg(target_os = "macos")]
     assert!(app.next_page().is_none());
     #[cfg(target_os = "macos")]
-    assert!(!app.chat.turn_prompt("Why?").contains("Saffron"));
+    assert!(
+        !app.chat
+            .turn_prompt("Why?", &app.db.withdrawn().unwrap())
+            .contains("Saffron")
+    );
 }
 
 #[test]
@@ -482,7 +488,9 @@ fn live_source_changes_keep_drafts_and_recheck_the_answer_without_sending() {
     assert!(app.chat.draft.text.contains("Recheck") && app.pending.is_none());
     #[cfg(target_os = "macos")]
     {
-        let prompt = app.chat.turn_prompt(&app.chat.draft.text);
+        let prompt = app
+            .chat
+            .turn_prompt(&app.chat.draft.text, &app.db.withdrawn().unwrap());
         assert!(
             prompt.contains("Port") && !prompt.contains("Weather"),
             "{prompt}"
@@ -752,6 +760,12 @@ fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
     assert_eq!(app.chat.draft.text, "New draft");
     assert!(!app.chat.has_quote());
     control(&mut app, 'u');
+    assert!(!app.can_quit());
+    for action in ['d', 'o', 'r'] {
+        control(&mut app, action);
+        assert!(app.notice.contains("Other draft"));
+        assert!(app.picker.is_none());
+    }
     press(&mut app, &[F(7)]);
     assert!(!draw(&mut app, 42, 10).contains("Other draft"));
     assert_eq!(app.chat.own_draft(), "What changed?");
@@ -874,7 +888,7 @@ fn a_new_reply_behind_a_cited_guide_can_be_checked_without_rewriting_history() {
     save(&mut db, "Port", 0, "22:40", &[("Slip", 1)]);
     import(&mut db, "Old", "In-Reply-To: <Slip@x>");
     let mut scope = crate::scope::Scope::default();
-    db.library_evidence(&mut scope).unwrap();
+    db.library_evidence(&mut scope, "").unwrap();
     // The correction replied to an earlier acknowledgement while the
     // answer was being written. Only a new turn can see it.
     import(&mut db, "Change", "In-Reply-To: <Old@x>");
@@ -885,7 +899,7 @@ fn a_new_reply_behind_a_cited_guide_can_be_checked_without_rewriting_history() {
         serde_json::json!([{"key":"Old","revision":1}])
     );
     let mut next = crate::scope::Scope::default();
-    db.library_evidence(&mut next).unwrap();
+    db.library_evidence(&mut next, "").unwrap();
     let after = db.library_tool(&mut next, "read", &read);
     assert_eq!(
         after["notes"][0]["thread_ends"],
@@ -923,4 +937,51 @@ fn a_new_reply_behind_a_cited_guide_can_be_checked_without_rewriting_history() {
     db.remember(&mut restricted, chat_exchange()).unwrap();
     app.resume_chat(2, None).unwrap();
     assert!(!draw(&mut app, 42, 10).contains("Recheck"));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn remembered_sentence_is_visible_inspectable_and_withdrawable_without_losing_a_draft() {
+    let (dir, mut app) = fresh();
+    save(&mut app.db, "Roof", 0, "Open.", &[]);
+    app.refresh_home().unwrap();
+    assert!(draw(&mut app, 90, 22).contains("may remember"));
+    app.chat.history.temporary = true;
+    assert!(draw(&mut app, 90, 22).contains("no new memories"));
+    app.chat.history.temporary = false;
+    let words = "I prefer acoustic sets.";
+    app.paste(words);
+    let request = app.chat.replace_draft(Default::default());
+    let reply = serde_json::json!({"agent":"codex","effort":"low","model":"test","answer":"OK.",
+        "pending_memory":{"key":"Memory · Concerts","base":0,"words":words}});
+    app.finish_chat(request, Ok(reply));
+    app.paste("What about Tuesday?");
+    click_text(&mut app, "Remembered");
+    assert!(draw(&mut app, 90, 22).contains(words));
+    press(&mut app, &[Esc]);
+    control(&mut app, 'p');
+    app.paste("Memories");
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 90, 22).contains("Concerts"));
+    click_text(&mut app, "Forget");
+    press(&mut app, &[Esc]);
+    assert_eq!(app.db.memories().unwrap().len(), 1);
+    control(&mut app, 'p');
+    app.paste("Memories");
+    press(&mut app, &[Enter, F(5), Down, Enter]);
+    assert!(app.db.memories().unwrap().is_empty());
+    let hidden = app.db.withdrawn().unwrap();
+    assert!(!app.chat.turn_prompt("Why?", &hidden).contains(words));
+    app.chat.recall = Some((0, "acoustic".into()));
+    assert!(!app.chat.turn_prompt("Why?", &hidden).contains(words));
+    assert_eq!(app.chat.draft.text, "What about Tuesday?");
+    assert_eq!(
+        Notes::open(dir.path())
+            .unwrap()
+            .conversation(1)
+            .unwrap()
+            .turns[0]
+            .own_words(),
+        words
+    );
 }

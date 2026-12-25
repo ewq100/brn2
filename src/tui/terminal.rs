@@ -131,6 +131,11 @@ impl App {
                 Some(Target::SuggestionReview(index)) => self.review_proposal(Some(index))?,
                 Some(Target::Keep(index)) => self.keep_answer(index),
                 Some(Target::Words(index)) => self.keep_words(Some(index)),
+                Some(Target::Remembered(index)) => {
+                    if let Some(source) = &self.chat.history.turns[index].memory {
+                        self.follow(self.opened_link(&source.key, source.revision)?)?;
+                    }
+                }
                 Some(Target::Suggestion(text)) => {
                     if self.chat.draft.text.is_empty() {
                         self.edit_draft().insert(text);
@@ -296,6 +301,7 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
                                         | view::Target::SuggestionReview(_)
                                         | view::Target::Keep(_)
                                         | view::Target::Words(_)
+                                        | view::Target::Remembered(_)
                                 ))
                             )
                             && let Some((rect, _)) = app.targets.iter().find(|(rect, t)| {

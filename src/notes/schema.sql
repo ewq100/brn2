@@ -65,6 +65,22 @@ CREATE TABLE IF NOT EXISTS conversations (
 -- Traverse chats in recency order without sorting the full transcripts.
 CREATE INDEX IF NOT EXISTS conversations_by_date ON conversations(updated);
 
+-- Only these exact revisions are eligible for automatic correction.
+-- A withdrawal has no originating statement. Its topic can be reused.
+CREATE TABLE IF NOT EXISTS memory_sources (
+    key TEXT NOT NULL, revision INTEGER NOT NULL,
+    conversation INTEGER REFERENCES conversations,
+    turn INTEGER CHECK(turn > 0),
+    CHECK((conversation IS NULL) = (turn IS NULL)),
+    PRIMARY KEY (key, revision),
+    FOREIGN KEY (key, revision) REFERENCES revisions
+) STRICT;
+
+CREATE TEMP VIEW active_memories AS
+    SELECT m.*, m.rowid AS saved FROM memory_sources m
+    WHERE m.conversation IS NOT NULL
+      AND m.revision=(SELECT max(revision) FROM revisions WHERE key=m.key);
+
 CREATE TABLE IF NOT EXISTS document_edits (
     key TEXT NOT NULL, revision INTEGER NOT NULL,
     conversation INTEGER REFERENCES conversations,

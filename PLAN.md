@@ -73,8 +73,9 @@ conflicts and how current the answer is. Omit empty categories.
 
 Make the client and accessible scope visible before sending. Keep restricted
 and private conversations separate. Opening a link cannot widen access. A
-question gives no permission to alter documents. Store local conversations
-separately from accepted knowledge. Explain both local and provider retention.
+question gives no permission to alter the owner's documents. Store local
+conversations separately. A short owner statement may become a visible
+memory with a link back to the exchange. Explain both local and provider retention.
 
 Keep local reading, editing, search, backup and recovery usable offline.
 No teams, shared roles, server administration or blanket approval queues.
@@ -362,6 +363,19 @@ and check whether the owner can see what changed, inspect the original,
 revise the summary and recover its previous wording. Include a correction
 sent as a reply with a different subject. Repeat with that reply outside
 the active project. The agent should say what is still uncertain.
+
+Automatic memory uses the same turn, SQLite database, note search and
+revision history as the rest of BRN. Keep the extra work small. The agent
+may select one owner sentence. BRN checks the words, scope and revision,
+then commits the note and conversation together. New chats receive short
+title hints. Keep the initial BRN context below 16 KiB excluding owner
+input, and measure it separately from later evidence reads.
+
+The [six-month evaluation](tests/eval/months/README.md) awaits its first
+run. Its 200 questions include 100 follow-ups, cross-chat recall,
+corrections, withdrawal, temporary turns and a recovery. Report lost
+memories, missed sources and misread evidence separately. Keep these
+scores independent of the 50-task benchmark.
 
 See the [unreleased changes](CHANGELOG.md) for the full list.
 

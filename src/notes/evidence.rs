@@ -376,9 +376,13 @@ impl Notes {
              WHERE r.key=?1 AND r.revision=coalesce(?2, (SELECT max(revision) FROM revisions WHERE key=?1))",
         )?;
         let mut scope = Scope::default();
+        let withdrawn = self.withdrawn()?;
         for (key, at) in keys {
             let mut rows = stmt.query(params![key, at])?;
             let row = rows.next()?.ok_or(Error::Missing)?;
+            if withdrawn.contains(key, row.get(0)?) {
+                return Err(Error::Withdrawn);
+            }
             let changed = row.get(3)?;
             let status =
                 super::optional_json::<super::work::Work>(row, 4)?.map(|w| w.status(changed));
@@ -463,10 +467,12 @@ impl Notes {
             })?)
     }
 
-    pub fn library_evidence(&self, scope: &mut Scope) -> Result<Value, Error> {
+    pub fn library_evidence(&self, scope: &mut Scope, question: &str) -> Result<Value, Error> {
         let _snapshot = self.0.unchecked_transaction()?;
         scope.through = Some(self.last_save()?);
-        let tasks = self.work_list()?;
+        let withdrawn = self.withdrawn()?;
+        let mut tasks = self.work_list()?;
+        tasks.retain(|t| !withdrawn.contains(&t.key, t.revision));
         let statuses: std::collections::BTreeMap<_, _> = tasks
             .iter()
             .map(|task| (task.key.as_str(), task.status))
@@ -484,6 +490,9 @@ impl Notes {
         while let Some(row) = rows.next()? {
             let key: String = row.get(0)?;
             let revision: i64 = row.get(1)?;
+            if withdrawn.contains(&key, revision) {
+                continue;
+            }
             let size = row.get::<_, u32>(2)? as usize;
             let pages: Option<u32> = row.get(3)?;
             let changed: bool = row.get(4)?;
@@ -499,10 +508,15 @@ impl Notes {
         let work = super::work::overview(&tasks);
         let changes = self.changes_in_snapshot(super::catchup::Period::New, tasks, false)?;
         let mut overview = json!({"count":scope.count(),"recent_and_brief":recent,"stale_examples":stale,
-            "outstanding_work":work,"since_review":changes.overview()});
-        let pins = self.pins()?;
+            "outstanding_work":work,"since_review":changes.overview(&withdrawn)});
+        let mut pins = self.pins()?;
+        pins.retain(|key| scope.revision(key).is_some());
         if !pins.is_empty() {
             overview["pinned_notes"] = pins.into();
+        }
+        let hints = self.memory_hints(question)?;
+        if !hints.is_empty() {
+            overview["memory_topics"] = hints.into();
         }
         Ok(overview)
     }
@@ -526,7 +540,7 @@ mod tests {
         .unwrap();
         let check = |expected: &[&str]| {
             let mut scope = Scope::default();
-            db.library_evidence(&mut scope).unwrap();
+            db.library_evidence(&mut scope, "").unwrap();
             let attention = db.attention().unwrap();
             for key in ["Port", "A", "B", "Guide", "Print", "Other"] {
                 let revision = db.latest(key).unwrap();
@@ -615,7 +629,7 @@ mod tests {
         )
         .unwrap();
         let mut scope = crate::scope::Scope::default();
-        db.library_evidence(&mut scope).unwrap();
+        db.library_evidence(&mut scope, "").unwrap();
         db.0.execute_batch(
             "INSERT INTO revisions VALUES ('Guide',2,'different'),('Later',1,'new');
              INSERT INTO revision_inputs VALUES ('Later',1,'Port',2);",
@@ -648,7 +662,7 @@ mod tests {
         )
         .unwrap();
         let mut scope = crate::scope::Scope::default();
-        db.library_evidence(&mut scope).unwrap();
+        db.library_evidence(&mut scope, "").unwrap();
         db.0.execute_batch("INSERT INTO revisions VALUES ('Port',3,'late'),('Day',2,'late')")
             .unwrap();
         let answer = db.library_tool(&mut scope, "read", &json!({"keys":["Guide"]}));
@@ -693,7 +707,7 @@ mod tests {
              UPDATE revision_log SET recorded_at=datetime('2025-03-19 23:59','utc') WHERE key='B';
              UPDATE revision_log SET recorded_at=datetime('2025-03-20 00:01','utc') WHERE key!='B';").unwrap();
         let mut scope = crate::scope::Scope::default();
-        db.library_evidence(&mut scope).unwrap();
+        db.library_evidence(&mut scope, "").unwrap();
         db.0.execute_batch("INSERT INTO revisions VALUES ('B',2,'Dock'),('A',1,'Dock');")
             .unwrap();
         let newest = json!({"query":"Dock","order":"newest"});
@@ -725,7 +739,7 @@ mod tests {
         )
         .unwrap();
         let mut scope = crate::scope::Scope::default();
-        db.library_evidence(&mut scope).unwrap();
+        db.library_evidence(&mut scope, "").unwrap();
         let second = Notes::open(home.path()).unwrap();
         second
             .0

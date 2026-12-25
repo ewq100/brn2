@@ -69,6 +69,7 @@ pub(super) enum Target {
     SuggestionReview(usize),
     Keep(usize),
     Words(usize),
+    Remembered(usize),
     Control(char),
     Editor(usize, usize),
     Note(usize),

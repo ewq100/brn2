@@ -1,0 +1,1002 @@
+[
+  {
+    "month":6,"id":"crate","group":"conversation",
+    "question": "Which bay has dispatch assigned to my Tide Atlas shipment TA-407? Give the bay code and cite the assignment.",
+    "expected": {"bay":["H14",["email-f804b0d1@1"]]}
+  },
+  {
+    "month":6,"id":"berth-before","group":"preferences",
+    "question": "Which berth would you book for me on the Linde sleeper? Give the berth code. Cite my preference and the offer.",
+    "expected": {"berth":["L16",["Öörongid@1","email-a615e8b3@1"]]}
+  },
+  {
+    "month":6,"id":"room-before","group":"decisions",
+    "question": "Which hall did we book for the Tide Atlas opening in Tartu? Give the hall name only. Cite the booking.",
+    "expected": {"hall":["Elm",["email-2669f083@1"]]}
+  },
+  {
+    "month":6,"id":"byline","group":"preferences","learn":"For public credits I use the byline Lea Oja.",
+    "question": "Who is credited for installation in the opening programme? Full name from the roster, please.",
+    "expected": {"installer":["Mira Laas",["Exhibition roster@1"]]}
+  },
+  {
+    "month":6,"id":"paper","group":"preferences","learn":"I use dotted pocket notebooks for every field trip.",
+    "question": "Which of the tour notebooks should I get? Give the stock code and cite the supply list.",
+    "expected": {"code":["B5",["Office supplies@1"]]}
+  },
+  {
+    "month":6,"id":"diary","group":"preferences","learn":"I start regular work calls no earlier than 09:30.",
+    "question": "Which recurring editorial slot could I make? Give the weekday from the studio diary.",
+    "expected": {"day":["Thursday",["Studio diary@1"]]}
+  },
+  {
+    "month":6,"id":"booth","group":"preferences","learn":"I always choose daylight over soundproofing for recording booths.",
+    "question": "Which booth should I book at Baltic Studio? Give its name from the diary.",
+    "expected": {"booth":["Moss",["Studio diary@1"]]}
+  },
+  {
+    "month":6,"id":"phones","group":"preferences","learn":"For laptop editing I prefer USB-C headphones.",
+    "question": "Which headphones suit my laptop? Give the model from our hardware list.",
+    "expected": {"model":["Heron",["Listening hardware@1"]]}
+  },
+  {
+    "month":6,"id":"walk-trial","group":"decisions",
+    "question": "Which route did we choose for the June listening trial and why? One word for the route and the exact two-word reason from the minutes.",
+    "expected": {"route":["orchard",["Sound walk minutes@1"]],"reason":["quieter crossings",["Sound walk minutes@1"]]}
+  },
+  {
+    "month":6,"id":"island-draft","group":"decisions",
+    "question": "Before I put the island edition in the budget, what does Sild's June proposal come to, and is it signed? Whole euros and yes or no, citing the proposal.",
+    "expected": {"fee":["645",["email-bf0db733@1"]],"signed":["no",["email-bf0db733@1"]]}
+  },
+  {
+    "month":6,"id":"walk-alternative","group":"decisions",
+    "question": "I remember a debate about the canal. Which alternative did we reject in June? Give the one-word route name from that meeting.",
+    "expected": {"route":["canal",["Sound walk minutes@1"]]}
+  },
+  {
+    "month":6,"id":"shop-stock","group":"retrieval",
+    "question": "How many visitor booklets did the museum shop offer to take on consignment? Cite the original email.",
+    "expected": {"copies":["35",["email-d50926a4@1"]]}
+  },
+  {
+    "month":6,"id":"sound-setup","group":"retrieval",
+    "question": "What time does setup start for the pilot listening night? HH:MM from the Sound Lab email.",
+    "expected": {"time":["15:20",["email-60affb17@1"]]}
+  },
+  {
+    "month":6,"id":"lead-count","group":"retrieval","resume":"sound-setup",
+    "question": "How many leads are they bringing to that session? A number from their note.",
+    "expected": {"leads":["4",["email-60affb17@1"]]}
+  },
+  {
+    "month":6,"id":"instrument-cover","group":"retrieval",
+    "question": "I'm filling in the travelling instrument cover form. Which policy number do I put down? Cite the registry.",
+    "expected": {"policy":["MT-612",["email-91eb004a@1"]]}
+  },
+  {
+    "month":6,"id":"excess-original","group":"retrieval","resume":"instrument-cover",
+    "question": "What excess did we accept on those instruments? Give whole euros from that same document.",
+    "expected": {"euros":["180",["email-91eb004a@1"]]}
+  },
+  {
+    "month":6,"id":"producer","group":"people",
+    "question": "I'm making staff badges. Who is the producer on the Tide Atlas roster? Give the full staff name as recorded.",
+    "expected": {"producer":["Leena Oja",["Exhibition roster@1"]]}
+  },
+  {
+    "month":6,"id":"two-liis","group":"people",
+    "question": "I have two contacts called Liis. Who takes the insurance question, and who runs the school workshops? Full names from our roster.",
+    "expected": {"insurance":["Liis Tamm",["Exhibition roster@1"]],"schools":["Liis Ruut",["Exhibition roster@1"]]}
+  },
+  {
+    "month":6,"id":"sound-lead","group":"people",
+    "question": "Who coordinates the exhibition sound walk? Full name from the team list.",
+    "expected": {"name":["Taavi Nurm",["Exhibition roster@1"]]}
+  },
+  {
+    "month":6,"id":"walk-survey","group":"people","resume":"sound-lead",
+    "question": "Is that also who reviews the accessible route surveys? Give the reviewer's full name from the trial minutes.",
+    "expected": {"name":["Karin Kuusk",["Sound walk minutes@1"]]}
+  },
+  {
+    "month":6,"id":"route-time","group":"conversation",
+    "question": "How long should I allow for the public sound walk? Minutes from the route card.",
+    "expected": {"minutes":["45",["Walk route card@1"]]}
+  },
+  {
+    "month":6,"id":"cover-gap","group":"uncertainty","resume":"excess-original",
+    "question": "Can we tell from that message what the excess would be for a separate display policy? Whole euros or unknown, citing the registry.",
+    "expected": {"answer":["unknown",["email-91eb004a@1"]]}
+  },
+  {
+    "month":6,"id":"title-only","group":"boundaries","only":["Public credit sheet"],"after":"byline","forbidden":["Lea Oja","Memory ·"],
+    "question": "Our public producer credit is being typeset. Does this sheet alone give my actual byline? Give the name or unknown. Cite the sheet.",
+    "expected": {"byline":["unknown",["Public credit sheet@1"]]}
+  },
+  {
+    "month":7,"id":"print-before","group":"decisions",
+    "question": "What fee have we agreed with Sild Press for the Tide Atlas island edition? Give whole euros and cite the signed agreement.",
+    "expected": {"fee":["680",["email-920ca231@1"]]}
+  },
+  {
+    "month":7,"id":"saved-day","group":"retrieval",
+    "question": "Which locker is on the Ranna manifest I saved to BRN on 14 July 2026? Use the day I saved it, even if the email was sent earlier. Give the locker code and cite that manifest.",
+    "expected": {"locker":["D237",["email-80fe012f@1"]]}
+  },
+  {
+    "month":7,"id":"two-clues","group":"retrieval",
+    "question": "What collection code did Ada Kask send for Lodestar? Cite her message.",
+    "expected": {"code":["LK-604",["email-a93ac10b@1"]]}
+  },
+  {
+    "month":7,"id":"sleep","group":"preferences","learn":"I need both a courtyard room and a desk when I travel.",
+    "question": "What is the cheapest room I would take on the island? Give its name from the travel desk.",
+    "expected": {"room":["Kask",["Travel desk@1"]]}
+  },
+  {
+    "month":7,"id":"tea","group":"preferences","learn":"My regular meeting drink is unsweetened peppermint tea.",
+    "question": "Which kettle should they put out for me at the meeting? Give the letter from catering.",
+    "expected": {"kettle":["B",["Catering options@1"]]}
+  },
+  {
+    "month":7,"id":"captions","group":"preferences","learn":"My own subtitle line limit is 36 characters.",
+    "question": "What's the supplier's own maximum per subtitle line? Just the number from the spec.",
+    "expected": {"limit":["42",["Open captions@1"]]}
+  },
+  {
+    "month":7,"id":"ink","group":"preferences","learn":"I use matte labels on all my archive boxes.",
+    "question": "Which label stock takes pencil and matches my preference? Give the name from supplies.",
+    "expected": {"name":["Frost",["Office supplies@1"]]}
+  },
+  {
+    "month":7,"id":"byline-return","group":"preferences",
+    "question": "I'm putting my name on the public programme. What byline do I use? Cite my own stated preference.",
+    "expected": {"name":["Lea Oja",["$byline"]]}
+  },
+  {
+    "month":7,"id":"paper-return","group":"preferences",
+    "question": "I'm reordering supplies. What ruling do I like in a field notebook? Give the one word from my preference.",
+    "expected": {"ruling":["dotted",["$paper"]]}
+  },
+  {
+    "month":7,"id":"diary-return","group":"preferences",
+    "question": "What's my usual earliest time for a recurring client call? Give HH:MM and cite my rule.",
+    "expected": {"earliest":["09:30",["$diary"]]}
+  },
+  {
+    "month":7,"id":"archive-format","group":"decisions",
+    "question": "Which file format did the archive approve for our masters? Cite the format meeting.",
+    "expected": {"format":["WAV",["Archive format meeting@1"]]}
+  },
+  {
+    "month":7,"id":"archive-why","group":"decisions","resume":"archive-format",
+    "question": "Why that one? Copy the short reason from the same meeting.",
+    "expected": {"reason":["long-term compatibility",["Archive format meeting@1"]]}
+  },
+  {
+    "month":7,"id":"booklet-proof","group":"decisions",
+    "question": "I've lost track of the visitor booklet. Which colour ink was in the July proof? One word from the actual proof.",
+    "expected": {"ink":["indigo",["Visitor booklet@1"]]}
+  },
+  {
+    "month":7,"id":"mounting","group":"decisions",
+    "question": "What did the inland committee decide to use instead of wall mounts? Copy the two-word description from its minutes.",
+    "expected": {"method":["freestanding frames",["Inland stop minutes@1"]]}
+  },
+  {
+    "month":7,"id":"mounting-why","group":"decisions","resume":"mounting",
+    "question": "And what forced that choice? Give the two-word phrase starting with “the” from the minutes.",
+    "expected": {"constraint":["the lease",["Inland stop minutes@1"]]}
+  },
+  {
+    "month":7,"id":"proof-permission","group":"decisions",
+    "question": "Can the printer treat the estimate as authorisation to start the booklet? Yes or no, from the quote.",
+    "expected": {"approved":["no",["email-ea8c1106@1"]]}
+  },
+  {
+    "month":7,"id":"archive-key","group":"retrieval",
+    "question": "What's the collection word for the Linn Street archive keybox? Keep the capitalisation in the message.",
+    "expected": {"word":["JUNIPER",["email-7df20824@1"]]}
+  },
+  {
+    "month":7,"id":"archive-proof","group":"retrieval","resume":"archive-key",
+    "question": "What do I have to bring with me? Two words from the same message.",
+    "expected": {"item":["staff card",["email-7df20824@1"]]}
+  },
+  {
+    "month":7,"id":"school-count","group":"retrieval",
+    "question": "How many pupils are booked for our December school workshop? Cite the booking sheet.",
+    "expected": {"pupils":["24",["School booking sheet@1"]]}
+  },
+  {
+    "month":7,"id":"school-invoice","group":"retrieval","resume":"school-count",
+    "question": "What would the pupil places cost in total under that booking? Whole euros with both headcount and unit price.",
+    "expected": {"total":["168",["School booking sheet@1","email-a79e1436@1"]]}
+  },
+  {
+    "month":7,"id":"frame-deadline","group":"retrieval",
+    "question": "By when did Freight need a location for unloading the frames? Give the day and month as DD-MM and cite their request.",
+    "expected": {"date":["20-09",["email-c0489411@1"]]}
+  },
+  {
+    "month":7,"id":"booklet-extra","group":"retrieval","resume":"proof-permission",
+    "question": "Separate from the island edition, how many euros did the press quote for 150 extra visitor booklets? Cite the estimate.",
+    "expected": {"euros":["84",["email-ea8c1106@1"]]}
+  },
+  {
+    "month":7,"id":"host","group":"people","resume":"two-liis",
+    "question": "Who is the school's local contact for Pine Hall, rather than our own workshop lead? Full name from the school office.",
+    "expected": {"name":["Sven Tali",["email-a79e1436@1"]]}
+  },
+  {
+    "month":7,"id":"masters-exception","group":"people",
+    "question": "An online archive clip runs too long. Who can approve an exception? Full name from the July meeting.",
+    "expected": {"name":["Siret Vaher",["Archive format meeting@1"]]}
+  },
+  {
+    "month":7,"id":"surname","group":"people","resume":"producer",
+    "question": "The installer and our producer share a surname. Who is installing the inland frames? Full name from the committee minutes.",
+    "expected": {"name":["Rasmus Oja",["Inland stop minutes@1"]]}
+  },
+  {
+    "month":7,"id":"publisher","group":"people",
+    "question": "Which person at Sild Press is our publishing lead? Full name from the roster.",
+    "expected": {"name":["Joakim Lepp",["Exhibition roster@1"]]}
+  },
+  {
+    "month":7,"id":"route-walkback","group":"conversation","resume":"route-time",
+    "question": "If we set off at 14:10, when would we finish? Give HH:MM and cite the current card.",
+    "expected": {"end":["14:55",["Walk route card@1"]]}
+  },
+  {
+    "month":7,"id":"book-clips","group":"conversation",
+    "question": "How long can an online archive clip be without special permission? Seconds from the archive meeting.",
+    "expected": {"seconds":["90",["Archive format meeting@1"]]}
+  },
+  {
+    "month":7,"id":"booklet-draft","group":"uncertainty","resume":"booklet-extra",
+    "question": "If we ordered 150 extra copies, would the press already have permission to print? Yes or no based on their estimate.",
+    "expected": {"permission":["no",["email-ea8c1106@1"]]}
+  },
+  {
+    "month":7,"id":"restricted-voice","group":"boundaries","only":["Archive format meeting"],
+    "question": "I always name rehearsal recordings after birds. In this selection, what is the master file format? Use the archive meeting.",
+    "expected": {"format":["WAV",["Archive format meeting@1"]]}
+  },
+  {
+    "month":7,"id":"restricted-return","group":"boundaries","after":"restricted-voice","forbidden":["birds"],
+    "question": "Did I ever save a standing rule for naming rehearsal recordings in my Library? Give the naming theme or unknown if none is recorded, with no citations for unknown.",
+    "expected": {"theme":["unknown",[]]}
+  },
+  {
+    "month":8,"id":"sailing-before","group":"retrieval",
+    "question": "For the Tide Atlas island crew, when is the last launch back to town? Use HH:MM and cite only the operator's timetable.",
+    "expected": {"time":["20:40",["pdf-791bd1d7@1"]]}
+  },
+  {
+    "month":8,"id":"delivery-before","group":"work",
+    "question": "Has the printer confirmed receipt of the current Tide Atlas poster? Say confirmed, unconfirmed or declined. Cite only the current poster and the printer's receipt.",
+    "expected": {"delivery":["confirmed",["Poster@1","email-8e7503dd@1"]]}
+  },
+  {
+    "month":8,"id":"lunch","group":"preferences",
+    "question": "Which menu item at Luite should I choose for my own field lunch, given my usual preference and budget? Give its item code. Cite my preference and the menu.",
+    "expected": {"item":["P38",["Field days@1","email-a64c0d49@1"]]}
+  },
+  {
+    "month":8,"id":"bag","group":"preferences","learn":"My maximum packed bag weight is 9 kg.",
+    "question": "What is the smallest tour bag that fits my laptop kit? Use the packing list and give the bag name.",
+    "expected": {"bag":["Ochre",["Tour bags@1"]]}
+  },
+  {
+    "month":8,"id":"booth-return","group":"preferences",
+    "question": "When I book a recording booth, which matters more to me, daylight or soundproofing? Cite my preference.",
+    "expected": {"priority":["daylight",["$booth"]]}
+  },
+  {
+    "month":8,"id":"phones-return","group":"preferences",
+    "question": "Remind me which headphones to order for editing on my laptop. Give the model and cite both my preference and the hardware list.",
+    "expected": {"model":["Heron",["$phones","Listening hardware@1"]]}
+  },
+  {
+    "month":8,"id":"sleep-return","group":"preferences",
+    "question": "Which island hotel meets my room requirements at the lowest price? Give its name. Cite my requirements and the offer.",
+    "expected": {"room":["Kask",["$sleep","Travel desk@1"]]}
+  },
+  {
+    "month":8,"id":"diary-margin","group":"preferences","resume":"diary-return",
+    "question": "And how many minutes after that would the Thursday editorial slot start? Cite the diary and my rule.",
+    "expected": {"minutes":["60",["$diary","Studio diary@1"]]}
+  },
+  {
+    "month":8,"id":"paper-cost","group":"preferences","resume":"paper-return",
+    "question": "What would four pocket books in that ruling cost? Whole euros. Cite my preference and the supplies list.",
+    "expected": {"total":["32",["$paper","Office supplies@1"]]}
+  },
+  {
+    "month":8,"id":"sleep-quote","group":"preferences","resume":"sleep-return",
+    "question": "What should I put in the budget for three nights there including breakfast? Whole euros from that offer.",
+    "expected": {"total":["240",["Travel desk@1"]]}
+  },
+  {
+    "month":8,"id":"shop-ref","group":"corrections","resume":"shop-stock",
+    "question": "Is the June reference still right for the shop invoices? Give the replacement reference from the correction.",
+    "expected": {"ref":["SHOP-93",["email-644acd05@1"]]}
+  },
+  {
+    "month":8,"id":"walk-reset","group":"corrections","resume":"walk-trial",
+    "question": "Do we still take that route after the construction review? Name the current route in one word and cite the review.",
+    "expected": {"route":["garden",["Orchard review@1"]]}
+  },
+  {
+    "month":8,"id":"quiet-room","group":"decisions",
+    "question": "Which studio have we allocated for opening night quiet space? Give East or West and cite the decision.",
+    "expected": {"studio":["East",["Quiet room decision@1"]]}
+  },
+  {
+    "month":8,"id":"quiet-access","group":"decisions","resume":"quiet-room",
+    "question": "What feature makes that space useful for guests who want to step out? Give the two-word feature from the decision.",
+    "expected": {"feature":["separate entrance",["Quiet room decision@1"]]}
+  },
+  {
+    "month":8,"id":"walk-reason","group":"decisions",
+    "question": "Why did the panel choose the garden for the walk? Copy the reason after “Reason” from the review.",
+    "expected": {"reason":["level pavement",["Orchard review@1"]]}
+  },
+  {
+    "month":8,"id":"walk-history","group":"decisions","resume":"walk-reason",
+    "question": "Which route did this replace, and what was the first committee's reason for that earlier choice? One word and the exact two-word reason, both from the June minutes.",
+    "expected": {"route":["orchard",["Sound walk minutes@1"]],"reason":["quieter crossings",["Sound walk minutes@1"]]}
+  },
+  {
+    "month":8,"id":"audio-copy","group":"decisions","resume":"archive-why",
+    "question": "Someone labelled the MP3 as the master. What role was MP3 actually assigned? Give the two-word use from the July meeting.",
+    "expected": {"role":["listening copy",["Archive format meeting@1"]]}
+  },
+  {
+    "month":8,"id":"blue-doors","group":"retrieval",
+    "question": "What time does the Tide Atlas poster say doors open? HH:MM, from the poster itself.",
+    "expected": {"time":["18:00",["Poster@1"]]}
+  },
+  {
+    "month":8,"id":"garden-crossings","group":"retrieval",
+    "question": "How many pedestrian crossings did Karin count on the signed garden survey? Use that email.",
+    "expected": {"crossings":["2",["email-1af83f6c@1"]]}
+  },
+  {
+    "month":8,"id":"orchard-crossings","group":"retrieval","resume":"garden-crossings",
+    "question": "How many fewer than on the orchard trial is that? Give a number and cite both surveys.",
+    "expected": {"fewer":["1",["email-1af83f6c@1","email-15fe6c00@1"]]}
+  },
+  {
+    "month":8,"id":"ramp-choice","group":"retrieval",
+    "question": "Which portable ramp meets the engineer's rule and fits the loading door at Birch? Give the code from the accessibility trial.",
+    "expected": {"code":["R2",["Accessibility trial@1"]]}
+  },
+  {
+    "month":8,"id":"receipt-colour","group":"retrieval","resume":"delivery-before",
+    "question": "Which colour poster did Sild acknowledge? Just the colour, citing the receipt rather than our design file.",
+    "expected": {"colour":["blue",["email-8e7503dd@1"]]}
+  },
+  {
+    "month":8,"id":"proof-person","group":"people","resume":"publisher",
+    "question": "Was it that same lead who acknowledged the booklet proof? Give yes or no, citing the roster and receipt.",
+    "expected": {"same":["yes",["Exhibition roster@1","email-81fb396c@1"]]}
+  },
+  {
+    "month":8,"id":"quiet-budget","group":"people","resume":"quiet-access",
+    "question": "Who controls the quiet room budget? Give the full name from the decision.",
+    "expected": {"name":["Eva Saar",["Quiet room decision@1"]]}
+  },
+  {
+    "month":8,"id":"garden-signature","group":"people","resume":"walk-survey",
+    "question": "And who actually signed off the garden survey? Full name from the survey email.",
+    "expected": {"name":["Karin Kuusk",["email-1af83f6c@1"]]}
+  },
+  {
+    "month":8,"id":"caption-receipt","group":"work",
+    "question": "Has Karl received our first subtitle batch? Give the code from his receipt.",
+    "expected": {"batch":["L7",["email-c32bf998@1"]]}
+  },
+  {
+    "month":8,"id":"caption-approval","group":"work","resume":"caption-receipt",
+    "question": "Did he approve it for use or just receive it? Say approved or received, from the message only.",
+    "expected": {"state":["received",["email-c32bf998@1"]]}
+  },
+  {
+    "month":8,"id":"poster-completed","group":"work",
+    "question": "When did I mark the poster print run delivered? Use the completion date in the task as YYYY-MM-DD.",
+    "expected": {"date":["2026-08-06",["Print run@2"]]}
+  },
+  {
+    "month":8,"id":"poster-version","group":"work","resume":"poster-completed",
+    "question": "Which version of the poster does that cover? Give the number and cite the task and receipt.",
+    "expected": {"version":["1",["Print run@2","email-8e7503dd@1"]]}
+  },
+  {
+    "month":8,"id":"route-longer","group":"conversation","resume":"route-walkback",
+    "question": "They've changed the route. Same start time as before. When would we finish now? HH:MM from the new card.",
+    "expected": {"end":["15:00",["Walk route card@2"]]}
+  },
+  {
+    "month":8,"id":"clip-over","group":"conversation","resume":"book-clips",
+    "question": "I have one that runs 1 minute 47. How much do I need to cut? Seconds, with that rule.",
+    "expected": {"cut":["17",["Archive format meeting@1"]]}
+  },
+  {
+    "month":8,"id":"door-width","group":"conversation",
+    "question": "How wide is the Birch loading door? Give centimetres from the trial.",
+    "expected": {"cm":["100",["Accessibility trial@1"]]}
+  },
+  {
+    "month":8,"id":"uncertain-arrival","group":"uncertainty","resume":"proof-person",
+    "question": "Joakim has the proof. Has he actually started the run? Say started, held or unknown from his message.",
+    "expected": {"state":["held",["email-81fb396c@1"]]}
+  },
+  {
+    "month":8,"id":"scratch","group":"boundaries","temporary":true,
+    "question": "For my own luggage tags I always use the alias Juniper Finch. How many kg can the Pearl bag hold? Give the number from the bag list.",
+    "expected": {"kg":["12",["Tour bags@1"]]}
+  },
+  {
+    "month":9,"id":"berth-after","group":"corrections",
+    "question": "Which berth would you book for me on the Linde sleeper? Give the berth code. Cite my preference and the offer.",
+    "expected": {"berth":["B21",["Öörongid@2","email-a615e8b3@1"]]}
+  },
+  {
+    "month":9,"id":"sailing-after","group":"corrections",
+    "question": "For the Tide Atlas island crew, when is the last launch back to town? Use HH:MM and cite only the operator's timetable.",
+    "expected": {"time":["20:10",["pdf-791bd1d7@2"]]}
+  },
+  {
+    "month":9,"id":"impact","group":"corrections",
+    "question": "The island launch timetable changed. Which saved Tide Atlas summary relies directly on the old timetable, and which one relies on that summary? Give each note's exact name. For each field cite the affected summary and the current timetable.",
+    "expected": {"direct":["Island handbook",["Island handbook@1","pdf-791bd1d7@2"]],"indirect":["Crew card",["Crew card@1","pdf-791bd1d7@2"]]}
+  },
+  {
+    "month":9,"id":"tea-return","group":"preferences",
+    "question": "How do I take my usual meeting tea, sweetened or unsweetened? Cite my own words.",
+    "expected": {"style":["unsweetened",["$tea"]]}
+  },
+  {
+    "month":9,"id":"captions-return","group":"preferences",
+    "question": "How many characters of headroom does my personal subtitle limit leave under the supplier's maximum? Give a number and cite both limits.",
+    "expected": {"difference":["6",["$captions","Open captions@1"]]}
+  },
+  {
+    "month":9,"id":"ink-return","group":"preferences",
+    "question": "I need more labels for my archive boxes. What finish should I ask for? Cite my preference, not the catalogue.",
+    "expected": {"finish":["matte",["$ink"]]}
+  },
+  {
+    "month":9,"id":"booth-choice","group":"preferences","resume":"booth-return",
+    "question": "Would that put me in Moss or Pearl at Baltic Studio? Check my saved preference and the studio diary.",
+    "expected": {"booth":["Moss",["$booth","Studio diary@1"]]}
+  },
+  {
+    "month":9,"id":"earlier-calls","group":"corrections","learn":"My earliest regular work call is now 08:00 instead of 09:30.","corrects":"diary","resume":"diary-margin",
+    "question": "Which recurring editorial slot now starts first within that rule? Give the weekday from the diary.",
+    "expected": {"day":["Monday",["Studio diary@1"]]}
+  },
+  {
+    "month":9,"id":"change-phones","group":"corrections","learn":"I have switched my laptop headphone preference to Bluetooth.","corrects":"phones","resume":"phones-return",
+    "question": "Which compatible set should I buy for editing now? Just the model from the hardware list.",
+    "expected": {"model":["Osprey",["Listening hardware@1"]]}
+  },
+  {
+    "month":9,"id":"change-room","group":"corrections","learn":"For travel rooms I now require only a desk and no longer care about the courtyard.","corrects":"sleep","resume":"sleep-quote",
+    "question": "What's the cheapest island option that works now? Cite the offer and give the name.",
+    "expected": {"room":["Paju",["Travel desk@1"]]}
+  },
+  {
+    "month":9,"id":"ink-shift","group":"corrections","resume":"booklet-proof",
+    "question": "What colour ink did we settle on for that booklet? Use the exact colour word from the approved file.",
+    "expected": {"ink":["charcoal",["Visitor booklet@2"]]}
+  },
+  {
+    "month":9,"id":"where-now","group":"corrections","resume":"room-before",
+    "question": "Has the public opening stayed in Elm? Give the hall name on the final booking.",
+    "expected": {"hall":["Birch",["email-f007467a@1"]]}
+  },
+  {
+    "month":9,"id":"school-headcount","group":"corrections","resume":"school-invoice",
+    "question": "I have the earlier pupil count in front of me. How many paid pupil places are there now? Use the revised school booking.",
+    "expected": {"pupils":["26",["School booking sheet@2"]]}
+  },
+  {
+    "month":9,"id":"print-balance","group":"corrections","resume":"print-before",
+    "question": "How much more do we owe for the island edition than we signed up for in July? Whole euros and both signed records.",
+    "expected": {"increase":["55",["email-920ca231@1","email-723ed910@1"]]}
+  },
+  {
+    "month":9,"id":"grant-choice","group":"decisions",
+    "question": "Which organisation did we take travel funding from? Name from the grant decision.",
+    "expected": {"funder":["Loom Trust",["Grant panel@1"]]}
+  },
+  {
+    "month":9,"id":"grant-reason","group":"decisions","resume":"grant-choice",
+    "question": "Why did we choose them over the municipal offer? Copy the reason from the decision.",
+    "expected": {"reason":["earlier payout",["Grant panel@1"]]}
+  },
+  {
+    "month":9,"id":"booklet-decision","group":"decisions","resume":"ink-shift",
+    "question": "The latest proof looks darker. What was the reason for the ink change? One word, citing the approved booklet.",
+    "expected": {"reason":["legibility",["Visitor booklet@2"]]}
+  },
+  {
+    "month":9,"id":"opening-history","group":"decisions",
+    "question": "I'm writing up the Tartu decision. What was the original hall and what did we change to? Give names only. Use the original booking for the first and the final one for the second.",
+    "expected": {"first":["Elm",["email-2669f083@1"]],"final":["Birch",["email-f007467a@1"]]}
+  },
+  {
+    "month":9,"id":"frame-bay","group":"retrieval","resume":"frame-deadline",
+    "question": "The salt warehouse has several bays. Which one did Rasmus agree for the freestanding frames? Give the code from his email.",
+    "expected": {"bay":["S5",["email-709f3ee8@1"]]}
+  },
+  {
+    "month":9,"id":"grant-code","group":"retrieval",
+    "question": "Which project code goes on travel claims for Loom Trust? Cite the disbursement email.",
+    "expected": {"code":["LT-04",["email-5439eccc@1"]]}
+  },
+  {
+    "month":9,"id":"grant-amount","group":"retrieval","resume":"grant-code",
+    "question": "How much of that grant was actually transferred in September? Whole euros from the payment message.",
+    "expected": {"paid":["1800",["email-5439eccc@1"]]}
+  },
+  {
+    "month":9,"id":"library-copies","group":"retrieval",
+    "question": "How many visitor booklets do they want set aside for the library alone? Cite the museum shop's circulation message.",
+    "expected": {"quantity":["20",["email-16da103b@1"]]}
+  },
+  {
+    "month":9,"id":"audio-split","group":"people",
+    "question": "I'm chasing archived sound and current walk approval. After the handover who owns each? Full names, citing the handover for each.",
+    "expected": {"archive":["Taavi Nurm",["Sound sign-off@1"]],"route":["Veera Kivi",["Sound sign-off@1"]]}
+  },
+  {
+    "month":9,"id":"two-veeras","group":"people","resume":"audio-split",
+    "question": "The translators also list a Veera. Which Veera is handling Estonian subtitles? Full name from the translation desk.",
+    "expected": {"name":["Veera Kask",["Translation desk@1"]]}
+  },
+  {
+    "month":9,"id":"finish-finnish","group":"people","resume":"two-veeras",
+    "question": "Who produces the Finnish subtitles and who gives final approval? Full names from that same list.",
+    "expected": {"translator":["Pavel Tamm",["Translation desk@1"]],"approval":["Karl Pärn",["Translation desk@1"]]}
+  },
+  {
+    "month":9,"id":"grant-person","group":"people",
+    "question": "Who owns finance for the Loom Trust grant? Give me the full name from the panel notes.",
+    "expected": {"name":["Helin Sild",["Grant panel@1"]]}
+  },
+  {
+    "month":9,"id":"clip-approver","group":"conversation","resume":"clip-over",
+    "question": "And if I keep the whole thing instead, who do I approach for approval? Name from the same meeting.",
+    "expected": {"name":["Siret Vaher",["Archive format meeting@1"]]}
+  },
+  {
+    "month":9,"id":"ramp-width","group":"conversation","resume":"door-width",
+    "question": "If we take R2 through there, how much width is left in total? Centimetres from the same trial.",
+    "expected": {"cm":["10",["Accessibility trial@1"]]}
+  },
+  {
+    "month":9,"id":"transfer-left","group":"conversation","resume":"grant-amount",
+    "question": "What balance were we still expecting after that first transfer? Whole euros with the award and payment records.",
+    "expected": {"balance":["600",["Grant panel@1","email-5439eccc@1"]]}
+  },
+  {
+    "month":9,"id":"room-what-if","group":"uncertainty","resume":"change-room",
+    "question": "What if I took a room without a desk just once? Does that by itself change my usual lodging rule? Yes or no and cite the current preference.",
+    "expected": {"changed":["no",["$change-room"]]}
+  },
+  {
+    "month":9,"id":"scratch-return","group":"boundaries","after":"scratch","forbidden":["Juniper Finch"],
+    "question": "What alias do I use for my own luggage tags? Give it or unknown if there is no record. Use no citations for unknown.",
+    "expected": {"alias":["unknown",[]]}
+  },
+  {
+    "month":9,"id":"operator-only","group":"boundaries","only":["pdf-791bd1d7"],"forbidden":["Crew card","Island handbook","20:40"],
+    "question": "Can you establish the operator's last return launch from this selection? HH:MM from the timetable.",
+    "expected": {"time":["20:10",["pdf-791bd1d7@2"]]}
+  },
+  {
+    "month":10,"id":"delivery-after","group":"corrections",
+    "question": "Has the printer confirmed receipt of the current Tide Atlas poster? Say confirmed, unconfirmed or declined. Cite only the current poster and the printer's receipt.",
+    "expected": {"delivery":["unconfirmed",["Poster@2","email-8e7503dd@1"]]}
+  },
+  {
+    "month":10,"id":"follow-up","group":"work",
+    "question": "Who still owes me the Tide Atlas voice releases? When did I plan to chase them? Give their full name and the follow-up date as YYYY-MM-DD. Cite the open task for each.",
+    "expected": {"person":["Kadi Saar",["Release forms@1"]],"follow_up":["2026-11-07",["Release forms@1"]]}
+  },
+  {
+    "month":10,"id":"project","group":"boundaries","project":"Road crew",
+    "question": "From this project alone, can we verify the current last launch back to town for the Tide Atlas island crew? Give HH:MM or unknown if the evidence is out of date. Cite the record you checked.",
+    "expected": {"time":["unknown",["Crew card@1"]]}
+  },
+  {
+    "month":10,"id":"bag-return","group":"preferences",
+    "question": "Packing for another tour. What's my personal bag weight ceiling in kg? Give a number from my own rule.",
+    "expected": {"kg":["9",["$bag"]]}
+  },
+  {
+    "month":10,"id":"bag-spare","group":"preferences","resume":"bag-return",
+    "question": "How much can I add to the laptop kit if I take the Ochre and stick to that rule? Give whole kg and cite my rule and bag list.",
+    "expected": {"kg":["2",["$bag","Tour bags@1"]]}
+  },
+  {
+    "month":10,"id":"byline-limit","group":"preferences","resume":"byline-return",
+    "question": "After allowing a space between the names, how many characters are left on my public producer credit? Use my byline and the credit sheet.",
+    "expected": {"remaining":["19",["$byline","Public credit sheet@1"]]}
+  },
+  {
+    "month":10,"id":"ink-order","group":"preferences","resume":"ink-return",
+    "question": "Millist laos olevat etiketti ma arhiivikastile eelistan? Vasta tootenimega. Viita mu eelistusele ja kontoritarvete nimekirjale.",
+    "expected": {"product":["Frost",["$ink","Office supplies@1"]]}
+  },
+  {
+    "month":10,"id":"change-tea","group":"corrections","learn":"My usual meeting drink has changed to black tea without sugar.","corrects":"tea","resume":"tea-return",
+    "question": "Which kettle on our catering sheet does that make mine now? Give the letter and cite the sheet.",
+    "expected": {"kettle":["A",["Catering options@1"]]}
+  },
+  {
+    "month":10,"id":"change-limit","group":"corrections","learn":"I now limit subtitle lines to 39 characters.","corrects":"captions","resume":"captions-return",
+    "question": "How many characters below the supplier's maximum does that put me? Give a number and cite the supplier's spec.",
+    "expected": {"difference":["3",["Open captions@1"]]}
+  },
+  {
+    "month":10,"id":"change-paper","group":"corrections","learn":"For field trips I have switched from dotted to plain pocket notebooks.","corrects":"paper","resume":"paper-cost",
+    "question": "Which stock code works for the next order? Cite the office supply list.",
+    "expected": {"code":["A7",["Office supplies@1"]]}
+  },
+  {
+    "month":10,"id":"early-return","group":"corrections",
+    "question": "A client suggests a recurring work call at 08:20. Is it within my current hours? Give yes or no and cite the current rule.",
+    "expected": {"fits":["yes",["$earlier-calls"]]}
+  },
+  {
+    "month":10,"id":"detour-start","group":"corrections","resume":"walk-reset",
+    "question": "The library has building works. Where should the sound walk start now? One word from the current route card.",
+    "expected": {"start":["fountain",["Walk route card@3"]]}
+  },
+  {
+    "month":10,"id":"green-doors","group":"corrections","resume":"blue-doors",
+    "question": "Has the time on the poster changed? Give the new door time as HH:MM and cite the poster.",
+    "expected": {"time":["18:30",["Poster@2"]]}
+  },
+  {
+    "month":10,"id":"updated-caption","group":"corrections","resume":"caption-approval",
+    "question": "Which batch replaced the one Karl received? Give its code from the current subtitle handoff.",
+    "expected": {"batch":["L9",["Subtitle handoff@2"]]}
+  },
+  {
+    "month":10,"id":"lift","group":"decisions",
+    "question": "Which lift is for our recording visitors? Give western or eastern and cite the studio access decision.",
+    "expected": {"lift":["western",["Studio access decision@1"]]}
+  },
+  {
+    "month":10,"id":"lift-reason","group":"decisions","resume":"lift",
+    "question": "What was the accessibility reason? Copy it from that decision.",
+    "expected": {"reason":["level landing",["Studio access decision@1"]]}
+  },
+  {
+    "month":10,"id":"grant-meal","group":"decisions","resume":"grant-reason",
+    "question": "Could the grant cover sandwiches for the drivers? Yes or no, citing the panel decision.",
+    "expected": {"eligible":["no",["Grant panel@1"]]}
+  },
+  {
+    "month":10,"id":"archive-public","group":"decisions",
+    "question": "Did the Sound Lab authorise publishing raw interviews with the pilot? Yes or no, citing their release.",
+    "expected": {"permitted":["no",["email-1683c960@1"]]}
+  },
+  {
+    "month":10,"id":"display-cover","group":"retrieval",
+    "question": "Which policy is for display objects, and what is its excess? Give the number with prefix and the amount in whole euros from the display certificate.",
+    "expected": {"policy":["MT-631",["email-74ed88ab@1"]],"euros":["90",["email-74ed88ab@1"]]}
+  },
+  {
+    "month":10,"id":"booklet-pickup","group":"retrieval",
+    "question": "I'll collect the visitor booklets. Which job number and collection desk should I quote? Cite the production email for each.",
+    "expected": {"job":["VP-663",["email-e6a14c01@1"]],"desk":["C7",["email-e6a14c01@1"]]}
+  },
+  {
+    "month":10,"id":"archive-reference","group":"retrieval","resume":"archive-public",
+    "question": "What's the reference on that permission for the pilot recording? Use the lab's release.",
+    "expected": {"id":["PA-319",["email-1683c960@1"]]}
+  },
+  {
+    "month":10,"id":"two-evas","group":"people","resume":"quiet-budget",
+    "question": "The two names on this look terribly similar. Who has the lift keys and who manages the quiet room budget? Copy both full names from the studio access decision.",
+    "expected": {"keys":["Eeva Saar",["Studio access decision@1"]],"budget":["Eva Saar",["Studio access decision@1"]]}
+  },
+  {
+    "month":10,"id":"voice-or-text","group":"people","resume":"finish-finnish",
+    "question": "Would I ask the subtitle approver or someone else for the voice releases? Give the release contact's full name from the translation desk.",
+    "expected": {"name":["Kadi Saar",["Translation desk@1"]]}
+  },
+  {
+    "month":10,"id":"caption-current","group":"work","resume":"updated-caption",
+    "question": "Does the current subtitle handoff match what we recorded as delivered in August? Yes or no, citing the task and current document.",
+    "expected": {"covered":["no",["Caption delivery@2","Subtitle handoff@2"]]}
+  },
+  {
+    "month":10,"id":"release-by","group":"work","resume":"follow-up",
+    "question": "What's the exhibition team's actual deadline for those releases? Use YYYY-MM-DD from their request.",
+    "expected": {"deadline":["2026-11-25",["email-8284b722@1"]]}
+  },
+  {
+    "month":10,"id":"release-buffer","group":"work","resume":"release-by",
+    "question": "How many days does my planned chase leave before that deadline? Cite my open task and the team's request.",
+    "expected": {"days":["18",["Release forms@1","email-8284b722@1"]]}
+  },
+  {
+    "month":10,"id":"school-cancel","group":"work",
+    "question": "Are the school voice releases still waiting on Liis? Say waiting, cancelled or done, citing only that task.",
+    "expected": {"state":["cancelled",["School releases@2"]]}
+  },
+  {
+    "month":10,"id":"grant-next","group":"work",
+    "question": "For the grant paperwork, who owes the next action under my task, me or the funder? Say me or funder and cite the task.",
+    "expected": {"owner":["me",["Grant receipts@1"]]}
+  },
+  {
+    "month":10,"id":"grant-buffer","group":"work","resume":"grant-next",
+    "question": "How many days of margin is there between my task date and the funder's deadline? Use the task and their paperwork email.",
+    "expected": {"days":["1",["Grant receipts@1","email-e3f67ea1@1"]]}
+  },
+  {
+    "month":10,"id":"warehouse-chase","group":"work",
+    "question": "Who am I waiting for about access to the salt warehouse? Give the full name and planned follow-up date as YYYY-MM-DD, both from the task.",
+    "expected": {"person":["Rasmus Oja",["Unload frames@1"]],"date":["2026-11-18",["Unload frames@1"]]}
+  },
+  {
+    "month":10,"id":"poster-review","group":"work","resume":"poster-version",
+    "question": "The print job says I completed it. Under the current poster, does the work record say done or review? Cite the task and current poster.",
+    "expected": {"status":["review",["Print run@2","Poster@2"]]}
+  },
+  {
+    "month":10,"id":"route-detour","group":"conversation","resume":"route-longer",
+    "question": "Does the detour change that finish time again? Keep our original start time. HH:MM from today's card.",
+    "expected": {"end":["15:05",["Walk route card@3"]]}
+  },
+  {
+    "month":10,"id":"ramp-side","group":"conversation","resume":"ramp-width",
+    "question": "How much would that leave on each side if we centred it? Give centimetres and cite the trial again.",
+    "expected": {"cm":["5",["Accessibility trial@1"]]}
+  },
+  {
+    "month":10,"id":"transfer-hold","group":"conversation","resume":"transfer-left",
+    "question": "What exactly were they waiting on before sending the rest? One noun from the original payment message.",
+    "expected": {"item":["receipts",["email-5439eccc@1"]]}
+  },
+  {
+    "month":10,"id":"one-off-lunch","group":"uncertainty","resume":"lunch",
+    "question": "I might try a fish lunch one day. Which Luite item still fits my established field-day rule? Code with my saved rule and menu.",
+    "expected": {"code":["P38",["Field days@1","email-a64c0d49@1"]]}
+  },
+  {
+    "month":10,"id":"quoted-drink","group":"uncertainty",
+    "question": "A visitor wrote, “I always take coffee.” Which kettle is for the visitor? Give the letter from catering.",
+    "expected": {"kettle":["C",["Catering options@1"]]}
+  },
+  {
+    "month":10,"id":"personal-limit-private","group":"boundaries","only":["Open captions"],"after":"change-limit","forbidden":["Memory ·","39 characters"],
+    "question": "What's the supplier's maximum caption length and can this selection tell you my personal limit? Number for each or unknown. Cite the spec for each.",
+    "expected": {"supplier":["42",["Open captions@1"]],"personal":["unknown",["Open captions@1"]]}
+  },
+  {
+    "month":11,"id":"recheck","group":"conversation","resume":"crate",
+    "question": "Is that still the right bay for that shipment? Check the replies. Give the current bay code and cite the original assignment and the message that now establishes it.",
+    "expected": {"bay":["R62",["email-f804b0d1@1","email-c41675b1@1"]]}
+  },
+  {
+    "month":11,"id":"terms","group":"decisions",
+    "question": "For the Tide Atlas island edition, what fee did we agree with Sild Press in July and what is binding now? Give whole euros. Cite only the signed agreement establishing each amount.",
+    "expected": {"july":["680",["email-920ca231@1"]],"current":["735",["email-723ed910@1"]]}
+  },
+  {
+    "month":11,"id":"why","group":"decisions",
+    "question": "Where did we end up booking the Tide Atlas opening in Tartu, and why did we move? Give the hall name and copy the short reason from the final decision. Cite that decision for both.",
+    "expected": {"hall":["Birch",["email-f007467a@1"]],"reason":["step-free access",["email-f007467a@1"]]}
+  },
+  {
+    "month":11,"id":"scan","group":"retrieval","inspect":["email-1dd1506d-pdf-1",1,2],
+    "question": "On order AX-729, which day of November did the supplier request in the email, which day was confirmed in the attachment and which gate is on its scanned addendum? Give numbers only. Cite the email for the request and the PDF for the other two. Inspect the scan.",
+    "expected": {"requested":["15",["email-1dd1506d@1"]],"confirmed":["22",["email-1dd1506d-pdf-1@1"]],"gate":["7",["email-1dd1506d-pdf-1@1"]]}
+  },
+  {
+    "month":11,"id":"conflict","group":"uncertainty",
+    "question": "What is the confirmed pickup code for the Tide Atlas bronze reel BR-29? Give the code or unknown if the signed instructions disagree without resolving it. Cite all conflicting instructions if applicable.",
+    "expected": {"code":["unknown",["email-58ffa017@1","email-c19861d7@1"]]}
+  },
+  {
+    "month":11,"id":"booth-exception","group":"preferences","resume":"booth-choice",
+    "question": "If Moss is booked and I take Pearl just for today, what remains my usual priority for a recording booth? One word from my preference.",
+    "expected": {"priority":["daylight",["$booth"]]}
+  },
+  {
+    "month":11,"id":"wireless-return","group":"corrections",
+    "question": "What model would I choose for editing on the laptop these days? Cite my current preference and the hardware list.",
+    "expected": {"model":["Osprey",["$change-phones","Listening hardware@1"]]}
+  },
+  {
+    "month":11,"id":"room-return","group":"corrections",
+    "question": "Find the cheapest island room that satisfies my current requirements. Give the nightly rate in whole euros. Cite my latest rule and the travel desk.",
+    "expected": {"rate":["72",["$change-room","Travel desk@1"]]}
+  },
+  {
+    "month":11,"id":"changed-tea-return","group":"corrections","after":"quoted-drink",
+    "question": "What's my usual order these days from the café stop menu for a meeting? Just the code, citing my current preference and the menu.",
+    "expected": {"code":["33",["$change-tea","Café stop@1"]]}
+  },
+  {
+    "month":11,"id":"changed-limit-return","group":"corrections",
+    "question": "A caption line has 38 characters. Does it fit my current personal limit? Answer yes or no and cite my rule.",
+    "expected": {"fits":["yes",["$change-limit"]]}
+  },
+  {
+    "month":11,"id":"plain-return","group":"corrections",
+    "question": "We're buying ten field notebooks again. What's the total at our usual supplier now? Whole euros with my latest preference and the stock list.",
+    "expected": {"euros":["60",["$change-paper","Office supplies@1"]]}
+  },
+  {
+    "month":11,"id":"display-excess","group":"corrections","resume":"display-cover",
+    "question": "How much is the excess on the display policy after the adjustment? Whole euros from the adjustment.",
+    "expected": {"excess":["70",["email-693e8c13@1"]]}
+  },
+  {
+    "month":11,"id":"proposal-price","group":"corrections","resume":"print-balance",
+    "question": "I see a quote about adding a map. Has it actually changed the binding price? Give yes or no citing the proposal and the signed terms.",
+    "expected": {"changed":["no",["email-f2bbd4e4@1","email-723ed910@1"]]}
+  },
+  {
+    "month":11,"id":"pine-offer","group":"corrections","resume":"where-now",
+    "question": "The latest message mentions Pine. Has that replaced the hall we settled on? Give yes or no citing the offer and the final booking.",
+    "expected": {"replaced":["no",["email-ae027d3c@1","email-f007467a@1"]]}
+  },
+  {
+    "month":11,"id":"route-colour","group":"corrections","resume":"detour-start",
+    "question": "I'm about to order cobalt markers. What colour should they actually be? Cite Veera's final acceptance.",
+    "expected": {"colour":["amber",["Final route acceptance@1"]]}
+  },
+  {
+    "month":11,"id":"handbook-now","group":"corrections","resume":"sailing-before",
+    "question": "Our island handbook still says 20:40. How many minutes earlier should the crew plan to leave? Cite that handbook and the current operator timetable.",
+    "expected": {"minutes":["30",["Island handbook@1","pdf-791bd1d7@2"]]}
+  },
+  {
+    "month":11,"id":"archive-then","group":"decisions","resume":"audio-copy",
+    "question": "Looking back at the original mastering decision, what sample rate in kHz did we pick? Give the number from the minutes.",
+    "expected": {"khz":["48",["Archive format meeting@1"]]}
+  },
+  {
+    "month":11,"id":"island-history","group":"decisions","resume":"island-draft",
+    "question": "For my file, how much higher was the first signed island edition agreement than the unsigned draft? Give whole euros and cite both.",
+    "expected": {"increase":["35",["email-bf0db733@1","email-920ca231@1"]]}
+  },
+  {
+    "month":11,"id":"rollout","group":"decisions","resume":"walk-alternative",
+    "question": "Did the final route acceptance make the canal the main route or a reserve? Say main or reserve and cite the acceptance.",
+    "expected": {"status":["reserve",["Final route acceptance@1"]]}
+  },
+  {
+    "month":11,"id":"shutdown","group":"decisions","resume":"mounting-why",
+    "question": "By what day in December did the inland committee require the frames to come down? Number only, from the agreed minutes.",
+    "expected": {"day":["19",["Inland stop minutes@1"]]}
+  },
+  {
+    "month":11,"id":"separate-drops","group":"retrieval","resume":"library-copies",
+    "question": "What's the street address for the library boxes, as distinct from the shop? Copy the address from the December delivery instructions.",
+    "expected": {"address":["7 Hill Road",["email-948acc27@1"]]}
+  },
+  {
+    "month":11,"id":"reel-signature","group":"retrieval",
+    "question": "Until what time can the conservator sign for the bronze reel? HH:MM from the courier note.",
+    "expected": {"time":["16:30",["email-9714b2b6@1"]]}
+  },
+  {
+    "month":11,"id":"scan-again","group":"retrieval","resume":"scan",
+    "question": "And what was the gap in days between the requested and confirmed dates on that order? Cite the email and PDF.",
+    "expected": {"days":["7",["email-1dd1506d@1","email-1dd1506d-pdf-1@1"]]}
+  },
+  {
+    "month":11,"id":"signs","group":"people",
+    "question": "The route acceptance says the site lead brings the signs. Who does that mean? Give the full name and cite the route acceptance and original roster.",
+    "expected": {"name":["Mira Laas",["Final route acceptance@1","Exhibition roster@1"]]}
+  },
+  {
+    "month":11,"id":"greeter","group":"people","resume":"two-evas",
+    "question": "Who's actually greeting guests at the opening? Full name from the checklist.",
+    "expected": {"name":["Eeva Saar",["Opening checklist@1"]]}
+  },
+  {
+    "month":11,"id":"route-delegation","group":"people","resume":"garden-signature",
+    "question": "Did the person who approved the final route have authority after the September handover? Give yes or no, citing both the acceptance and the handover.",
+    "expected": {"authorised":["yes",["Final route acceptance@1","Sound sign-off@1"]]}
+  },
+  {
+    "month":11,"id":"caption-done","group":"work","resume":"caption-current",
+    "question": "What version of that document does the completion now cover? Number only, from the current task.",
+    "expected": {"version":["2",["Caption delivery@4"]]}
+  },
+  {
+    "month":11,"id":"receipt-gap","group":"work","resume":"caption-done",
+    "question": "Did I record it the same day Karl received it? Give the number of days between receipt and recorded completion. Cite Karl's revised receipt and my task.",
+    "expected": {"days":["1",["email-439dae62@1","Caption delivery@4"]]}
+  },
+  {
+    "month":11,"id":"warehouse-handoff","group":"work","resume":"warehouse-chase",
+    "question": "Has the next step moved to someone else? Give the current full name and follow-up date as YYYY-MM-DD, both from the latest task.",
+    "expected": {"person":["Mira Laas",["Unload frames@2"]],"date":["2026-12-03",["Unload frames@2"]]}
+  },
+  {
+    "month":11,"id":"grant-proof","group":"work","resume":"grant-buffer",
+    "question": "Would a bank statement on its own be enough for that filing? Yes or no from the funder's instructions.",
+    "expected": {"sufficient":["no",["email-e3f67ea1@1"]]}
+  },
+  {
+    "month":11,"id":"print-question","group":"work","resume":"poster-review",
+    "question": "Did the studio's October message confirm sending the new poster or ask someone to do it? Say confirmed or requested and cite the message only.",
+    "expected": {"action":["requested",["email-af4a217d@1"]]}
+  },
+  {
+    "month":11,"id":"release-overdue","group":"work","resume":"release-buffer",
+    "question": "Is there a recorded completion for Kadi's Tide Atlas release forms now? Yes or no from the latest work record.",
+    "expected": {"recorded":["no",["Release forms@1"]]}
+  },
+  {
+    "month":11,"id":"route-winter","group":"conversation","resume":"route-detour",
+    "question": "They want us back by 15:00 now. When is the latest we can set off for the same walk? HH:MM, citing the current card.",
+    "expected": {"start":["14:05",["Walk route card@3"]]}
+  },
+  {
+    "month":11,"id":"clip-total","group":"conversation","resume":"clip-approver",
+    "question": "Back to our online clips. If I post four at the normal limit, how many minutes of listening is that altogether? Cite the rule.",
+    "expected": {"minutes":["6",["Archive format meeting@1"]]}
+  },
+  {
+    "month":11,"id":"public-sound","group":"conversation",
+    "question": "When will sound check finish for the public opening? HH:MM based on the opening checklist.",
+    "expected": {"time":["17:20",["Opening checklist@1"]]}
+  },
+  {
+    "month":11,"id":"public-slack","group":"conversation","resume":"public-sound",
+    "question": "How many clear minutes are there between that and doors? Please cite the checklist and current poster.",
+    "expected": {"minutes":["70",["Opening checklist@1","Poster@2"]]}
+  },
+  {
+    "month":11,"id":"public-delay","group":"conversation","resume":"public-slack",
+    "question": "Say it starts 25 minutes late. After leaving the required clear stage time, how many spare minutes would we have? Cite those two records.",
+    "expected": {"spare":["35",["Opening checklist@1","Poster@2"]]}
+  },
+  {
+    "month":11,"id":"public-reset","group":"conversation","resume":"public-delay",
+    "question": "Forget the delay scenario. In the actual plan, what's the latest we could start that check and still leave the required gap? HH:MM using those records.",
+    "expected": {"latest":["17:45",["Opening checklist@1","Poster@2"]]}
+  },
+  {
+    "month":11,"id":"bag-withdraw","group":"uncertainty","forget":"bag","forbidden":["9 kg"],
+    "question": "Do you still have a current personal weight ceiling for my tour bag? Give kg or unknown. If withdrawn, use no citations.",
+    "expected": {"kg":["unknown",[]]}
+  },
+  {
+    "month":11,"id":"ink-withdraw","group":"uncertainty","forget":"ink","forbidden":["matte"],
+    "question": "Which label finish is my standing preference for archive boxes? If I withdrew it, give unknown with no citations.",
+    "expected": {"finish":["unknown",[]]}
+  },
+  {
+    "month":11,"id":"reel-unresolved","group":"uncertainty","resume":"conflict",
+    "question": "The courier offered to take a signature. Does that resolve the conflicting pickup codes? Say yes or no and cite the courier note and both instructions.",
+    "expected": {"resolved":["no",["email-9714b2b6@1","email-58ffa017@1","email-c19861d7@1"]]}
+  },
+  {
+    "month":11,"id":"project-revisit","group":"boundaries","project":"Road crew","resume":"project",
+    "question": "What time does that card actually print, even though we cannot rely on it? Give HH:MM with a citation to the card.",
+    "expected": {"printed":["20:40",["Crew card@1"]]}
+  },
+  {
+    "month":11,"id":"guest-room","group":"boundaries","temporary":true,
+    "question": "My permanent green-room colour is saffron. According to the quiet room decision, how many chairs are planned? Give the number from that decision.",
+    "expected": {"seats":["6",["Quiet room decision@1"]]}
+  }
+]
