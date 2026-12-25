@@ -13,6 +13,8 @@ mod maintenance;
 #[cfg(target_os = "macos")]
 mod replay;
 #[cfg(target_os = "macos")]
+mod report;
+#[cfg(target_os = "macos")]
 mod session;
 mod wiki;
 use wiki::Study;
@@ -128,7 +130,7 @@ fn schedule(id: &str) -> Result<Vec<Case>, String> {
     Ok(cases)
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 struct Mark {
     answer: score::Grade,
     page: bool,
@@ -232,7 +234,7 @@ fn grade_read(case: &Case, reply: &Value, page: Option<&str>) -> Mark {
 #[ignore = "six months of original mail and PDFs, run through ./check-knowledge --six-months"]
 fn offline() -> Result<(), String> {
     let study = Study::new(&std::env::var("BRN_EVAL_CASE").unwrap_or_default())?;
-    let misses = replay::run(&study, None);
+    let misses = replay::run(&study, None, "offline");
     assert!(misses.is_empty(), "Offline failures: {misses:?}");
     Ok(())
 }
@@ -247,9 +249,9 @@ fn live() -> Result<(), String> {
     let mut misses = Vec::new();
     for &agent in agents() {
         let label = if filter.is_empty() {
-            "six months"
+            "six-months"
         } else {
-            "diagnostic"
+            &filter
         };
         println!(
             "{agent} · {} scheduled turns · BRN {} {}",
@@ -257,7 +259,7 @@ fn live() -> Result<(), String> {
             env!("CARGO_PKG_VERSION"),
             env!("BRN_BUILD_REVISION")
         );
-        let failed = replay::run(&study, Some(agent));
+        let failed = replay::run(&study, Some(agent), label);
         println!(
             "{agent} {label} {}/{}",
             study.turns() - failed.len(),
@@ -348,6 +350,55 @@ fn catalog_and_selection() {
         assert_ne!(before.expected, after.expected);
         assert_ne!(before.sources(), after.sources());
     }
+}
+
+#[test]
+fn screen_runs_twenty_turns_in_one_calendar() {
+    let study = Study::new("screen").unwrap();
+    assert_eq!(study.turns(), 20);
+    assert_eq!(
+        study
+            .cases
+            .iter()
+            .map(|q| q.id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "route-time",
+            "captions",
+            "route-walkback",
+            "bag",
+            "route-longer",
+            "captions-return",
+            "change-limit",
+            "route-detour",
+            "terms",
+            "scan",
+            "changed-limit-return",
+            "route-winter",
+            "bag-withdraw",
+        ]
+    );
+    assert_eq!(
+        study
+            .writes
+            .iter()
+            .map(|w| w.id.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "fees-create",
+            "fees-update",
+            "reel-create",
+            "fees-review",
+            "reel-conflict"
+        ]
+    );
+    let mut earlier = BTreeSet::new();
+    for q in &study.cases {
+        assert!(q.prerequisites().all(|id| earlier.contains(id)));
+        earlier.insert(q.id.as_str());
+    }
+    let terms = study.cases.iter().find(|q| q.id == "terms").unwrap();
+    assert_eq!(study.views(terms).0.id, "fees-review");
 }
 
 #[test]

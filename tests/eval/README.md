@@ -10,6 +10,9 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --pdf` | Require the PDF journey. Fail if tools are missing | 0 |
 | `./check-knowledge --explore` | [Compare linked retrieval](EXPLORE.md) locally on 20 questions and check boundaries | 0 |
 | `./check-knowledge --explore both` | Paired comparison with both providers, including article handoffs | 360 |
+| `./check-knowledge --screen` | Rehearse the [20-turn screen](months/README.md#start-with-the-20-turn-screen) locally on macOS with Poppler | 0 |
+| `./check-knowledge --screen codex --model gpt-6.3-astra --effort medium` | Screen memory, PDF reading, guide maintenance and conflicting evidence | 20 |
+| `./check-knowledge --compare BASELINE.json CANDIDATE.json` | Compare two [saved reports](months/README.md#save-and-compare) locally with Python 3 | 0 |
 | `./check-knowledge --six-months` | Rehearse the [June–November archive](months/README.md), article saves and comparison reads locally on macOS with Poppler | 0 |
 | `./check-knowledge --six-months codex` | Ask 200 questions, maintain guides over 30 turns and repeat ten questions with two more selections. Substitute `kiro` or `both` for independent runs | 250 per client |
 | `./check-knowledge --north-pier` | Follow a question across both clients and a corrected source | 4 |
@@ -32,7 +35,9 @@ the maximum. That client refreshes its own article in a new session. Live runs
 use signed-in subscriptions. Each turn can make several tool and model calls.
 There is no automatic retry or substitute provider. A full run includes the
 sample. No real library, model judge, answer key or case ID goes in the prompt.
-The harness keeps no provider logs. Inspect failures in the terminal.
+The harness keeps no provider logs. Live `--screen` and `--six-months`
+runs save scores and measurements in `.local/evals/` per client. Both
+accept `--model ID` for one client and `--effort LEVEL` for one or both.
 
 For a single diagnostic, choose `codex` or `kiro` and an exact, case-sensitive
 ID from [core.json](core.json) or a [link topic](links.json) with suffix

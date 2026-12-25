@@ -27,6 +27,28 @@ pub(super) struct Study {
 
 impl Study {
     pub fn new(id: &str) -> Result<Self, String> {
+        if id == "screen" {
+            // Merge the six diagnostics with their prerequisites, then keep
+            // calendar order. Shared turns run once in the same library.
+            let mut ids = BTreeSet::new();
+            for target in [
+                "changed-limit-return",
+                "bag-withdraw",
+                "scan",
+                "route-winter",
+                "terms",
+                "reel-conflict",
+            ] {
+                let part = Self::new(target)?;
+                ids.extend(part.cases.into_iter().map(|q| q.id));
+                ids.extend(part.writes.into_iter().map(|w| w.id));
+            }
+            let mut study = Self::new("")?;
+            study.cases.retain(|q| ids.contains(&q.id));
+            study.writes.retain(|w| ids.contains(&w.id));
+            assert_eq!(study.turns(), 20);
+            return Ok(study);
+        }
         let mut writes: Vec<Article> = serde_json::from_str(include_str!("articles.json")).unwrap();
         let mut heads = BTreeMap::new();
         for step in &mut writes {
@@ -164,7 +186,7 @@ impl Article {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub(super) struct PageMark<'a> {
     shape: bool,
     wrong_fields: Vec<&'a str>,

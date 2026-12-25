@@ -386,6 +386,12 @@ guides and both. Report saved article accuracy separately from reader
 accuracy. Track when adding a guide helps or hurts. Keep these scores
 independent of the 50-task benchmark.
 
+Start model comparisons with the [20-turn screen](tests/eval/months/README.md#start-with-the-20-turn-screen)
+on Astra 6.3 Medium using the shipped instructions. Keep the original
+report. Change one setting at a time and inspect the cases gained and
+lost. Confirm promising changes on the full calendar. Reserve model-specific
+instructions for repeatable differences across models.
+
 See the [unreleased changes](CHANGELOG.md) for the full list.
 
 ### Earlier milestones

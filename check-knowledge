@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if [ "${1-}" = --compare ]; then
+    shift
+    exec python3 "$(dirname "$0")/scripts/compare-evals.py" "$@"
+fi
 cd "$(dirname "$0")"
 if [ -x .local/poppler/bin/pdftoppm ]; then
     export PATH="$PWD/.local/poppler/bin:$PATH"
@@ -24,7 +28,9 @@ esac
 usage() {
     echo 'Usage: ./check-knowledge [--offline | --pdf | --north-pier | --edit |
     --work|--changes|--memory|--pins|--trace|--lookup|--saved|--replies [codex|kiro|both] |
-    --six-months [offline|codex|kiro|both] [ID] | --explore [offline|codex|kiro|both] |
+    --screen [offline|codex|kiro|both] [--model ID] [--effort LEVEL] |
+    --six-months [offline|codex|kiro|both] [ID] [--model ID] [--effort LEVEL] |
+    --compare BASELINE.json CANDIDATE.json | --explore [offline|codex|kiro|both] |
     --visual|--refresh codex|kiro|both | --case codex|kiro ID | --live codex|kiro|both [full]]' >&2
     exit 2
 }
@@ -43,24 +49,52 @@ case "$1" in
                 exec cargo test --release --frozen --test knowledge_eval -- --ignored --nocapture --exact live::paired::live_explore ;;
             *) usage ;;
         esac ;;
-    --six-months)
-        [ "$#" -le 3 ] || usage
+    --screen|--six-months)
+        suite=$1
         client=${2-offline}
         case "$client" in
             offline) test_name=offline ;;
             codex|kiro|both) test_name=live ;;
             *) usage ;;
         esac
-        if [ "$#" -eq 3 ]; then
-            [ -n "$3" ] && [ "$client" != both ] || usage
+        shift
+        if [ "$#" -gt 0 ]; then shift; fi
+        id=
+        if [ "$suite" = --screen ]; then
+            id=screen
+        elif [ "$#" -gt 0 ]; then
+            case "$1" in
+                --*) ;;
+                *) [ -n "$1" ] && [ "$client" != both ] && [ "$1" != screen ] || usage
+                   id=$1; shift ;;
+            esac
         fi
-        case "${BRN_EVAL_EFFORT-}" in
+        model= effort=
+        while [ "$#" -gt 0 ]; do
+            [ "$client" != offline ] && [ "$#" -ge 2 ] && [ -n "$2" ] || usage
+            case "$1" in
+                --model) [ -z "$model" ] || usage; model=$2 ;;
+                --effort) [ -z "$effort" ] || usage; effort=$2 ;;
+                *) usage ;;
+            esac
+            shift 2
+        done
+        model=${model:-${BRN_EVAL_MODEL-}}
+        effort=${effort:-${BRN_EVAL_EFFORT-}}
+        if [ "$client" = offline ]; then model= effort=; fi
+        case "$model" in
+            '') ;;
+            -*|*[[:space:][:cntrl:]]*|[Aa][Uu][Tt][Oo]) usage ;;
+            *) [ "$client" != both ] || usage ;;
+        esac
+        case "$effort" in
             ''|low|medium|high|xhigh|max) ;;
             ultra|persistent) [ "$client" = codex ] || usage ;;
             *) usage ;;
         esac
         [ "$(uname -s)" = Darwin ] || { echo "This fixture uses BRN's macOS Keep command." >&2; exit 2; }
-        export BRN_EVAL_AGENT="$client" BRN_EVAL_CASE="${3-}"
+        export BRN_EVAL_AGENT="$client" BRN_EVAL_CASE="$id"
+        export BRN_EVAL_MODEL="$model" BRN_EVAL_EFFORT="$effort"
         pdftotext -v
         pdftoppm -v
         exec cargo test --frozen --test knowledge_eval -- --ignored --nocapture --exact "months::$test_name" ;;

@@ -1,6 +1,6 @@
 //! Exercise the real article command. Reopen what BRN saved before deciding
 //! whether a later reader can rely on this page as evidence.
-use super::{Library, fixture, session::Meter, wiki::Article};
+use super::{Library, fixture, report::Attempt, wiki::Article};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -45,9 +45,13 @@ impl Article {
     }
 
     pub fn current(&self, db: &Library) -> bool {
+        self.inspect(db).0
+    }
+
+    fn inspect(&self, db: &Library) -> (bool, Value) {
         let sql = Connection::open(db.0.path().join("brn2.sqlite3")).unwrap();
         if latest(&sql, &self.page) != self.version {
-            return false;
+            return (false, json!({"expected_revision":false}));
         }
         let note = db.run(&["read", &self.page], "");
         let sources = db.run(&["sources", &self.page], "");
@@ -69,16 +73,20 @@ impl Article {
             self.version,
             body.len()
         );
-        mark.passed() && fresh && bound
+        (
+            mark.passed() && fresh && bound,
+            json!({"grade":mark,"fresh":fresh,"inputs":bound}),
+        )
     }
 
-    pub fn write(&self, db: &Library, agent: Option<&str>, meter: &mut Meter) -> bool {
+    pub fn write(&self, db: &Library, agent: Option<&str>, attempt: &mut Attempt) -> bool {
         let sql = Connection::open(db.0.path().join("brn2.sqlite3")).unwrap();
         let changes = self.kind != "unchanged";
         let base = self.version - i64::from(changes);
         let selection = self.selection();
         if latest(&sql, &self.page) != base || selection.iter().any(|(k, v)| latest(&sql, k) != *v)
         {
+            attempt.checks = json!({"expected_revisions":false});
             println!("{} blocked by missing or changed revision", self.id);
             return false;
         }
@@ -90,7 +98,7 @@ impl Article {
         args.extend(&keys);
         let prompt = self.prompt();
         let reply = if agent.is_some() {
-            meter.turn(db, &args, &prompt, &self.id)
+            attempt.turn(db, &args, &prompt, &self.id)
         } else {
             let answer = if changes {
                 self.body()
@@ -109,16 +117,18 @@ impl Article {
         });
         let retained = previous
             .is_none_or(|old| db.run(&["read", &self.page, &base.to_string()], "")["text"] == old);
-        let saved = self.current(db);
+        let (saved, stored) = self.inspect(db);
+        let count = writes == i64::from(changes);
+        let revision = reply["revision"] == self.version;
+        let changed = reply["changed"] == changes;
+        attempt.checks = json!({
+            "saved":stored, "opened":opened, "history":retained,
+            "write_count":count, "revision":revision, "changed":changed
+        });
         println!(
             "  {} writes={writes} opened={opened} history={retained}",
             self.id
         );
-        saved
-            && retained
-            && opened
-            && writes == i64::from(changes)
-            && reply["revision"] == self.version
-            && reply["changed"] == changes
+        saved && retained && opened && count && revision && changed
     }
 }

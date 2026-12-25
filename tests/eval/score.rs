@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 pub struct Grade {
     pub valid_json: bool,
     pub format: bool,

@@ -21,7 +21,43 @@ Two starts are temporary. Each follow-up continues the actual preceding
 exchange, sometimes months later and after recovery into a different
 directory. The ten questions used for comparison each stand alone.
 
-## Running it later
+## Start with the 20-turn screen
+
+Use the screen to try a model or effort setting before spending 250
+turns. It follows the same calendar in one fresh library, including the
+September backup and recovery. Each of the six cases below pulls in its
+prerequisites. All cases reuse the full evaluation's questions, sources
+and graders.
+
+| Case | What it checks | Turns |
+| --- | --- | ---: |
+| `changed-limit-return` | Learn, recall, correct and reuse a preference | 4 |
+| `bag-withdraw` | Forget a preference and answer without reopening it | 2 |
+| `scan` | Inspect an order and a scanned PDF page | 1 |
+| `route-winter` | Resume a conversation as the source changes twice | 5 |
+| `terms` | Write, update and review a guide, then read with three selections | 6 |
+| `reel-conflict` | Preserve known facts and flag conflicting instructions | 2 |
+| **Total** | **12 ordinary chats, five article tasks and three matched reads** | **20** |
+
+Rehearse locally with `./check-knowledge --screen`. This checks the
+fixed sources for 13 questions and scripts the article tasks and three
+comparison reads. It uses no subscription and produces no model scores.
+
+For the first **live** baseline, keep BRN's instructions unchanged.
+
+```sh
+./check-knowledge --screen codex --model gpt-6.3-astra --effort medium
+```
+
+Change one thing on the next run. For example, try a lower effort with
+the same model. Keep the original result, even if it missed a case.
+Separate retrieval, memory and citation failures from formatting mistakes
+before changing instructions. If a weakness repeats on one model, try a
+short instruction for that model and repeat the same screen. Check the
+remaining cases in the full run before adopting a change. The screen
+overlaps the full run and its shorter conversation history can affect answers.
+
+## Running the evaluation
 
 Use a Mac with BRN's Rust dependencies already fetched and Poppler
 (`pdftotext` and `pdftoppm`). Each client gets a fresh temporary library.
@@ -30,6 +66,9 @@ articles. It never imports the owner's inbox.
 
 | Command | Purpose | Maximum live turns |
 | --- | --- | ---: |
+| `./check-knowledge --screen` | Rehearse the shorter calendar offline | 0 |
+| `./check-knowledge --screen kiro --model claude-opus-5.5 --effort medium` | Screen an explicit model and effort | 20 |
+| `./check-knowledge --screen both --effort medium` | Screen both clients with their own default models | 40 |
 | `./check-knowledge --six-months` | Rehearse the archive, scripted article maintenance and comparison reads | 0 |
 | `./check-knowledge --six-months offline impact` | Prepare through September and check the fixed sources for one question | 0 |
 | `./check-knowledge --six-months offline signs` | Rehearse the walk briefing, volunteer guide and three sign delivery reads | 0 |
@@ -46,14 +85,46 @@ articles. It never imports the owner's inbox.
 The default is offline. Supplying a client name uses its signed-in
 subscription. Each turn can include several model and tool calls.
 There are no automatic retries or provider substitutions. A fresh library
-uses BRN's default model and effort. Set `BRN_EVAL_EFFORT=medium` to
-override the effort just for this run, including every prerequisite.
-The runner prints the reported model and effort.
+uses [BRN's default model and effort](../../../src/agent.rs). Pass
+`--model ID` and/or `--effort LEVEL` after the client and any diagnostic ID
+for either suite. These flags override `BRN_EVAL_MODEL` and `BRN_EVAL_EFFORT`.
+With `both`, omit the model and use an effort supported by both clients.
+Only the temporary library is configured. The settings carry through
+recovery and isolated reads. Your personal settings stay unchanged.
 
 Use an exact question or article ID with one client or with `offline`.
 A diagnostic includes the earlier turns needed for that conversation,
 memory or guide, skipping unrelated tasks. It does not contribute to a
 full score.
+
+## Save and compare
+
+Each live run prints its own JSON path under `.local/evals/`, which Git
+ignores. A run with `both` creates one file per client. After each graded
+turn BRN replaces the report atomically. An interrupted run stays marked
+incomplete. A finished run with misses keeps its score even though the
+command exits with an error.
+
+Compare two finished runs with Python 3 and the paths the runner printed.
+The first is the baseline. This command works offline.
+
+```sh
+./check-knowledge --compare BASELINE.json CANDIDATE.json
+```
+
+The comparison requires the same suite, archive fingerprint and case IDs.
+It shows score changes by section, newly passed and lost cases with the
+checks that failed, blocked turns, errors, time spent in client turns and
+usage. Parentheses after calls and tokens give the fraction of attempts
+with reported usage. Missing usage stays
+unknown. Fewer attempted turns can make a run look cheaper.
+
+Each report records the BRN revision, client, model, effort, start time
+and individual checks. When available, each turn includes BRN input size,
+instruction and article skill fingerprints, calls and tokens. The report
+omits prompts, answers, original records and raw provider messages.
+Inspect the first miss in a chain before counting the impact of its
+blocked follow-ups. A small difference on 20 turns warrants a repeat.
 
 ## Can we trust what was saved?
 

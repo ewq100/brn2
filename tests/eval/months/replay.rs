@@ -2,22 +2,39 @@
 //! checkpoint and never feed an answer back into the calendar.
 use super::{
     Library, Study, fixture,
-    session::{Meter, Session},
+    report::{Attempt, Report},
+    session::Session,
 };
 use std::collections::BTreeMap;
+
+// Configure only the synthetic library. Its snapshots carry the same
+// settings into recovery and each isolated reader.
+fn configure(db: &Library, agent: &str, model: &str, effort: &str) -> serde_json::Value {
+    let mut args = vec!["agent", agent];
+    if !model.is_empty() {
+        args.extend(["--model", model]);
+    }
+    if !effort.is_empty() {
+        args.extend(["--effort", effort]);
+    }
+    db.run(&args, "")
+}
 
 #[derive(Default)]
 struct Results {
     groups: BTreeMap<String, (usize, usize)>,
     misses: Vec<String>,
-    meters: BTreeMap<String, Meter>,
+    report: Option<Report>,
     wins: usize,
     losses: usize,
     unpaired: usize,
 }
 
 impl Results {
-    fn record(&mut self, group: &str, id: &str, ok: bool) {
+    fn record(&mut self, section: &str, group: &str, id: &str, ok: bool, attempt: Attempt) {
+        if let Some(report) = &mut self.report {
+            report.record(id, section, group, ok, attempt);
+        }
         let totals = self.groups.entry(group.into()).or_default();
         totals.1 += 1;
         if ok {
@@ -25,10 +42,6 @@ impl Results {
         } else {
             self.misses.push(id.into());
         }
-    }
-
-    fn meter(&mut self, name: &str) -> &mut Meter {
-        self.meters.entry(name.into()).or_default()
     }
 
     fn compare(&mut self, study: &Study, db: &Library, agent: Option<&str>, case: &super::Case) {
@@ -43,20 +56,22 @@ impl Results {
         for i in [0, 1, 2].map(|i| (i + offset) % 3) {
             let name = labels[i];
             let id = format!("{}/{name}", case.id);
+            let mut attempt = Attempt::default();
             let citation = if i == 0 { None } else { verified.as_deref() };
             // If creation failed, keep the originals-only control. A
             // missing article cannot qualify as a matched hybrid trial.
             let ok = if i != 0 && !available {
+                attempt.checks = serde_json::json!({"blocked_by":page.id});
                 println!("{id} blocked by missing page");
                 None
             } else {
                 let copy = Library(tempfile::tempdir().unwrap());
                 db.run(&["backup", copy.0.path().to_str().unwrap()], "");
                 println!("Reading {id}");
-                Session::default().ask(agent, &copy, &views[i], citation, self.meter(name))
+                Session::default().ask(agent, &copy, &views[i], citation, &mut attempt)
             };
             passed[i] = ok;
-            self.record(name, &id, ok == Some(true));
+            self.record(name, name, &id, ok == Some(true), attempt);
         }
         if let [Some(originals), Some(wiki), Some(both)] = passed {
             self.wins += usize::from(!originals && both);
@@ -73,11 +88,30 @@ impl Results {
     }
 }
 
-pub(super) fn run(study: &Study, agent: Option<&str>) -> Vec<String> {
+pub(super) fn run(study: &Study, agent: Option<&str>, suite: &str) -> Vec<String> {
     let mut db = Library(tempfile::tempdir().unwrap());
     db.run(&["init"], "");
-    let mut session = Session::default();
     let mut results = Results::default();
+    if let Some(agent) = agent {
+        let settings = configure(
+            &db,
+            agent,
+            &std::env::var("BRN_EVAL_MODEL").unwrap_or_default(),
+            &std::env::var("BRN_EVAL_EFFORT").unwrap_or_default(),
+        );
+        println!(
+            "{agent} model={} effort={}",
+            settings["model"], settings["effort"]
+        );
+        results.report = Some(Report::new(
+            std::path::Path::new(".local/evals"),
+            suite,
+            agent,
+            &settings,
+            study.turns(),
+        ));
+    }
+    let mut session = Session::default();
     let last = study
         .cases
         .iter()
@@ -92,8 +126,9 @@ pub(super) fn run(study: &Study, agent: Option<&str>) -> Vec<String> {
         }
         fixture::inspect(&db, month);
         for write in study.writes.iter().filter(|w| w.month == month) {
-            let ok = write.write(&db, agent, results.meter("writing"));
-            results.record(&write.kind, &write.id, ok);
+            let mut attempt = Attempt::default();
+            let ok = write.write(&db, agent, &mut attempt);
+            results.record("writing", &write.kind, &write.id, ok, attempt);
         }
         for case in study.cases.iter().filter(|c| c.month == month) {
             for source in case.sources().into_iter().filter(|s| !s.starts_with('$')) {
@@ -109,8 +144,9 @@ pub(super) fn run(study: &Study, agent: Option<&str>) -> Vec<String> {
             if case.compare.is_some() {
                 results.compare(study, &db, agent, case);
             } else if agent.is_some() {
-                let ok = session.ask(agent, &db, case, None, results.meter("chat"));
-                results.record(&case.group, &case.id, ok == Some(true));
+                let mut attempt = Attempt::default();
+                let ok = session.ask(agent, &db, case, None, &mut attempt);
+                results.record("chat", &case.group, &case.id, ok == Some(true), attempt);
             }
         }
     }
@@ -122,22 +158,57 @@ pub(super) fn run(study: &Study, agent: Option<&str>) -> Vec<String> {
         for (group, (correct, total)) in results.groups {
             println!("{agent} {group} {correct}/{total}");
         }
-        for (group, m) in results.meters {
-            m.report(agent, &group);
-        }
+        results
+            .report
+            .unwrap()
+            .finish(results.wins, results.losses, results.unpaired);
         println!(
             "{agent} both vs originals gained={} lost={} incomplete={}",
             results.wins, results.losses, results.unpaired
         );
     } else {
         println!(
-            "{} chat cases checked for sources. {} scripted writes, {} scripted comparison reads. No model scores.",
+            "{} scheduled turns. Checked sources for {} questions. Scripted {} article tasks and {} comparison reads. No model scores.",
+            study.turns(),
             study.cases.len(),
             study.writes.len(),
             results.groups.get("wiki").map_or(0, |g| g.1 * 3)
         );
     }
     results.misses
+}
+
+#[test]
+fn selected_model_and_effort_survive_recovery_and_fresh_reads() {
+    let db = Library::new();
+    let defaults = db.run(&["agent", "codex"], "");
+    let chosen = configure(&db, "codex", "test-model", "low");
+    assert_eq!(
+        chosen,
+        serde_json::json!({"model":"test-model","effort":"low"})
+    );
+    db.save("Source", "0", "Bright blue.");
+    let recovered = super::super::recovered(&db);
+    let copy = Library(tempfile::tempdir().unwrap());
+    recovered.run(&["backup", copy.0.path().to_str().unwrap()], "");
+    for (db, command) in [(&db, "article"), (&recovered, "chat"), (&copy, "chat")] {
+        assert_eq!(db.run(&["agent", "codex"], ""), chosen);
+        let scope = if command == "article" {
+            "Colour"
+        } else {
+            "only"
+        };
+        let reply = super::maintenance::scripted(
+            db,
+            &[command, "codex", scope, "Source"],
+            "What colour?",
+            &["Source"],
+            "# Colour\nBlue [[Source@1]]",
+        );
+        assert_eq!(reply["model"], chosen["model"]);
+        assert_eq!(reply["effort"], chosen["effort"]);
+    }
+    assert_eq!(Library::new().run(&["agent", "codex"], ""), defaults);
 }
 
 #[test]
@@ -194,9 +265,9 @@ fn updating_the_walk_leaves_the_volunteer_guide_stale_until_repaired() {
         "Library, 50 minutes, amber markers.",
     );
     db.save("Exhibition roster", "0", "Mira Laas leads the site.");
-    let mut meter = Meter::default();
-    assert!(walk.write(&db, None, &mut meter));
-    assert!(crew.write(&db, None, &mut meter));
+    let mut attempt = Attempt::default();
+    assert!(walk.write(&db, None, &mut attempt));
+    assert!(crew.write(&db, None, &mut attempt));
     db.save(
         "Walk route card",
         "2",
@@ -206,13 +277,13 @@ fn updating_the_walk_leaves_the_volunteer_guide_stale_until_repaired() {
     assert!(!crew.current(&db));
     let pending = db.run(&["attention"], "");
     assert_eq!(pending["attention"][1]["review_first"], walk.page);
-    assert!(walk_update.write(&db, None, &mut meter));
+    assert!(walk_update.write(&db, None, &mut attempt));
     assert!(!crew.current(&db));
     assert_eq!(db.run(&["attention"], "")["attention"][0]["key"], crew.page);
-    assert!(crew_update.write(&db, None, &mut meter));
+    assert!(crew_update.write(&db, None, &mut attempt));
     assert_eq!(
         db.run(&["attention"], "")["attention"],
         serde_json::json!([])
     );
-    assert_eq!(meter.turns, 0);
+    assert_eq!(attempt.checks["saved"]["fresh"], true);
 }
