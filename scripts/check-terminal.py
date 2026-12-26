@@ -138,7 +138,9 @@ def exercise(binary, sample, root, package=None):
         show(b"\x1b[200~Handed over in person\x1b[201~", b"Handed")
         show(b"\x13", b"Recorded")
         assert brn("work")["outstanding"] == 0
-        show(b"\x1b", b"Next?")
+        # My work also shows Next? in the draft preview. Wait for a
+        # chat-only status before sending the next escape sequence.
+        show(b"\x1b", b"Restored Plan one (1) v3")
         # Inspect a separate, verified copy without abandoning the question.
         show(b"\x1bOP", b"Reset")
         show(b"\x1b[17~", b"Suggested folder")
