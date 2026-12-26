@@ -175,6 +175,52 @@ fn prior(turn: &Exchange, library: bool, remaining: usize) -> String {
     excerpt(turn, None, library).to_string()
 }
 
+fn visible(turn: &Exchange, withdrawn: &crate::notes::memory::Withdrawn) -> bool {
+    !turn
+        .memory
+        .iter()
+        .chain(turn.sources())
+        .any(|s| withdrawn.source(s))
+}
+
+// Earlier answers only identify records. Never reuse their wording as evidence.
+pub fn lookup(
+    chat: &Conversation,
+    question: &str,
+    recall: Option<&(usize, String)>,
+    withdrawn: &crate::notes::memory::Withdrawn,
+) -> crate::notes::context::Lookup {
+    let referential = question.split(|c: char| !c.is_alphabetic()).any(|w| {
+        matches!(
+            w.to_ascii_lowercase().as_str(),
+            "it" | "that"
+                | "those"
+                | "this"
+                | "they"
+                | "them"
+                | "still"
+                | "before"
+                | "recheck"
+                | "why"
+        )
+    });
+    let prior = match recall {
+        Some((index, _)) => chat.turns.get(*index),
+        None if referential => chat.turns.last(),
+        None => None,
+    };
+    let mut lookup = crate::notes::context::Lookup::new(question);
+    if let Some(turn) = prior.filter(|turn| visible(turn, withdrawn)) {
+        lookup.prior = turn
+            .evidence()
+            .iter()
+            .take(3)
+            .map(|s| s.key.clone())
+            .collect();
+    }
+    lookup
+}
+
 pub fn prompt(
     chat: &Conversation,
     question: &str,
@@ -182,13 +228,7 @@ pub fn prompt(
     withdrawn: &crate::notes::memory::Withdrawn,
 ) -> String {
     let library = chat.scope.keys().is_none();
-    let visible = |turn: &Exchange| {
-        !turn
-            .memory
-            .iter()
-            .chain(turn.sources())
-            .any(|s| withdrawn.source(s))
-    };
+    let visible = |turn: &Exchange| visible(turn, withdrawn);
     let selected = recall.and_then(|(i, needle)| {
         let mut item = excerpt(
             chat.turns.get(*i).filter(|t| visible(t))?,
@@ -279,15 +319,17 @@ pub fn run(dir: &Path, args: &[String]) -> Result<Value, Failure> {
     if question.is_empty() {
         return Err(usage());
     }
+    let withdrawn = db.withdrawn()?;
     let reply = investigation::run(
         dir,
         &agent,
         Request::Chat {
+            lookup: Some(lookup(&chat, question, None, &withdrawn)),
             keys: chat.scope.keys(),
             comparison: None,
             owner: (!chat.temporary).then_some(question),
         },
-        &prompt(&chat, question, None, &db.withdrawn()?),
+        &prompt(&chat, question, None, &withdrawn),
         &Progress::default(),
     )?;
     let calls = reply["calls"].clone();

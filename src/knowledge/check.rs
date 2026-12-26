@@ -83,7 +83,7 @@ pub fn fact_check(
     let mut result = investigation::run(
         dir,
         agent,
-        investigation::Request::Ask(&keys, notes),
+        investigation::Request::Check(&keys, notes),
         &question,
         progress,
     )?;

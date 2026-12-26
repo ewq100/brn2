@@ -356,9 +356,16 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         {
-            let prompt = self
-                .chat
-                .turn_prompt(&self.chat.draft.text, &self.db.withdrawn()?);
+            let withdrawn = self.db.withdrawn()?;
+            let prompt = self.chat.turn_prompt(&self.chat.draft.text, &withdrawn);
+            let lookup = (self.chat.quote.is_none() && self.chat.catchup.is_none()).then(|| {
+                crate::conversation::lookup(
+                    &self.chat.history,
+                    text,
+                    self.chat.recall.as_ref(),
+                    &withdrawn,
+                )
+            });
             let selected = self.chat.history.scope.clone();
             let owner = (!self.chat.history.temporary && self.chat.quote.is_none())
                 .then(|| text.to_owned());
@@ -370,6 +377,7 @@ impl App {
             self.pending = Some(self.spawn_agent(move |dir, agent, progress| {
                 use crate::investigation::{Request, run};
                 let request = Request::Chat {
+                    lookup,
                     keys: selected.keys(),
                     comparison,
                     owner: owner.as_deref(),

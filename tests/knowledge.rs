@@ -150,7 +150,9 @@ fn exchange(
 ) -> (Value, String, String) {
     let dir = tempfile::tempdir().unwrap();
     let read = json!({"id":10,"method":"item/tool/call","params":{"tool":"read","arguments":{"keys":keys}}});
-    std::fs::write(dir.path().join("read"), format!("{read}\n")).unwrap();
+    if !keys.is_empty() {
+        std::fs::write(dir.path().join("read"), format!("{read}\n")).unwrap();
+    }
     if let Some(arguments) = memory {
         let call = json!({"id":11,"method":"item/tool/call","params":{"tool":"remember","arguments":arguments}});
         std::fs::write(dir.path().join("proposal"), format!("{call}\n")).unwrap();
@@ -1835,6 +1837,108 @@ fn pickup_mail(w: &Workspace, key: &str, headers: &str, body: &str) {
     );
     std::fs::write(&path, msg).unwrap();
     w.run(&["import", key, path.to_str().unwrap()], "", 0);
+}
+
+#[test]
+fn automatic_context_tracks_current_sources_and_keeps_later_edits_out_of_the_answer() {
+    let w = Workspace::new();
+    w.run(&["save", "Port", "0"], "Last ferry 23:10.", 0);
+    w.run(
+        &["save", "Brief", "0", "--if-current", "Port", "1"],
+        "Check the ferry.",
+        0,
+    );
+    w.run(&["save", "Port", "1"], "Last ferry 22:40.", 0);
+    let (turn, prompt, _) = exchange(
+        &w,
+        &["ask", "codex", "Brief", "Port"],
+        &[],
+        "22:40 [[Port@2]]",
+        0,
+        Some(("Port", "2")),
+        ("Recheck Brief", None),
+    );
+    assert_eq!(turn["calls"], 0);
+    assert!(
+        prompt.contains("22:40")
+            && !prompt.contains("23:10")
+            && !prompt.contains("Newer owner writing")
+    );
+    assert_eq!(
+        turn["opened"],
+        json!([{"key":"Brief","revision":1},{"key":"Port","revision":2}])
+    );
+    assert!(turn["warnings"].to_string().contains("Port@3"));
+    let (restricted, prompt, _) = exchange(
+        &w,
+        &["ask", "codex", "Brief"],
+        &[],
+        "Uncertain [[Brief@1]]",
+        0,
+        None,
+        ("Recheck Brief", None),
+    );
+    assert!(
+        prompt.contains("Check the ferry.")
+            && !prompt.contains("Port")
+            && !prompt.contains("Newer owner writing")
+    );
+    assert_eq!(restricted["opened"], json!([{"key":"Brief","revision":1}]));
+}
+
+#[test]
+fn automatic_context_follows_a_correction_across_restarts_without_tool_calls() {
+    let w = Workspace::new();
+    pickup_mail(
+        &w,
+        "Dispatch",
+        "Subject: Shipment TA-407",
+        "Confirmed bay H14.",
+    );
+    pickup_mail(&w, "Other", "Subject: Shipment TA-4070", "Unrelated crate.");
+    let ask = |args: &[&str], q, answer| {
+        let (turn, prompt, evidence) = exchange(&w, args, &[], answer, 0, None, (q, None));
+        assert_eq!(turn["calls"], 0);
+        assert!(turn["warnings"].as_array().unwrap().is_empty());
+        assert!(evidence.trim().is_empty() && !prompt.contains("Unrelated crate"));
+        assert!(turn["generation"]["context_bytes"].as_u64().unwrap() <= 2048);
+        (turn, prompt)
+    };
+    let q = "Which bay for TA-407?";
+    let (first, prompt) = ask(&["chat", "codex"], q, "H14 [[Dispatch@1]].");
+    assert!(prompt.contains("Confirmed bay H14."));
+    assert_eq!(first["generation"]["preopened"], 1);
+    for (key, parent, body) in [
+        ("Ack", "Dispatch", "Received."),
+        ("Insurance", "Ack", "Insurance accepted."),
+        ("Change", "Insurance", "Use bay R62 instead."),
+        ("Thanks", "Change", "Acknowledged."),
+    ] {
+        pickup_mail(
+            &w,
+            key,
+            &format!("In-Reply-To: <{parent}@test.invalid>"),
+            body,
+        );
+    }
+    let (follow, prompt) = ask(
+        &["chat", "codex", "resume", "1"],
+        "Is that still the right bay for that shipment?",
+        "R62 [[Dispatch@1]] [[Change@1]].",
+    );
+    assert!(prompt.contains("Confirmed bay H14.") && prompt.contains("Use bay R62 instead."));
+    assert_eq!(follow["opened"].as_array().unwrap().len(), 5);
+    assert_eq!(
+        w.run(&["chats", "1"], "", 0)["turns"][1]["opened"],
+        follow["opened"]
+    );
+    let (only, prompt) = ask(
+        &["chat", "codex", "only", "Dispatch", "Change"],
+        q,
+        "H14 [[Dispatch@1]].",
+    );
+    assert!(!prompt.contains("R62") && !prompt.contains("Insurance"));
+    assert_eq!(only["opened"], json!([{"key":"Dispatch","revision":1}]));
 }
 
 #[test]

@@ -16,8 +16,11 @@ case "$thread" in
 esac
 printf '%s\n' "$thread" > "$HOME/thread"
 read -r turn
-/bin/cat "$HOME/read"
-read -r result
+result=''
+if [ -f "$HOME/read" ]; then
+    /bin/cat "$HOME/read"
+    read -r result
+fi
 if [ -f "$HOME/proposal" ]; then
     /bin/cat "$HOME/proposal"
     read -r result

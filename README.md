@@ -549,8 +549,8 @@ If an inbox update or another edit changes it before you send, BRN keeps your
 prompt and stops the request. Press **Esc** to pause, **R** to reload the
 marked revisions, then reopen the prompt and check the evidence.
 
-While the agent works, BRN counts distinct notes and PDF page images
-opened through its tools. Press **Esc** to browse the library, **g** to
+While the agent works, BRN counts distinct notes opened automatically or
+through its tools, plus PDF page images the agent viewed. Press **Esc** to browse the library, **g** to
 return or **x** to stop. After a failure or stop, select the same notes
 and choose **E Edit request** on the response. You can also press **a**
 or use **w** with the same article name. **F1** opens the agent picker.
@@ -1155,17 +1155,33 @@ also shows these details under Sources and History.
 
 ### Evidence access
 
-Every turn starts a new client session. A **fresh conversation** starts
-with no previous exchanges or note bodies. BRN limits the automatic
-Library overview to about 3.3 KB of JSON. Up to four matching memory
-titles may be suggested alongside recent notes and pins. The agent
-can search for others. Reading the text requires a tool call.
+Every turn starts a new client session. A **fresh conversation** includes
+no previous exchanges. BRN limits the Library overview to about 3.3 KB of
+JSON. Up to four matching memory titles may appear alongside recent notes
+and pins. Reading an automatic memory still requires a tool call.
+
+**Automatic context** is on for chat and Ask. Before contacting the client,
+BRN looks in the selected SQLite revisions for a note title, an identifier
+such as `TA-407`, or a short phrase in your question. A follow-up like
+“Is that still correct?” can reopen the sources behind the previous answer
+or an exchange you selected. BRN follows recorded inputs and email replies
+within the same selection. It sends the current text, including possible
+corrections and disagreements. The client decides what the records establish.
+
+BRN sends at most six complete notes in 2 KiB of extra context. They count
+as opened and appear in **Sources**. If the set is too large, includes
+a PDF or a link outside the selection, or the match is unclear, the client
+can still search and read as usual. Automatic retrieval adds no model call
+or saved facts. Attached quotations, Catch up, article writing and fact
+checks use their existing evidence paths.
 
 `generation.brn_input_bytes` records the size in UTF-8 bytes of the
 assembled prompt, BRN's client instructions and tool schemas. It includes
 your question. It excludes provider-specific overhead and later tool
 results. The [startup checks](tests/knowledge.rs) enforce a 16 KiB
-budget for a fresh chat after subtracting the owner's question.
+budget for a fresh chat after subtracting the owner's question. When BRN
+opens notes up front, `generation.preopened` counts them and
+`generation.context_bytes` reports the size of that addition.
 
 Only when continuing a conversation does BRN include up to
 12 recent exchanges within 24,000 bytes of history, newest first when
@@ -1197,9 +1213,8 @@ records. It returns up to 40 ranked results at a time. When there are more,
 the client can repeat the query using the next offset. The search, links
 and reads in one question all refer to the same revisions, even if a
 new file arrives while the client is working.
-Only the text of notes the client opens is returned by read. A source
-changing later cannot redirect an earlier citation. A missed record can
-still change an answer.
+A source changing later cannot redirect an earlier citation. A missed
+record can still change an answer.
 
 When a client opens an outdated note, BRN also points
 to up to twelve newer sources by name and version. These may be several

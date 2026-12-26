@@ -47,8 +47,10 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
   A temporary or restricted chat creates no automatic memories.
 - Forget keeps the history on your Mac and excludes withdrawn revisions,
   dependent summaries and their originating turns from future agent context.
-- Fresh chats start with a bounded list of names. The client opens
-  relevant records on demand. Chat metadata records input size in bytes.
+- Chat and Ask can open short, relevant notes directly from SQLite before
+  the client starts. Follow-ups recheck current sources and linked replies.
+  [Automatic context](README.md#evidence-access) uses the selected scope,
+  appears in Sources and adds at most 2 KiB without another model call.
 - The [six-month evaluation](tests/eval/months/README.md) now schedules
   250 turns per client. It checks memory across 200 questions, grades 30
   article tasks and adds 20 reads to test whether the guides help.

@@ -105,6 +105,11 @@ pub struct Scope {
 }
 
 impl Scope {
+    #[cfg(target_os = "macos")]
+    pub fn keys(&self) -> impl Iterator<Item = &str> {
+        self.notes.keys().map(String::as_str)
+    }
+
     pub fn count(&self) -> usize {
         self.notes.len()
     }

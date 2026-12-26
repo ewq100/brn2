@@ -5,6 +5,8 @@ use std::path::Path;
 
 pub mod catchup;
 mod changes;
+#[cfg(target_os = "macos")]
+pub mod context;
 mod conversations;
 mod evidence;
 mod links;

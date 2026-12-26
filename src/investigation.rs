@@ -27,6 +27,7 @@ pub fn explore_mode() -> Option<bool> {
 
 pub enum Request<'a> {
     Chat {
+        lookup: Option<crate::notes::context::Lookup>,
         keys: Option<&'a [String]>,
         comparison: Option<crate::notes::Quote>,
         // Unadorned owner input. Absent for temporary chats and quotations.
@@ -35,12 +36,13 @@ pub enum Request<'a> {
     Current(&'a [String]),
     Ask(&'a [String], Scope),
     Article(&'a [String], Scope),
+    Check(&'a [String], Scope),
 }
 
 pub fn run(
     dir: &Path,
     agent: &Agent,
-    request: Request,
+    mut request: Request,
     question: &str,
     progress: &Progress,
 ) -> Result<Value, Failure> {
@@ -53,11 +55,19 @@ pub fn run(
     }
     let mut db = Notes::open(dir)?;
     let chat = matches!(request, Request::Chat { .. });
+    let lookup = match &mut request {
+        Request::Chat { lookup, .. } => lookup.take(),
+        Request::Current(_) | Request::Ask(..) => {
+            Some(crate::notes::context::Lookup::new(question))
+        }
+        Request::Article(..) | Request::Check(..) => None,
+    };
     let owner = match request {
         Request::Chat {
             keys: None,
             comparison: None,
             owner,
+            ..
         } => owner,
         _ => None,
     };
@@ -91,18 +101,40 @@ pub fn run(
     } else {
         ""
     };
-    prompt.push_str(&format!("{introduction}\nQuestion: {skill}{question}"));
+    prompt.push_str(&format!("{introduction}\n"));
+    let policy = if agent.name == "codex" {
+        codex::BASE.len() + codex::DEVELOPER.len()
+    } else {
+        kiro::profile().len()
+    };
+    let overhead = policy + serde_json::to_vec(&tools).unwrap().len();
+    // Reserve room for everything except the owner's question. When a
+    // resumed conversation is already long, keep history and skip the read.
+    let mut fixed = overhead + prompt.len() + "Question: ".len() + question.len();
+    if let Some(lookup) = &lookup {
+        fixed = fixed.saturating_sub(lookup.question.len());
+    }
+    if agent.name == "codex" {
+        fixed += tools.len() * r#""type":"function","#.len();
+    }
+    let room = (16 * 1024usize).saturating_sub(fixed);
+    if explore_mode().is_none()
+        && let Some(lookup) = lookup
+        && let Some(block) = db.initial_context(&mut scope, &lookup, room)
+    {
+        prompt.push_str(&block);
+        progress.opened.store(scope.opened.len(), Ordering::Relaxed);
+        if let Some(meta) = &mut details {
+            meta["context_bytes"] = json!(block.len());
+            meta["preopened"] = json!(scope.opened.len());
+        }
+    }
+    prompt.push_str(&format!("Question: {skill}{question}"));
 
     // Measure what BRN supplies, including the owner's message. Client
     // protocol envelopes, provider defaults and later reads are separate.
     if let Some(meta) = &mut details {
-        let policy = if agent.name == "codex" {
-            codex::BASE.len() + codex::DEVELOPER.len()
-        } else {
-            kiro::profile().len()
-        };
-        meta["brn_input_bytes"] =
-            json!(prompt.len() + policy + serde_json::to_vec(&tools).unwrap().len());
+        meta["brn_input_bytes"] = json!(prompt.len() + overhead);
     }
 
     let mut pages = Vec::new();
@@ -194,6 +226,7 @@ fn freeze(db: &Notes, request: Request) -> Result<(Scope, String), Failure> {
             keys: None,
             comparison,
             owner,
+            ..
         } => {
             let mut scope = Scope::default();
             scope.comparison = comparison;
@@ -240,7 +273,9 @@ fn freeze(db: &Notes, request: Request) -> Result<(Scope, String), Failure> {
             }
             (keys, scope)
         }
-        Request::Ask(keys, scope) | Request::Article(keys, scope) => (keys, scope),
+        Request::Ask(keys, scope) | Request::Article(keys, scope) | Request::Check(keys, scope) => {
+            (keys, scope)
+        }
     };
     let mut names = json!(keys);
     let label = if chat && trim_list(&mut names, 2048) {
@@ -338,7 +373,7 @@ fn instructions(
     } else if scope.count() > scope::READ_LIMIT && explore_mode().is_some() {
         prompt.push_str("For focused questions locate the subject and follow relevant links and backlinks. Open only the evidence needed.\n");
     } else if scope.count() > scope::READ_LIMIT {
-        prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed.\n");
+        prompt.push_str("For focused questions search if the subject is not already open. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed.\n");
     }
     if !article && scope.count() > 1 {
         prompt.push_str("Follow relevant sources to the original records and inspect listed pages when needed. A saved link or input shows what someone used. Check that the records actually identify the same person, object or event. Cite each step. If a connection is plausible but uncertain, give the conditional answer and name the assumption. If the assignment is missing or disputed, cite the gap and omit unrelated possibilities. Use a designated source for what it decides.\n");
