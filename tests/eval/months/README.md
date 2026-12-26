@@ -35,6 +35,41 @@ Low is the default. Seven of the eight points separating these runs
 came from one guide and its follow-up reads. Check the first miss in
 each chain before drawing conclusions about the model.
 
+### Low rerun on the same records
+
+On 26 December, `8ce5d2e6d8c3-modified` with article instructions
+`29ed75824c` scored **239/250**. Chat passed 185/190 and writing passed
+29/30. The ten matched questions scored 7/10 with originals, 9/10 with
+guides and 9/10 with both. Adding a guide gained two answers and lost
+none. All 250 turns ran. The client reported 534 calls and 1,983,208
+tokens over 2,235 seconds of turn time.
+
+Ten cases improved over the first Low run, including all three archive
+guide edits. Three regressed on case or extra wording. Of the eleven
+strict misses, six involved case or extra wording, four involved the
+sign assignment below, and the archive permission answer failed JSON
+validation. One run per build cannot isolate the effect of the instructions.
+
+### Who brings the signs?
+
+The original roster limited Mira Laas's role to installation. The guide
+expected her to lead the public walk site as well. In a focused Astra Low
+run the writer marked sign delivery unconfirmed (5/6 writing tasks).
+Clarifying the November assignment alone still left the August guide
+without a named site lead. The current [roster](office.json) assigns both
+roles explicitly. The assignment and the name still come from separate
+records. The answer key and citation checks are unchanged.
+
+Run `./check-knowledge --six-months codex signs` for six writing tasks
+and three independent reads. With the corrected roster, two runs scored
+9/9 and 7/9. In the latter the meeting point was correct but its citation
+changed, disqualifying the guide for the guide-only read. After clarifying
+how to retain a current citation when another source agrees, two more
+runs scored 9/9 each. The 20-turn screen passed 20/20 with those
+instructions (`0298f7433a`). These are focused examples. The earlier full runs
+used archive `74a43743f6`. The updated roster starts a new comparison
+series with archive `92430b0133`.
+
 ## Start with the 20-turn screen
 
 Use the screen to try a model or effort setting before spending 250

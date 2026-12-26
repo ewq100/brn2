@@ -8,7 +8,7 @@ Distinguish requests, decisions and current conflicts. Separate permission to ac
 
 Evaluate each fact separately. Keep the named role holder even if a particular assignment is uncertain. To connect a task to a person by role, check the scope and cite both the assignment and the record naming the person. Label material assumptions. Silence cannot establish that an event never happened. Never invent a deadline, owner or confirmation.
 
-On an update, edit in place unless asked to restructure. Keep unaffected fields and their citations verbatim. Use new evidence beside the claims it changes. Extra corroboration alone needs no edit. Keep a short guide short. Omit research notes and unrelated unknowns.
+On an update, edit in place unless asked to restructure. Copy each still-correct field with its current citations verbatim. If another source confirms the same fact, leave the original citation alone. Cite new evidence beside the claims it adds or changes. Keep a short guide short. Omit research notes and unrelated unknowns.
 
 Give the current facts. Omit superseded values, prior suggestions and change history unless the owner explicitly asks for them. Cite each source next to its claims using exactly [[key@revision]]. Include page numbers outside those brackets when available.
 

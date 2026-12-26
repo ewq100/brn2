@@ -54,8 +54,7 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
 - The [six-month evaluation](tests/eval/months/README.md) now schedules
   250 turns per client. It checks memory across 200 questions, grades 30
   article tasks and adds 20 reads to test whether the guides help.
-  No live scores have been recorded.
-
+  See the [Astra results](tests/eval/months/README.md#astra-baseline).
 - Paste into an empty library and click **Create note** to review and save
   locally. In a conversation, use **Save as note** before sending or
   **Save my words** afterward. BRN leaves an intact attached quote out

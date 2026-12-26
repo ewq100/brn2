@@ -1279,6 +1279,9 @@ Include all previous source keys. BRN validates `[[key@revision]]` citations
 against opened evidence and checks for competing edits before saving.
 An outdated source blocks publication until you update that source.
 The agent must open every selected source, even for an unchanged article.
+BRN asks the writer to keep current citations when another source
+confirms the same fact. The CLI saves directly. Use the terminal preview
+to check an update before applying it.
 Reading extra evidence alone leaves the saved revision and its sources intact.
 If an agent leaves an article unchanged while its citations are still out
 of date, BRN keeps the existing article and names the evidence to review.
