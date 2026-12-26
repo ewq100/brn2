@@ -1,4 +1,4 @@
-# Knowledge evaluation · 24–25 December 2026
+# Knowledge evaluation · 24–26 December 2026
 
 **Keep Codex with `gpt-6.3-astra` as the default.** It answered all 20
 linked questions correctly in each full run. Kiro with `claude-opus-5.5`
@@ -8,6 +8,25 @@ records, so these scores cannot predict error rates on a personal library.
 
 The [linked evidence experiment](EXPLORE.md) has a separate offline
 comparison. Live measurements for that experiment are still pending.
+
+## Does a correction follow a kept answer across restarts?
+
+On 26 December we ran five live CLI turns per client in separate temporary
+libraries. Both began with a pinned preference to arrive 15 minutes early
+and a fictional TX-921 receipt for gate H14 at 16:00. Kiro's library also
+had 32 unrelated receipts. Both recommended 15:45 and cited both records.
+We kept each answer as an article and started a project chat with only
+the receipt. Each command reopened the library.
+
+A reply with a different subject and no booking code moved pickup to R62.
+Both clients said the project could not confirm a change. In the original
+Library chat both cited the correction and retained 15:45. Each updated
+the article on request. Restoring its first version brought back the
+original wording and the later-reply warning.
+
+These are individual examples outside the scored runs. Replay the local
+checks with `cargo test --frozen --test knowledge a_kept_answer_tracks`.
+The replay uses a scripted client and checks the evidence BRN provides.
 
 ## What if a note changes while the owner writes?
 

@@ -1942,6 +1942,80 @@ fn automatic_context_follows_a_correction_across_restarts_without_tool_calls() {
 }
 
 #[test]
+fn a_kept_answer_tracks_a_renamed_reply_without_widening_a_reopened_project() {
+    let w = Workspace::new();
+    w.run(&["save", "Arrival", "0"], "Arrive 15 minutes early.", 0);
+    w.run(&["pin", "Arrival"], "", 0);
+    pickup_mail(
+        &w,
+        "Receipt",
+        "Subject: Booking TX-921",
+        "16:00 at gate H14.",
+    );
+    w.run(&["project", "save", "Depot", "Receipt"], "", 0);
+    let ask = |args: &[&str], keys: &[&str], question, answer| {
+        exchange(&w, args, keys, answer, 0, None, (question, None))
+    };
+    let first = "Gate H14 [[Receipt@1]] at 15:45 [[Arrival@1]].";
+    let (_, prompt, _) = ask(
+        &["chat", "codex"],
+        &["Receipt", "Arrival"],
+        "When should I arrive for TX-921?",
+        first,
+    );
+    assert!(prompt.contains("Arrival"));
+    w.run(&["keep", "1", "1", "Pickup"], "", 0);
+    let original = w.run(&["read", "Pickup"], "", 0);
+    ask(
+        &["chat", "codex", "project", "Depot"],
+        &["Receipt"],
+        "Which gate for TX-921?",
+        "H14 [[Receipt@1]].",
+    );
+    pickup_mail(
+        &w,
+        "Notice",
+        "Subject: Afternoon arrangements\r\nIn-Reply-To: <Receipt@test.invalid>",
+        "Correction. Use gate R62 instead.",
+    );
+    let warning = || w.run(&["sources", "Pickup"], "", 0)["later_replies"].clone();
+    let expected = json!([{"key":"Notice","revision":1}]);
+    assert_eq!(warning(), expected);
+    let question = "Is that still the right gate?";
+    let (project, prompt, evidence) = ask(
+        &["chat", "codex", "resume", "2"],
+        &["Receipt"],
+        question,
+        "No change confirmed here.",
+    );
+    assert_eq!(project["opened"], json!([{"key":"Receipt","revision":1}]));
+    for outside in ["Arrival", "Notice", "R62"] {
+        assert!(!prompt.contains(outside) && !evidence.contains(outside));
+    }
+
+    let corrected =
+        "Gate R62 [[Notice@1]] for the 16:00 pickup [[Receipt@1]]. Arrive at 15:45 [[Arrival@1]].";
+    let (follow, prompt, _) = ask(&["chat", "codex", "resume", "1"], &[], question, corrected);
+    assert!(prompt.contains("Use gate R62 instead."));
+    assert_eq!(follow["warnings"], json!([]));
+    let history = w.run(&["chats", "1"], "", 0);
+    assert_eq!(history["turns"][0]["answer"], first);
+    assert_eq!(history["turns"][1]["answer"], corrected);
+    assert_eq!(w.run(&["read", "Pickup"], "", 0)["text"], original["text"]);
+    let sources = ["Receipt", "Arrival", "Notice"];
+    ask(
+        &["article", "codex", "Pickup", "Receipt", "Arrival", "Notice"],
+        &sources,
+        "Update the pickup guide.",
+        &format!("# Pickup\n\n{corrected}"),
+    );
+    assert!(warning().is_null());
+    w.run(&["restore", "Pickup", "1", "2"], "", 0);
+    assert_eq!(w.run(&["read", "Pickup"], "", 0)["text"], original["text"]);
+    assert_eq!(warning(), expected);
+}
+
+#[test]
 fn a_correction_after_an_acknowledgement_reaches_the_article_and_library_read() {
     let w = Workspace::new();
     let mail = |key, parent: &str, text| {

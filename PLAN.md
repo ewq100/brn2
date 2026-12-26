@@ -364,6 +364,12 @@ revise the summary and recover its previous wording. Include a correction
 sent as a reply with a different subject. Repeat with that reply outside
 the active project. The agent should say what is still uncertain.
 
+Then use the Mac build for one working week. Start each day in **Catch up**
+and ask which decisions need another look. On the first answer you have
+to check by hand, note what you expected, which record settled it and
+where BRN lost the thread. Keep that example private. Recreate it with
+fictional records before changing retrieval or the writing instructions.
+
 Automatic memory uses the same turn, SQLite database, note search and
 revision history as the rest of BRN. Keep the extra work small. The agent
 may select one owner sentence. BRN checks the words, scope and revision,
