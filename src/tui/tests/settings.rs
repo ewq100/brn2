@@ -100,7 +100,7 @@ fn setup_from_a_question_keeps_the_draft_and_changes_effort_only_on_save() {
     assert!(app.db.agent_settings("codex").unwrap().is_none());
     press(&mut app, &[Esc]);
     assert_eq!(app.chat.draft.text, "When does it leave?");
-    assert_eq!(app.agent.effort, "persistent");
+    assert_eq!(app.agent.effort, "low");
     click_text(&mut app, "Actions");
     app.paste("setup");
     press(&mut app, &[Enter, Tab, F(4)]);
@@ -130,7 +130,7 @@ fn change_settings_and_resume_the_same_prompt_without_sending() {
     press(&mut app, &[Esc, Char(':')]);
     app.paste("model");
     press(&mut app, &[Enter]);
-    assert!(draw(&mut app, 42, 10).contains("gpt-6.3-astra persistent"));
+    assert!(draw(&mut app, 42, 10).contains("gpt-6.3-astra low"));
     press(&mut app, &[Tab]);
     assert_eq!(app.input.text, "claude-opus-5.5 medium");
     app.input.erase(Char('u'));

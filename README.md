@@ -997,7 +997,7 @@ scripted article work offline. Adding `codex` or `kiro` opts into
 **250 turns per client**. The client answers 200 questions, maintains ten
 guides over 30 turns and repeats ten questions with two more evidence
 selections to see when the guides help. An exact case ID runs just that
-diagnostic and its prerequisites. There are no live results yet.
+diagnostic and its prerequisites. See the [Astra baseline](tests/eval/months/README.md#astra-baseline).
 
 Run `./check --offline` after the first setup. To see the actual command
 sequence, including the rejected write and the saved result, run
@@ -1066,7 +1066,8 @@ cargo run -q --frozen -- --data-dir "$work" sources Status
 ```
 
 - `codex` uses the ChatGPT sign-in and Codex App Server. BRN defaults to
-  `gpt-6.3-astra` with `persistent` effort.
+  `gpt-6.3-astra` with `low` effort. Saved library settings still take
+  precedence.
 - `kiro` uses the official Kiro CLI and a temporary profile. BRN defaults
   to `claude-opus-5.5` with `medium` effort. BRN tools use a local socket
   via macOS `nc`. The CLI controls billing and session retention.
@@ -1253,6 +1254,8 @@ updates a Markdown article. Updates also send the prior generated article.
 Include all previous source keys. BRN validates `[[key@revision]]` citations
 against opened evidence and checks for competing edits before saving.
 An outdated source blocks publication until you update that source.
+The agent must open every selected source, even for an unchanged article.
+Reading extra evidence alone leaves the saved revision and its sources intact.
 If an agent leaves an article unchanged while its citations are still out
 of date, BRN keeps the existing article and names the evidence to review.
 

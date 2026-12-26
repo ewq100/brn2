@@ -84,11 +84,14 @@ impl Article {
         let changes = self.kind != "unchanged";
         let base = self.version - i64::from(changes);
         let selection = self.selection();
-        if latest(&sql, &self.page) != base || selection.iter().any(|(k, v)| latest(&sql, k) != *v)
-        {
-            attempt.checks = json!({"expected_revisions":false});
-            println!("{} blocked by missing or changed revision", self.id);
-            return false;
+        for (key, &expected) in std::iter::once((&self.page, &base)).chain(&selection) {
+            let actual = latest(&sql, key);
+            if actual != expected {
+                let reason = format!("{key} (expected revision {expected}, found {actual})");
+                attempt.checks = json!({"expected_revisions":false,"blocked_by":reason});
+                println!("{} blocked by {reason}", self.id);
+                return false;
+            }
         }
         let previous = (base > 0).then(|| db.run(&["read", &self.page], "")["text"].clone());
         let keys: Vec<_> = selection.keys().map(String::as_str).collect();

@@ -1,4 +1,42 @@
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+// Describe a strict miss without retaining any words from the reply.
+pub fn difference(field: &str, expected: &str, actual: Option<&str>) -> &'static str {
+    if std::env::var("BRN_EVAL_SHOW_VALUES").as_deref() == Ok("1") {
+        let preview: String = actual
+            .unwrap_or("<missing or non-text>")
+            .chars()
+            .take(100)
+            .collect();
+        println!("  {field} · expected {expected:?} · received {preview:?}");
+    }
+    let Some(value) = actual.filter(|v| !v.trim().is_empty()) else {
+        return "missing or non-text";
+    };
+    let plain = value.trim_end_matches(['.', ',', '!', '?']);
+    if value.split_whitespace().eq(expected.split_whitespace()) {
+        "spacing"
+    } else if value.to_lowercase() == expected.to_lowercase() {
+        "case"
+    } else if plain == expected {
+        "punctuation"
+    } else if plain.to_lowercase() == expected.to_lowercase() {
+        "case and punctuation"
+    } else if value.match_indices(expected).any(|(i, _)| {
+        !value[..i].ends_with(char::is_alphanumeric)
+            && !value[i + expected.len()..].starts_with(char::is_alphanumeric)
+    }) {
+        "extra text"
+    } else if matches!(
+        plain.to_ascii_lowercase().as_str(),
+        "unknown" | "unconfirmed"
+    ) {
+        "reported uncertainty"
+    } else {
+        "different value"
+    }
+}
 
 #[derive(Debug, serde::Serialize)]
 pub struct Grade {
@@ -7,6 +45,10 @@ pub struct Grade {
     pub facts: bool,
     pub opened: bool,
     pub citations: bool,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    value_diffs: BTreeMap<String, &'static str>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    wrong_citations: Vec<String>,
 }
 
 impl Grade {
@@ -34,6 +76,8 @@ pub fn grade(expected: &Value, text: &str, opened: &Value, optional: &[Value]) -
         facts: true,
         opened: true,
         citations: true,
+        value_diffs: BTreeMap::new(),
+        wrong_citations: Vec::new(),
     };
     for (field, pair) in fields {
         let required = pair[1].as_array().unwrap();
@@ -46,11 +90,17 @@ pub fn grade(expected: &Value, text: &str, opened: &Value, optional: &[Value]) -
             &answer[field]
         };
         result.opened &= required.iter().all(|r| seen.contains(r));
-        result.facts &= reply[0] == pair[0];
+        if reply[0] != pair[0] {
+            result.facts = false;
+            result.value_diffs.insert(
+                field.clone(),
+                difference(field, pair[0].as_str().unwrap(), reply[0].as_str()),
+            );
+        }
         result.format &= reply.as_array().is_some_and(|a| a.len() == 2)
             && reply[0].is_string()
             && reply[1].is_array();
-        result.citations &= reply[1].as_array().is_some_and(|refs| {
+        let cited = reply[1].as_array().is_some_and(|refs| {
             required.iter().all(|r| refs.contains(r))
                 && refs.iter().enumerate().all(|(i, r)| {
                     !refs[..i].contains(r)
@@ -58,6 +108,10 @@ pub fn grade(expected: &Value, text: &str, opened: &Value, optional: &[Value]) -
                         && (required.contains(r) || optional.contains(r))
                 })
         });
+        if !cited {
+            result.citations = false;
+            result.wrong_citations.push(field.clone());
+        }
     }
     result
 }
@@ -85,6 +139,29 @@ fn an_answer_must_be_true_and_supported_by_opened_revisions() {
 }
 
 #[test]
+fn diagnose_value_misses_without_loosening_the_score_or_saving_replies() {
+    let key = json!({"permission":["no", []]});
+    for (value, reason) in [
+        ("No", "case"),
+        (" no ", "spacing"),
+        ("no.", "punctuation"),
+        ("No.", "case and punctuation"),
+        ("no SECRET", "extra text"),
+        ("no, SECRET", "extra text"),
+        ("not", "different value"),
+        ("unconfirmed", "reported uncertainty"),
+        ("SECRET", "different value"),
+    ] {
+        let answer = json!({"permission":[value, []]});
+        let result = grade(&key, &answer.to_string(), &json!([]), &[]);
+        assert!(!result.passed() && !result.facts && result.citations);
+        let saved = json!(result);
+        assert_eq!(saved["value_diffs"], json!({"permission":reason}));
+        assert!(!saved.to_string().contains("SECRET"));
+    }
+}
+
+#[test]
 fn label_errors_remain_failures_and_swapped_citations_fail_per_fact() {
     let opened = json!([{"key":"a","revision":1},{"key":"b","revision":1}]);
     let key = json!({"decision":["ask Olive",["a@1","b@1"]]});
@@ -104,5 +181,6 @@ fn label_errors_remain_failures_and_swapped_citations_fail_per_fact() {
         &[],
     );
     assert!(swapped.facts && swapped.opened && !swapped.citations);
+    assert_eq!(json!(swapped)["wrong_citations"], json!(["x", "y"]));
     assert!(!swapped.passed());
 }

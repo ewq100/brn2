@@ -168,14 +168,21 @@ impl Article {
             shape: lines.next() == Some(format!("# {}", self.page).as_str()),
             wrong_fields: Vec::new(),
             wrong_citations: Vec::new(),
+            value_diffs: BTreeMap::new(),
         };
         for expected in &self.lines {
             let (fact, refs) = split(expected);
             let (text, citations) = split(lines.next().unwrap_or_default());
-            let label = fact.split_once(" — ").unwrap().0;
-            mark.shape &= text.split_once(" — ").is_some_and(|(key, _)| key == label);
+            let (label, expected) = fact.split_once(" — ").unwrap();
+            let field = text.split_once(" — ").filter(|(key, _)| *key == label);
+            mark.shape &= field.is_some();
             if text != fact {
                 mark.wrong_fields.push(label);
+                let reason = match field {
+                    Some((_, value)) => super::score::difference(label, expected, Some(value)),
+                    None => "missing or misplaced field",
+                };
+                mark.value_diffs.insert(label, reason);
             }
             if refs.is_empty() || refs != citations {
                 mark.wrong_citations.push(label);
@@ -191,6 +198,8 @@ pub(super) struct PageMark<'a> {
     shape: bool,
     wrong_fields: Vec<&'a str>,
     wrong_citations: Vec<&'a str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    value_diffs: BTreeMap<&'a str, &'static str>,
 }
 
 impl PageMark<'_> {
@@ -213,6 +222,18 @@ fn the_page_needs_every_fact_and_its_own_current_source() {
     assert!(mark.shape);
     assert_eq!(mark.wrong_fields, ["Copies"]);
     assert_eq!(mark.wrong_citations, ["Collection desk"]);
+    let details = serde_json::json!(
+        w.check(
+            &good
+                .replace("950", "950 SECRET")
+                .replace("charcoal", "indigo")
+        )
+    );
+    assert_eq!(
+        details["value_diffs"],
+        serde_json::json!({"Copies":"extra text", "Ink":"different value"})
+    );
+    assert!(!details.to_string().contains("SECRET"));
     for bad in [
         good.replace("950", "800"),
         good.replace("charcoal", "indigo"),

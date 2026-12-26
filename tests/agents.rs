@@ -10,7 +10,7 @@ fn agent_choices_belong_to_one_library_and_can_be_reset_offline() {
     let defaults = w.run(&["agent"], "", 0);
     assert_eq!(
         defaults["codex"],
-        json!({"model":"gpt-6.3-astra","effort":"persistent"})
+        json!({"model":"gpt-6.3-astra","effort":"low"})
     );
     assert_eq!(
         defaults["kiro"],
@@ -28,13 +28,13 @@ fn agent_choices_belong_to_one_library_and_can_be_reset_offline() {
         "",
         0,
     );
-    w.run(&["agent", "codex", "--effort", "low"], "", 0);
+    w.run(&["agent", "codex", "--effort", "persistent"], "", 0);
     let selected = w.run(&["agent"], "", 0);
     assert_eq!(
         selected["kiro"],
         json!({"model":"claude-sonnet-5.5","effort":"high"})
     );
-    assert_eq!(selected["codex"]["effort"], "low");
+    assert_eq!(selected["codex"]["effort"], "persistent");
     for (flag, value) in [
         ("--model", "auto"),
         ("--model", "--agent"),
@@ -59,6 +59,8 @@ fn agent_choices_belong_to_one_library_and_can_be_reset_offline() {
     w.run(&["agent", "kiro", "--reset"], "", 0);
     assert_eq!(w.run(&["agent", "kiro"], "", 0), defaults["kiro"]);
     assert_eq!(w.run(&["agent", "codex"], "", 0), selected["codex"]);
+    w.run(&["agent", "codex", "--reset"], "", 0);
+    assert_eq!(w.run(&["agent"], "", 0), defaults);
     let other = Workspace::new();
     other.run(&["init"], "", 0);
     assert_eq!(other.run(&["agent"], "", 0), defaults);

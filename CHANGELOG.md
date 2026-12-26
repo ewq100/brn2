@@ -84,6 +84,10 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
 
 ### Writing and checking articles
 
+- Codex defaults to Astra 6.3 Low. Saved choices stay in effect.
+- An agent must open every selected source before reporting an article
+  unchanged. Returning the same article after checking an extra source
+  keeps the original revision and its evidence.
 - **Writing details** includes the Git revision when available, so
   you can distinguish development builds with the same version.
 

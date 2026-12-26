@@ -85,7 +85,7 @@ for search and read. B adds the tool with `BRN_EXPLORE=1`. Every attempt
 counts, including failures, timeouts and cases where B ignores the tool.
 There are no retries.
 
-- New libraries use Codex `gpt-6.3-astra` with `persistent` effort and
+- New libraries use Codex `gpt-6.3-astra` with `low` effort and
   Kiro `claude-opus-5.5` with `medium` effort. Record the reported model,
   effort and build with the results. Limits are 90 seconds and 12 tool calls.
 - Each arm repeats the 20 linked questions three times and asks the other

@@ -70,6 +70,11 @@ impl Results {
                 println!("Reading {id}");
                 Session::default().ask(agent, &copy, &views[i], citation, &mut attempt)
             };
+            // A present but unverified guide cannot substitute for originals.
+            // Keep the writing step visible even if the mixed read succeeds.
+            if i != 0 && available && verified.is_none() {
+                attempt.checks["unverified_guide"] = serde_json::json!(page.id);
+            }
             passed[i] = ok;
             self.record(name, name, &id, ok == Some(true), attempt);
         }
@@ -240,10 +245,34 @@ fn original_evidence_can_rescue_a_read_without_repairing_the_article() {
         &wrong,
     );
     assert_eq!(reply["changed"], true);
-    let mut scored = Results::default();
+    let dir = tempfile::tempdir().unwrap();
+    let settings = db.run(&["agent", "codex"], "");
+    let mut scored = Results {
+        report: Some(Report::new(dir.path(), "sample", "codex", &settings, 3)),
+        ..Results::default()
+    };
     scored.compare(&study, &db, None, case);
     assert_eq!(scored.misses, ["masters-exception/wiki"]);
     assert_eq!(scored.unpaired, 0);
+    let path = std::fs::read_dir(dir.path())
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let rows = &saved["cases"];
+    for view in ["wiki", "both"] {
+        assert_eq!(
+            rows[format!("masters-exception/{view}")]["checks"]["unverified_guide"],
+            page.id
+        );
+    }
+    assert!(
+        rows["masters-exception/originals"]["checks"]
+            .get("unverified_guide")
+            .is_none()
+    );
     assert!(!page.current(&db));
     assert_eq!(
         db.run(&["chats"], "")["conversations"],
@@ -277,6 +306,11 @@ fn updating_the_walk_leaves_the_volunteer_guide_stale_until_repaired() {
     assert!(!crew.current(&db));
     let pending = db.run(&["attention"], "");
     assert_eq!(pending["attention"][1]["review_first"], walk.page);
+    assert!(!crew_update.write(&db, None, &mut attempt));
+    assert_eq!(
+        attempt.checks["blocked_by"],
+        "Walk briefing (expected revision 2, found 1)"
+    );
     assert!(walk_update.write(&db, None, &mut attempt));
     assert!(!crew.current(&db));
     assert_eq!(db.run(&["attention"], "")["attention"][0]["key"], crew.page);

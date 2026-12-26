@@ -377,17 +377,18 @@ checks which evidence reaches each client, calls, latency, usage and
 strict citation accuracy. Leave the default alone until there is a measured
 benefit on live questions. Preserve the current selection at every step.
 
-The [six-month evaluation](tests/eval/months/README.md) awaits its first
-live run. Each client gets 250 turns. The 200 questions include 100
-follow-ups, cross-chat recall, corrections, withdrawal, temporary turns
-and a recovery. The client also maintains ten guides over 30 turns.
+The [six-month evaluation](tests/eval/months/README.md#astra-baseline)
+has a baseline for Astra 6.3 Low and Medium. Each client gets 250 turns.
+The 200 questions include 100 follow-ups, cross-chat recall, corrections,
+withdrawal, temporary turns and a recovery. The client also maintains
+ten guides over 30 turns.
 Twenty extra reads compare ten of the questions using original records,
 guides and both. Report saved article accuracy separately from reader
 accuracy. Track when adding a guide helps or hurts. Keep these scores
 independent of the 50-task benchmark.
 
 Start model comparisons with the [20-turn screen](tests/eval/months/README.md#start-with-the-20-turn-screen)
-on Astra 6.3 Medium using the shipped instructions. Keep the original
+on Astra 6.3 Low using the shipped instructions. Keep the original
 report. Change one setting at a time and inspect the cases gained and
 lost. Confirm promising changes on the full calendar. Reserve model-specific
 instructions for repeatable differences across models.

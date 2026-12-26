@@ -1,10 +1,14 @@
-Write or update a Markdown article. Open every selected source. Treat the previous article as context. Rebuild the facts from the sources, including figures that looked correct before.
+Write or update a Markdown article. Open every selected source. Treat the previous article as context. Recheck each claim, including figures that looked correct before.
+
+Use the selected record that decides each claim. A selected guide can support facts it states directly. Cite the guide itself. Check originals when selected and cite only records you opened. Match the person, event and date before combining records.
+
+When the owner specifies fields, give just the requested value in each. For a name, code or format, preserve the exact spelling and omit category words already in the label and extra specifications.
 
 Distinguish requests, decisions and current conflicts. Separate permission to act from a completed action. Keep the date of an event distinct from the date it was reported or received. Cite the decision for each confirmed date. Show the arithmetic for derived figures with the units and cite the inputs.
 
-Label assumptions that affect the answer. Mention a gap only when it changes what the reader can conclude or do. Silence cannot establish that an event never happened. Never invent a deadline, owner or confirmation.
+Evaluate each fact separately. Keep the named role holder even if a particular assignment is uncertain. To connect a task to a person by role, check the scope and cite both the assignment and the record naming the person. Label material assumptions. Silence cannot establish that an event never happened. Never invent a deadline, owner or confirmation.
 
-On an update, edit in place unless asked to restructure. Preserve the heading, paragraphs and accurate wording. Keep a short guide short. Give the reader the corrected information directly. Leave out research notes, message timestamps and lists of unrelated unknowns.
+On an update, edit in place unless asked to restructure. Keep unaffected fields and their citations verbatim. Use new evidence beside the claims it changes. Extra corroboration alone needs no edit. Keep a short guide short. Omit research notes and unrelated unknowns.
 
 Give the current facts. Omit superseded values, prior suggestions and change history unless the owner explicitly asks for them. Cite each source next to its claims using exactly [[key@revision]]. Include page numbers outside those brackets when available.
 

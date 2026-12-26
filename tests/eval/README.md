@@ -11,7 +11,7 @@ Run from the repository root after the first `./check`.
 | `./check-knowledge --explore` | [Compare linked retrieval](EXPLORE.md) locally on 20 questions and check boundaries | 0 |
 | `./check-knowledge --explore both` | Paired comparison with both providers, including article handoffs | 360 |
 | `./check-knowledge --screen` | Rehearse the [20-turn screen](months/README.md#start-with-the-20-turn-screen) locally on macOS with Poppler | 0 |
-| `./check-knowledge --screen codex --model gpt-6.3-astra --effort medium` | Screen memory, PDF reading, guide maintenance and conflicting evidence | 20 |
+| `./check-knowledge --screen codex --model gpt-6.3-astra --effort low` | Screen memory, PDF reading, guide maintenance and conflicting evidence | 20 |
 | `./check-knowledge --compare BASELINE.json CANDIDATE.json` | Compare two [saved reports](months/README.md#save-and-compare) locally with Python 3 | 0 |
 | `./check-knowledge --six-months` | Rehearse the [June–November archive](months/README.md), article saves and comparison reads locally on macOS with Poppler | 0 |
 | `./check-knowledge --six-months codex` | Ask 200 questions, maintain guides over 30 turns and repeat ten questions with two more selections. Substitute `kiro` or `both` for independent runs | 250 per client |
@@ -136,7 +136,7 @@ months of accumulated edits. The separate [six-month evaluation](months/README.m
 adds a growing library, automatic memory, fresh and resumed conversations,
 corrected evidence, recovery and a scanned addendum. It grades the saved
 articles separately and compares fresh answers with originals, guides
-and both. It has no live scores yet.
+and both. See the [Astra baseline](months/README.md#astra-baseline).
 The date cases simulate elapsed time. The app verifies direct input
 revisions and can still accept an inaccurate statement with a valid citation.
 A high test score cannot guarantee all future answers.

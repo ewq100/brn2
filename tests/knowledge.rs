@@ -249,12 +249,15 @@ fn exchange(
                 - question.len();
             eprintln!("Fresh chat, BRN instructions + tools + automatic context: {size} bytes");
             assert!(size <= 16_384, "Fresh context grew to {size} bytes");
+        }
+        if matches!(args[0], "chat" | "article") {
+            let meta = result.get("generation").unwrap_or(&result["provenance"]);
             let mut schemas = thread["params"]["dynamicTools"].clone();
             for tool in schemas.as_array_mut().unwrap() {
                 tool.as_object_mut().unwrap().remove("type");
             }
             assert_eq!(
-                result["generation"]["brn_input_bytes"],
+                meta["brn_input_bytes"],
                 request["params"]["input"][0]["text"]
                     .as_str()
                     .unwrap()
@@ -483,6 +486,7 @@ fn a_saved_chat_forms_and_corrects_one_verbatim_memory_across_restarts() {
 fn overrides_are_local_to_a_turn_and_only_confirmed_settings_can_write() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "22 November", 0);
+    w.run(&["agent", "codex", "--effort", "persistent"], "", 0);
     let args = [
         "article",
         "codex",
@@ -535,7 +539,7 @@ fn writing_details_follow_the_saved_revision_through_undo_and_recovery() {
     assert_eq!(details["agent"], "codex");
     assert_eq!(details["route"], "chatgpt");
     assert_eq!(details["model"], "gpt-6.3-astra");
-    assert_eq!(details["effort"], "persistent");
+    assert_eq!(details["effort"], "low");
     assert_eq!(details["written_revision"], 1);
     assert_eq!(
         details["skill"]["text"],
@@ -551,11 +555,13 @@ fn writing_details_follow_the_saved_revision_through_undo_and_recovery() {
     );
     assert!(!details.to_string().contains("22 November"));
     assert!(!details.to_string().contains("Summarize the confirmed date"));
-    assert!(
-        write_article(&w, "UNCHANGED", 0)
-            .get("provenance")
-            .is_none()
+    let review = write_article(&w, "UNCHANGED", 0);
+    assert!(review.get("provenance").is_none());
+    assert_eq!(
+        review["generation"]["skill"]["version"],
+        details["skill"]["version"]
     );
+    assert_eq!(read("1")["provenance"], details);
     w.run(&["save", "report", "1"], "30 November", 0);
     write_article(&w, NEXT, 0);
     assert_eq!(read("2")["provenance"]["written_revision"], 2);
@@ -1184,6 +1190,46 @@ fn allow_qualifications_calculations_translations_and_owner_corrections() {
         0,
     );
     write_article(&w, "# Arrival\nConfirmed 6 March [[report@2]].", 0);
+}
+
+#[test]
+fn repeating_the_article_after_reading_extra_evidence_is_a_no_op() {
+    let w = Workspace::new();
+    w.run(&["save", "report", "0"], "22 November", 0);
+    w.run(&["save", "memo", "0"], "No change to the agreement.", 0);
+    write_article(&w, FIRST, 0);
+
+    let keys = ["report", "memo"];
+    let args = ["article", "codex", "delivery", "report", "memo"];
+    for reply in ["UNCHANGED", FIRST] {
+        let (error, _, _) = simulate(&w, &args, &["report"], reply, 5, None);
+        assert!(error["message"].as_str().unwrap().contains("not opened"));
+    }
+    let result = from_sources(&w, &keys, FIRST, 0, None);
+    assert_eq!(result["changed"], false);
+    assert_eq!(result["revision"], 1);
+    assert!(result.get("warnings").is_none());
+    assert_eq!(
+        w.run(&["sources", "delivery"], "", 0)["inputs"],
+        json!([{"key":"report", "used":1, "current":1}])
+    );
+
+    // A real change still has to account for every selected source.
+    let edited = FIRST.replace("# Delivery", "# Edited");
+    let refusal = from_sources(&w, &keys, &edited, 5, None);
+    assert!(refusal["message"].as_str().unwrap().contains("Citations"));
+
+    w.run(&["save", "report", "1"], "30 November", 0);
+    let stale = from_sources(&w, &keys, FIRST, 0, None);
+    assert_eq!(stale["changed"], false);
+    assert!(stale["warnings"].as_array().unwrap().iter().any(|line| {
+        let s = line.as_str().unwrap();
+        s.contains("report@1") && s.contains("review")
+    }));
+    let saved = w.run(&["read", "delivery"], "", 0);
+    assert_eq!(saved["revision"], 1);
+    assert_eq!(saved["text"], FIRST);
+    assert_eq!(saved["stale_inputs"][0]["current"], 2);
 }
 
 #[test]

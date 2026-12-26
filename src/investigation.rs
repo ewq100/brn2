@@ -95,7 +95,7 @@ pub fn run(
 
     // Measure what BRN supplies, including the owner's message. Client
     // protocol envelopes, provider defaults and later reads are separate.
-    if chat && let Some(meta) = &mut details {
+    if let Some(meta) = &mut details {
         let policy = if agent.name == "codex" {
             codex::BASE.len() + codex::DEVELOPER.len()
         } else {
@@ -333,12 +333,14 @@ fn instructions(
     if !discovery && !article {
         prompt.push_str("A stale note relied on older evidence. For current facts read relevant newer_sources available in this selection. Distinguish the old account from what you can verify now. Say when a correction is outside the selection.\n");
     }
-    if scope.count() > scope::READ_LIMIT && explore_mode().is_some() {
+    if article && scope.count() > scope::READ_LIMIT {
+        prompt.push_str("Open all selected sources in batches.\n");
+    } else if scope.count() > scope::READ_LIMIT && explore_mode().is_some() {
         prompt.push_str("For focused questions locate the subject and follow relevant links and backlinks. Open only the evidence needed.\n");
     } else if scope.count() > scope::READ_LIMIT {
         prompt.push_str("For focused questions start with search to locate the subject. Follow relevant [[key]] references and backlinks one hop at a time, reading only the evidence needed.\n");
     }
-    if scope.count() > 1 {
+    if !article && scope.count() > 1 {
         prompt.push_str("Follow relevant sources to the original records and inspect listed pages when needed. A saved link or input shows what someone used. Check that the records actually identify the same person, object or event. Cite each step. If a connection is plausible but uncertain, give the conditional answer and name the assumption. If the assignment is missing or disputed, cite the gap and omit unrelated possibilities. Use a designated source for what it decides.\n");
     }
     let (has_pdf, long_pdf) = scope.pdf_access();

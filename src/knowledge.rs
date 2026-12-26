@@ -468,17 +468,19 @@ impl Article {
             ..
         } = self;
         let body = result["answer"].as_str().unwrap_or_default().trim();
-        if body != "UNCHANGED" {
-            // Only the local investigation log can establish what the model saw.
-            let mut inputs = Vec::new();
-            for source in &sources {
-                let observed = result["opened"]
-                    .as_array()
-                    .and_then(|items| items.iter().find(|i| i["key"] == *source))
-                    .and_then(|i| i["revision"].as_i64())
-                    .ok_or_else(|| invalid("Some selected sources were not opened."))?;
-                inputs.push((source.as_str(), observed));
-            }
+        // Only the local investigation log can establish what the model saw.
+        let mut inputs = Vec::new();
+        for source in &sources {
+            let observed = result["opened"]
+                .as_array()
+                .and_then(|items| items.iter().find(|i| i["key"] == *source))
+                .and_then(|i| i["revision"].as_i64())
+                .ok_or_else(|| invalid("Some selected sources were not opened."))?;
+            inputs.push((source.as_str(), observed));
+        }
+        // A review can confirm the saved text after reading extra evidence.
+        // Only a new revision needs to cite the proposed set of inputs.
+        if body != "UNCHANGED" && (base == 0 || previous != body) {
             let mut pages = Vec::new();
             for p in result["pages"].as_array().into_iter().flatten() {
                 let Some((source, _)) = inputs
@@ -504,33 +506,39 @@ impl Article {
             }
             validate(db, body, &cited, &pages)?;
             let uses_quote = cited.len() > inputs.len();
-            if previous != body {
-                let body = body.to_owned();
-                let details = result
-                    .get_mut("provenance")
-                    .filter(|p| p.is_object())
-                    .ok_or_else(|| invalid("Missing writing details."))?;
-                details["written_revision"] = json!(base.saturating_add(1));
-                if let Some(through) = through {
-                    details["evidence_through"] = json!(through);
-                }
-                if uses_quote {
-                    details["comparison"] = json!(quote);
-                }
-                return Ok(Some(Update {
-                    key,
-                    base,
-                    previous,
-                    body,
-                    sources: inputs.into_iter().map(|(k, r)| (k.to_owned(), r)).collect(),
-                    pages,
-                    details: details.clone(),
-                }));
+            let body = body.to_owned();
+            let details = result
+                .get_mut("provenance")
+                .filter(|p| p.is_object())
+                .ok_or_else(|| invalid("Missing writing details."))?;
+            details["written_revision"] = json!(base.saturating_add(1));
+            if let Some(through) = through {
+                details["evidence_through"] = json!(through);
             }
+            if uses_quote {
+                details["comparison"] = json!(quote);
+            }
+            return Ok(Some(Update {
+                key,
+                base,
+                previous,
+                body,
+                sources: inputs.into_iter().map(|(k, r)| (k.to_owned(), r)).collect(),
+                pages,
+                details: details.clone(),
+            }));
         }
         // No write means no transaction checked the target or its dependencies.
         // Report the saved article's actual state, even after a late edit.
-        result.as_object_mut().unwrap().remove("provenance");
+        // This turn reviewed the article. Its metrics belong to the response
+        // while the saved revision keeps its original writing details.
+        if let Some(meta) = result.as_object_mut().unwrap().remove("provenance") {
+            result["generation"] = json!({
+                "brn_input_bytes":meta["brn_input_bytes"],
+                "instructions_version":meta["instructions_version"],
+                "skill":{"version":meta["skill"]["version"]}
+            });
+        }
         let inputs = match db.read(&key, None) {
             Ok(note) if note.revision == base => note.inputs,
             Ok(_) => return Err(Failure::from(notes::Error::Stale(key))),

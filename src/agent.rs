@@ -24,7 +24,7 @@ pub struct Agent {
 impl Agent {
     fn defaults(name: &str) -> Result<Self, Failure> {
         let (name, model, effort) = match name {
-            "codex" => ("codex", "gpt-6.3-astra", "persistent"),
+            "codex" => ("codex", "gpt-6.3-astra", "low"),
             "kiro" => ("kiro", "claude-opus-5.5", "medium"),
             _ => return Err(usage()),
         };

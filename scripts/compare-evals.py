@@ -29,24 +29,48 @@ def passed(run):
     return {key for key, row in run["cases"].items() if row["status"] == "pass"}
 
 
+def article_skill(run):
+    versions = {r["skill_version"][:10] for r in run["cases"].values() if r.get("skill_version")}
+    return ", ".join(sorted(versions)) or "unknown"
+
+
 def failed_checks(checks):
     for name, value in checks.items():
-        if isinstance(value, dict):
+        if name == "value_diffs":
+            for field, reason in value.items():
+                yield f"{field} — {reason}"
+        elif name == "unverified_guide":
+            yield f"unverified guide {value}"
+        elif name in ("facts", "wrong_fields") and checks.get("value_diffs"):
+            continue
+        elif name == "citations" and checks.get("wrong_citations"):
+            continue
+        elif isinstance(value, dict):
             yield from failed_checks(value)
-        elif value is False or (isinstance(value, list) and value):
+        elif isinstance(value, list) and value:
+            yield f"{name.replace('_', ' ')} ({', '.join(value)})"
+        elif value is False:
             yield name.replace("_", " ")
 
 
-def changes(ids, failed_run):
+def reason(case):
+    checks = case.get("checks") or {}
+    if "blocked_by" in checks:
+        return f"blocked by {checks['blocked_by']}"
+    if case["status"] == "miss":
+        return ", ".join(failed_checks(checks)) or "miss"
+    return case["status"]
+
+
+def misses(label, ids, run, other=None):
+    print(f"\n{label} ({len(ids)})")
     for key in sorted(ids):
-        case = failed_run["cases"][key]
-        checks = case.get("checks") or {}
-        reason = case["status"]
-        if reason == "miss":
-            reason = ", ".join(failed_checks(checks)) or reason
-        elif "blocked_by" in checks:
-            reason = f"blocked by {checks['blocked_by']}"
-        yield f"{key} ({reason})"
+        detail = reason(run["cases"][key])
+        if other:
+            after = reason(other["cases"][key])
+            if detail != after:
+                detail += f" → {after}"
+        print(f"  {key}  {detail}")
 
 
 def compare(a, b):
@@ -64,6 +88,8 @@ def compare(a, b):
         print(f"{label:<19}{left:>20}{right:>20}")
 
     row(a["suite"], ("Baseline", "Candidate"))
+    if any(r["section"] == "writing" for r in a["cases"].values()):
+        row("Article skill", (article_skill(r) for r in (a, b)))
     row("Passed", (f"{r['passed']}/{r['scheduled']}" for r in (a, b)))
     for section in ("chat", "writing", "originals", "wiki", "both"):
         ids = {k for k, v in a["cases"].items() if v["section"] == section}
@@ -74,8 +100,9 @@ def compare(a, b):
     row("Turn time", (f"{r['usage']['elapsed_ms']/1000:.1f}s" for r in (a, b)))
     for key in ("calls", "tokens"):
         row(key.title(), (counter(r["usage"], key) for r in (a, b)))
-    print("\nGained ", ", ".join(changes(new - old, a)) or "none")
-    print("Lost   ", ", ".join(changes(old - new, b)) or "none")
+    misses("Gained", new - old, a)
+    misses("Lost", old - new, b)
+    misses("Missed in both", a["cases"].keys() - old - new, a, b)
 
 
 if __name__ == "__main__":

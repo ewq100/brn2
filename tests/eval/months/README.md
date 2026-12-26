@@ -8,7 +8,7 @@ the right bay for that shipment?”
 The full evaluation schedules **250 turns per client**. It asks whether
 BRN remembers what Leena told it, keeps her guides accurate and helps her
 answer questions later. These scores are separate from the
-[50-task benchmark](../README.md). **No live results have been recorded.**
+[50-task benchmark](../README.md).
 
 | Work | Turns |
 | --- | ---: |
@@ -20,6 +20,20 @@ answer questions later. These scores are separate from the
 Two starts are temporary. Each follow-up continues the actual preceding
 exchange, sometimes months later and after recovery into a different
 directory. The ten questions used for comparison each stand alone.
+
+## Astra baseline
+
+On 26 December 2026 at `ac0b74c96edf`, Codex ran each effort once with
+`gpt-6.3-astra`. These scores predate the revised article instructions.
+
+| Effort | Chat | Writing | Originals | Guide | Both | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low | 182/190 | 26/30 | 7/10 | 8/10 | 9/10 | 232/250 |
+| Medium | 181/190 | 23/30 | 7/10 | 6/10 | 7/10 | 224/250 |
+
+Low is the default. Seven of the eight points separating these runs
+came from one guide and its follow-up reads. Check the first miss in
+each chain before drawing conclusions about the model.
 
 ## Start with the 20-turn screen
 
@@ -43,13 +57,13 @@ Rehearse locally with `./check-knowledge --screen`. This checks the
 fixed sources for 13 questions and scripts the article tasks and three
 comparison reads. It uses no subscription and produces no model scores.
 
-For the first **live** baseline, keep BRN's instructions unchanged.
+To compare against the default, keep BRN's instructions unchanged.
 
 ```sh
-./check-knowledge --screen codex --model gpt-6.3-astra --effort medium
+./check-knowledge --screen codex --model gpt-6.3-astra --effort low
 ```
 
-Change one thing on the next run. For example, try a lower effort with
+Change one thing on the next run. For example, try medium effort with
 the same model. Keep the original result, even if it missed a case.
 Separate retrieval, memory and citation failures from formatting mistakes
 before changing instructions. If a weakness repeats on one model, try a
@@ -113,18 +127,30 @@ The first is the baseline. This command works offline.
 ```
 
 The comparison requires the same suite, archive fingerprint and case IDs.
-It shows score changes by section, newly passed and lost cases with the
-checks that failed, blocked turns, errors, time spent in client turns and
-usage. Parentheses after calls and tokens give the fraction of attempts
-with reported usage. Missing usage stays
+It shows the article skill fingerprint, score changes by section, newly
+passed and lost cases, misses shared by both runs, blocked turns, errors,
+time spent in client turns and usage. Parentheses after calls and tokens
+give the fraction of attempts with reported usage. Missing usage stays
 unknown. Fewer attempted turns can make a run look cheaper.
 
 Each report records the BRN revision, client, model, effort, start time
 and individual checks. When available, each turn includes BRN input size,
 instruction and article skill fingerprints, calls and tokens. The report
 omits prompts, answers, original records and raw provider messages.
-Inspect the first miss in a chain before counting the impact of its
-blocked follow-ups. A small difference on 20 turns warrants a repeat.
+New reports name fields with wrong citations and classify value differences
+such as case, spacing, punctuation or extra text. These all remain strict
+misses. Extra text can change the meaning, so inspect it before judging
+correctness. A read with an unverified guide points to the writing step
+to check. Blocked writes identify the expected and actual revisions.
+Older reports retain their original detail.
+
+To see the expected value and the first 100 characters of a differing
+value in your terminal, opt in on a focused run. This example spends one
+live turn. The JSON report still omits the values.
+
+```sh
+BRN_EVAL_SHOW_VALUES=1 ./check-knowledge --six-months codex archive-create
+```
 
 ## Can we trust what was saved?
 
