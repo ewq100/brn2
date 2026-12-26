@@ -14,7 +14,19 @@ fn browse_review_search_and_choose_agent_without_sending() {
     press(&mut app, &[Char('s')]);
     let sources = draw(&mut app, 90, 24);
     assert!(sources.contains("22 November") && sources.contains("30 November"));
-    press(&mut app, &[Esc, Char(' '), Down, Char(' '), Char('a'), Tab]);
+    press(
+        &mut app,
+        &[
+            Esc,
+            Char(' '),
+            Down,
+            Char(' '),
+            Char('a'),
+            F(1),
+            Down,
+            Enter,
+        ],
+    );
     let scope = draw(&mut app, 62, 18);
     assert!(scope.contains("Ask kiro") && scope.contains("Delivery") && scope.contains("Reply"));
     assert!(!scope.contains("Private"));

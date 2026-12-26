@@ -103,8 +103,16 @@ def exercise(binary, sample, root, package=None):
         # Keep a question in the composer while editing the imported text.
         # Waiting for the review screen before applying also catches input
         # routed to the wrong field by the installed terminal.
-        show(b"Q", b"Send")
+        show(b"Q", b"All notes")
         show(b"\x1b[200~Next?\x1b[201~", b"Next?")
+        # Tab twice reaches the agent picker. Cancelling and visiting My
+        # work with the mouse must leave the unsent question in place.
+        show(b"\t\t\r", b"Choose agent")
+        show(b"\x1b[200~no-such-client\x1b[201~", b"No matches")
+        show(b"\x1b", b"All notes")
+        show(b"\x1b[<0;32;1M\x1b[<0;32;1m", b"Resume question")
+        show(b"\x1b[<0;6;28M\x1b[<0;6;28m", b"Next?")
+        assert brn("chats")["conversations"] == []
         show(b"\x05", b"document")
         show(b"Plan one\r", b"passage")
         show(b"\r", b"Replacement")
@@ -154,9 +162,9 @@ def exercise(binary, sample, root, package=None):
         assert brn("changes")["last_check"] is None
         subprocess.run([binary, "save", "Bulletin", "0"], env=env, cwd=root,
                        input=b"Later edition", check=True, stdout=subprocess.PIPE, timeout=10)
-        show(b"\x1bOS", b"Bulletin")  # F4
+        show(b"\x1b[23~", b"Bulletin")  # F11
         assert [r["key"] for r in brn("changes")["items"]] == ["Bulletin"]
-        show(b"\x1bOS", b"caught up")
+        show(b"\x1b[23~", b"caught up")
         checkpoint = brn("changes")["last_check"]
         show(b"\x1b[17~", b"Bulletin")  # F6
         assert brn("changes")["last_check"]["id"] != checkpoint["id"]

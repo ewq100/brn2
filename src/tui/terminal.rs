@@ -26,6 +26,13 @@ impl App {
         let (hit, target) = self.target(event).unzip();
         let down = event.kind == ScrollDown;
         if matches!(event.kind, ScrollDown | ScrollUp) {
+            if matches!(target, Some(Target::AnswerBody))
+                || (self.inspecting_answer()
+                    && matches!(target, Some(Target::Citation(Some(_), ..))))
+            {
+                self.scroll_answer(down);
+                return Ok(None);
+            }
             if let Some(panel) = self.comparison.as_mut() {
                 scroll_key(&mut panel.scroll, if down { PageDown } else { PageUp }, 3);
                 return Ok(None);
@@ -84,19 +91,30 @@ impl App {
             && cfg!(target_os = "macos")
             && matches!(
                 target,
-                Some(Target::Editor(..) | Target::Work(work::Action::Focus(..)))
+                Some(
+                    Target::Editor(..)
+                        | Target::Work(work::Action::Focus(..))
+                        | Target::ResumeQuestion
+                )
             )
         {
+            let resume = matches!(target, Some(Target::ResumeQuestion));
             if let (Some(rect), Some(Target::Work(action))) = (hit, target) {
                 self.work_action(action, event.column - rect.x)?;
             }
             if let Some(text) = clipboard::paste() {
+                if resume {
+                    self.open_chat();
+                }
                 self.paste(&text);
             } else {
                 self.notice = "No clipboard text · try Cmd+V".into();
             }
         } else if event.kind == MouseEventKind::Down(MouseButton::Left) {
+            self.chat.focus = chat::Focus::Draft;
             match target {
+                Some(Target::Navigate(to)) => self.navigate(to)?,
+                Some(Target::Chat(command)) => self.chat_command(command)?,
                 Some(Target::Key(key)) => return Ok(Some(key.into())),
                 Some(Target::Catch(action)) => self.catch_action(action)?,
                 Some(Target::Work(action)) => {
@@ -126,14 +144,27 @@ impl App {
                     }
                 }
                 Some(Target::Citation(turn, index, words)) => {
+                    if turn.is_some() && self.inspecting_answer() {
+                        self.open_chat();
+                    }
                     self.citation(turn, index, words.as_deref())?
                 }
                 Some(Target::SuggestionReview(index)) => self.review_proposal(Some(index))?,
+                Some(Target::ResumeQuestion) => self.open_chat(),
+                Some(Target::ScrollAnswer(down)) => self.scroll_answer(down),
+                Some(Target::AnswerSources(index)) => self.answer_sources(index)?,
+                Some(Target::CopyAnswer(index)) => {
+                    self.notice = clipboard::copy(&self.chat.history.turns[index].answer);
+                }
                 Some(Target::Keep(index)) => self.keep_answer(index),
                 Some(Target::Words(index)) => self.keep_words(Some(index)),
                 Some(Target::Remembered(index)) => {
                     if let Some(source) = &self.chat.history.turns[index].memory {
-                        self.follow(self.opened_link(&source.key, source.revision)?)?;
+                        self.follow_source(
+                            self.opened_link(&source.key, source.revision)?,
+                            Some(index),
+                            None,
+                        )?;
                     }
                 }
                 Some(Target::Suggestion(text)) => {
@@ -299,6 +330,9 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
                                         | view::Target::WorkSource { .. }
                                         | view::Target::Citation(..)
                                         | view::Target::SuggestionReview(_)
+                                        | view::Target::AnswerBody
+                                        | view::Target::AnswerSources(_)
+                                        | view::Target::CopyAnswer(_)
                                         | view::Target::Keep(_)
                                         | view::Target::Words(_)
                                         | view::Target::Remembered(_)

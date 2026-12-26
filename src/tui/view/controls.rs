@@ -122,6 +122,16 @@ pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: Strin
         frame.render_widget(Line::from(format!(" {caption}").fg(color)), row(bar, 0));
         Rect::new(2, bar.y + 1, bar.width - 4, bar.height - 1)
     };
+    input_rows(frame, &mut app.targets, input, editor, true);
+}
+
+pub(super) fn input_rows(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    input: &crate::tui::Input,
+    editor: Rect,
+    focused: bool,
+) {
     let (rows, index, column) = input.visible(editor.width.into(), editor.height.into());
     let height = usize::from(editor.height);
     let top = index
@@ -132,10 +142,11 @@ pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: Strin
         let range = rows.get(top + usize::from(i)).cloned().unwrap_or(end..end);
         let rect = row(editor, i);
         frame.render_widget(Line::from(body(&input.text[range.clone()])), rect);
-        app.targets
-            .push((rect, Target::Editor(range.start, range.end)));
+        targets.push((rect, Target::Editor(range.start, range.end)));
     }
-    frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
+    if focused {
+        frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
+    }
 }
 
 fn article_buttons(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect) {
@@ -163,7 +174,7 @@ fn article_buttons(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, fo
     } else {
         format!("{verb} with {}", app.agent.name)
     };
-    shortcuts(frame, app, area, &[(Enter, &send), (Tab, "Agent"), back]);
+    shortcuts(frame, app, area, &[(Enter, &send), (F(1), "Agent"), back]);
     if mode == Prompt::Refresh {
         let mut actions = vec![(Char('o'), "Choose sources")];
         #[cfg(target_os = "macos")]
@@ -226,7 +237,12 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
         Prompt::SavedOn => ("Last saved on  ·  YYYY-MM-DD", vec![submit("Find"), cancel]),
         Prompt::Search | Prompt::Words => {
             let (title, switch) = if mode == Prompt::Search {
-                ("Exact phrase  ·  Blank lists all notes", "All words")
+                let caption = if app.page == Page::Chat {
+                    "Exact phrase"
+                } else {
+                    "Exact phrase  ·  Blank lists all notes"
+                };
+                (caption, "All words")
             } else {
                 (
                     "All words  ·  Any order",
@@ -260,7 +276,7 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
                     submit(verb),
                     control('o', "Evidence"),
                     pause,
-                    shortcut(Tab, "Agent"),
+                    shortcut(F(1), "Agent"),
                     control('n', "New line"),
                 ],
             )

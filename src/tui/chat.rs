@@ -19,7 +19,18 @@ struct SourceCheck {
     changed: Option<BTreeMap<String, (i64, notes::Relation)>>,
 }
 
+#[derive(Clone, Copy, PartialEq, Default)]
+pub(super) enum Focus {
+    #[default]
+    Draft,
+    Scope,
+    Agent,
+    History,
+    Submit,
+}
+
 pub(super) struct Chat {
+    pub focus: Focus,
     pub catchup: Option<catchup::CatchUp>,
     pub history: Conversation,
     pub draft: Input,
@@ -116,6 +127,7 @@ impl Chat {
 
     pub fn new(history: Conversation) -> Self {
         Self {
+            focus: Focus::Draft,
             catchup: None,
             history,
             draft: Input::default(),
@@ -229,16 +241,6 @@ impl Chat {
     pub fn remove_quote(&mut self) {
         if let Some(q) = self.quote.take() {
             self.draft.remove_suffix(&q.text);
-        }
-    }
-
-    pub fn history_action(&self) -> (&'static str, &'static str) {
-        if self.has_quote() {
-            ("Remove quote", "Remove quote from draft")
-        } else if self.draft.text.is_empty() {
-            ("Resume", "Resume · search saved questions and answers")
-        } else {
-            ("Recall", "Recall · quote an earlier answer in this scope")
         }
     }
 
@@ -417,6 +419,40 @@ impl App {
 
     pub(super) fn chat_key(&mut self, key: KeyEvent, width: u16) -> Result<(), Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        let focus = self.chat.focus;
+        self.chat.focus = Focus::Draft;
+        if matches!(key.code, Tab | BackTab) && self.pending.is_none() {
+            let controls = if self.first_note() {
+                &[Focus::Draft, Focus::Submit][..]
+            } else {
+                &[
+                    Focus::Draft,
+                    Focus::Scope,
+                    Focus::Agent,
+                    Focus::History,
+                    Focus::Submit,
+                ][..]
+            };
+            let current = controls.iter().position(|f| *f == focus).unwrap_or(0);
+            let step = if key.code == BackTab {
+                controls.len() - 1
+            } else {
+                1
+            };
+            self.chat.focus = controls[(current + step) % controls.len()];
+            return Ok(());
+        }
+        if focus != Focus::Draft && key.code == Esc {
+            return Ok(());
+        }
+        if key.code == Enter {
+            match focus {
+                Focus::Scope => return self.chat_command('o'),
+                Focus::Agent => return self.chat_command('A'),
+                Focus::History => return self.chat_command('t'),
+                Focus::Draft | Focus::Submit => {}
+            }
+        }
         if !ctrl && self.catch_key(key.code)? {
             return Ok(());
         }
@@ -427,7 +463,6 @@ impl App {
             F(n @ 4..=9) if self.chat.catchup.is_none() => {
                 self.chat_command(char::from(b'0' + n))?
             }
-            Tab if self.pending.is_none() => self.switch_agent()?,
             PageUp | PageDown => self
                 .chat
                 .scroll_by(key.code == PageDown, self.page_size.into()),
@@ -440,6 +475,29 @@ impl App {
         Ok(())
     }
 
+    fn open_chats(&mut self) -> Result<(), Failure> {
+        if self.pending.is_some() {
+            self.notice = "Stop or finish the active turn first.".into();
+            return Ok(());
+        }
+        if !self.chat.unsent.is_empty() && self.chat.draft.text.is_empty() {
+            self.notice = "Use Other draft first. Send or clear it.".into();
+            return Ok(());
+        }
+        let quote_in = (!self.chat.draft.text.is_empty()).then(|| self.chat.history.scope.clone());
+        let mut picker = Picker::notes(
+            Kind::Chats {
+                locations: vec![],
+                quote_in,
+                words: false,
+            },
+            vec![],
+        );
+        picker.refilter(&self.db)?;
+        self.picker = Some(picker);
+        Ok(())
+    }
+
     pub(super) fn chat_command(&mut self, c: char) -> Result<(), Failure> {
         if matches!(c, 'e' | 'z' | 'q' | 's' | 'f' | 'b') {
             self.chat.catchup = None;
@@ -447,10 +505,14 @@ impl App {
         let chat = &self.chat.history;
         match c {
             '1' if self.pending.is_none() => self.open_setup()?,
+            'A' if self.pending.is_none() => self.choose_agent()?,
+            'R' => self.open_chats()?,
             'K' => self.updates()?,
             'P' => self.manage_pins()?,
             'B' if chat.scope.keys().is_none() && self.pending.is_none() => self.show_memories()?,
             '3' => self.catch_key(F(3)).map(|_| ())?,
+            'M' => self.catch_action(catchup::Action::Mark)?,
+            '4' if self.chat.catchup.is_some() => self.catch_action(catchup::Action::Find)?,
             '4' => self.prompt(Prompt::Search),
             '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
             '8' if self.chat.catchup.is_none()
@@ -475,7 +537,6 @@ impl App {
                 }
             }
             '7' if self.chat.other_draft() => self.chat.cycle_draft(),
-            '7' => self.catch_action(catchup::Action::Find)?,
             '9' => self.catch_action(catchup::Action::Saves)?,
             '0' => self.catch_action(catchup::Action::Quote)?,
             'm' => self.open_work(None)?,
@@ -541,19 +602,7 @@ impl App {
                 self.notice = "Send or clear the draft first.".into();
             }
             'r' if self.chat.has_quote() => self.chat.remove_quote(),
-            'r' => {
-                let quote_in = (!self.chat.draft.text.is_empty()).then(|| chat.scope.clone());
-                let mut picker = Picker::notes(
-                    Kind::Chats {
-                        locations: vec![],
-                        quote_in,
-                        words: false,
-                    },
-                    vec![],
-                );
-                picker.refilter(&self.db)?;
-                self.picker = Some(picker);
-            }
+            'r' => self.open_chats()?,
             't' | 'd' => {
                 self.chat = Chat::new(Conversation {
                     scope: chat.scope.clone(),

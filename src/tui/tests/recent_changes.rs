@@ -5,7 +5,7 @@ fn a_busy_catch_up_jumps_to_new_notes_and_finds_a_frozen_change_without_losing_a
     let (_dir, mut app) = in_library();
     save(&mut app.db, "Port", 0, "Friday 23:10", &[]);
     app.open_chat();
-    press(&mut app, &[F(3), F(4), Esc]);
+    press(&mut app, &[F(3), F(11), Esc]);
     save(&mut app.db, "Port", 1, "Friday 22:40", &[]);
     for i in 0..50 {
         save(
@@ -38,7 +38,7 @@ fn a_busy_catch_up_jumps_to_new_notes_and_finds_a_frozen_change_without_losing_a
     press(&mut app, &[Esc, F(7), Esc, F(8)]);
     assert_eq!(app.chat.catchup.as_ref().unwrap().index, 0);
     assert!(draw(&mut app, 42, 10).contains("Find"));
-    press(&mut app, &[F(4)]);
+    press(&mut app, &[F(11)]);
     let next = &app.chat.catchup.as_ref().unwrap().report.items;
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].revision, 2);
@@ -104,9 +104,9 @@ fn compact_catch_up_works_by_keyboard_and_cannot_clear_a_different_scope() {
     let today = draw(&mut app, 42, 10);
     assert!(today.contains("Today"));
     assert!(!today.contains("Mark reviewed"));
-    press(&mut app, &[F(4), Right]);
+    press(&mut app, &[F(11), Right]);
     assert!(draw(&mut app, 42, 10).contains("Yesterday"));
-    press(&mut app, &[Left, Left, F(4)]);
+    press(&mut app, &[Left, Left, F(11)]);
     assert!(draw(&mut app, 42, 10).contains("You're caught up"));
     press(&mut app, &[F(6), Esc]);
     app.set_scope(notes::ChatScope::Notes(vec!["Agenda-0".into()]));
@@ -136,12 +136,17 @@ fn catch_up_lets_me_inspect_an_intermediate_save_even_after_a_restore() {
         &[("Schedule", 1)],
     );
     app.open_chat();
-    press(&mut app, &[F(3), F(4), Esc]);
+    press(&mut app, &[F(3), F(11), Esc]);
     save(&mut app.db, "Schedule", 1, "Provisional time", &[]);
     save(&mut app.db, "Schedule", 2, "Original start", &[]);
     press(&mut app, &[F(3)]);
     click_text(&mut app, "Check sources");
-    assert!(!draw(&mut app, 90, 22).contains("My work"));
+    draw(&mut app, 90, 22);
+    assert!(
+        !app.targets
+            .iter()
+            .any(|(_, target)| matches!(target, view::Target::Catch(catchup::Action::Work)))
+    );
     press(&mut app, &[Esc]);
     click_text(&mut app, "Schedule");
     assert!(draw(&mut app, 90, 22).contains("No visible text changes"));
@@ -163,7 +168,7 @@ fn a_catch_up_question_can_refer_to_the_visible_change_without_sending_the_old_t
     let (_dir, mut app) = in_library();
     save(&mut app.db, "Programme", 0, "Wording that was removed", &[]);
     app.open_chat();
-    press(&mut app, &[F(3), F(4), Esc]);
+    press(&mut app, &[F(3), F(11), Esc]);
     save(&mut app.db, "Programme", 1, "Current programme text", &[]);
     press(&mut app, &[F(3), Enter]);
     assert!(draw(&mut app, 90, 22).contains("Ask about Programme"));
@@ -210,7 +215,7 @@ fn another_window_reviewing_the_changes_never_marks_a_later_arrival_for_me() {
     save(&mut other, "Receipt", 1, "Correction", &[]);
     app.paste("Why?");
     assert!(app.check_work());
-    let err = app.handle(KeyEvent::from(F(4)), 90).unwrap_err();
+    let err = app.handle(KeyEvent::from(F(11)), 90).unwrap_err();
     assert_eq!(err.0, 3);
     press(&mut app, &[F(5)]);
     assert!(draw(&mut app, 90, 22).contains("Correction"));
@@ -230,7 +235,7 @@ fn quoting_a_change_is_an_explicit_editable_draft_and_never_opens_or_sends_anoth
         &[],
     );
     app.open_chat();
-    press(&mut app, &[F(3), F(4), Esc]);
+    press(&mut app, &[F(3), F(11), Esc]);
     save(
         &mut app.db,
         "Programme",

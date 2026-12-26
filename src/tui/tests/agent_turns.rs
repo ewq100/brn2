@@ -19,7 +19,7 @@ fn failed_question_reopens_for_the_original_notes_without_replacing_a_paused_dra
     assert_eq!(app.scope(), ["Other"]);
     press(&mut app, &[Char('a')]);
     assert_eq!(app.input.text, "Paused elsewhere");
-    press(&mut app, &[Esc, Down, Char('a'), Tab]);
+    press(&mut app, &[Esc, Down, Char('a'), F(1), Down, Enter]);
     assert_eq!(app.input.text, "Which day?\nCheck twice.");
     assert_eq!(app.agent.name, "kiro");
     assert!(app.pending.is_none());

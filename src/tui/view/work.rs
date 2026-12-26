@@ -145,11 +145,18 @@ pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, at: u16) -> 
 }
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
+    let board_open = app.work.history.is_none() && app.work.form.is_none();
+    let area = if board_open {
+        navigation::draw(frame, app, row(area, 0));
+        navigation::draft_strip(frame, app, area)
+    } else {
+        area
+    };
     let desk = &mut app.work;
     let targets = &mut app.targets;
     let compact = area.width < 68 || area.height < 16;
     let footer = row(area, area.height - 1);
-    let header = row(area, 0);
+    let header = row(area, u16::from(board_open));
     frame.render_widget(Block::default().bg(RAIL), header);
     frame.render_widget(Block::default().bg(RAIL), footer);
     let mut x = 1;
@@ -187,7 +194,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     frame.render_widget(
         Line::from(heading.fg(INK).bold()),
-        Rect::new(x, 0, area.width - x, 1),
+        Rect::new(x, header.y, area.width - x, 1),
     );
     if let Some(f) = form {
         button_row(frame, targets, header, area.width - 8)(" Save ", Target::Control('s'), MINT);
@@ -289,7 +296,7 @@ fn board(
     desk: &mut Desk,
     compact: bool,
 ) -> u16 {
-    let header = row(area, 0);
+    let header = row(area, 1);
     let footer = row(area, area.height - 1);
     let mut page_size = 1;
     let split = area.width >= 84 && area.height >= 15;
@@ -313,7 +320,7 @@ fn board(
         add("/ Find", Target::Key(Char('/')), SKY);
         add("+ Add", Target::Key(Char('n')), MINT);
     }
-    let tabs = row(area, if compact { 1 } else { 2 });
+    let tabs = row(area, 2);
     let mut x = 1;
     for (i, title) in ["Open", "Mine", "Waiting", "Review", "Closed"]
         .iter()

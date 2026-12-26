@@ -299,7 +299,7 @@ impl App {
         Ok(())
     }
 
-    fn leave_work(&mut self) -> Result<(), Failure> {
+    pub(super) fn leave_work(&mut self) -> Result<(), Failure> {
         self.work.depth = None;
         self.work.relate(None);
         self.work.history = None;
@@ -720,6 +720,9 @@ impl App {
         }
         match code {
             F(2) | Char('q') => return self.leave_work(),
+            Char('p') if ctrl && self.work.history.is_none() => {
+                self.picker = Some(Picker::work_actions(self));
+            }
             Esc | Backspace if self.work.history.is_some() => {
                 self.work.history = None;
                 self.work.scroll = 0;

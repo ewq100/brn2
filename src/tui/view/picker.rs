@@ -71,7 +71,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
 
 fn title<'a>(app: &App, picker: &'a Picker) -> &'a str {
     match &picker.kind {
+        Kind::Commands if app.in_work() => "My work actions",
         Kind::Commands => "Library actions",
+        Kind::Client => "Choose agent",
         Kind::ChatActions => "Conversation",
         Kind::Chats {
             quote_in: Some(_), ..
@@ -110,14 +112,15 @@ fn title<'a>(app: &App, picker: &'a Picker) -> &'a str {
         Kind::Matches(..) => "Past versions · read only",
         Kind::Sort => "Last saved in BRN",
         Kind::Evidence => "Toggle evidence",
-        Kind::Links(_) if app.in_work() => "Documents & evidence",
-        Kind::Links(_) if app.page == Page::Sources => "Compared versions",
-        Kind::Links(_) if app.page == Page::Chat => "Sources · newest first",
-        Kind::Links(_) if app.page == Page::Answer => "Opened notes",
-        Kind::Links(_) if app.reader_note().is_some_and(crate::notes::Note::is_email) => {
+        Kind::Links(_, Some(_)) => "Sources for this answer",
+        Kind::Links(..) if app.in_work() => "Documents & evidence",
+        Kind::Links(..) if app.page == Page::Sources => "Compared versions",
+        Kind::Links(..) if app.page == Page::Chat => "Sources · newest first",
+        Kind::Links(..) if app.page == Page::Answer => "Opened notes",
+        Kind::Links(..) if app.reader_note().is_some_and(crate::notes::Note::is_email) => {
             "Mail & links"
         }
-        Kind::Links(_) => "Links & backlinks",
+        Kind::Links(..) => "Links & backlinks",
         Kind::UsedBy(title, _) => title,
     }
 }
@@ -204,7 +207,7 @@ fn filter(frame: &mut Frame, picker: &Picker, targets: &mut Targets, inner: Rect
 }
 
 fn empty(frame: &mut Frame, app: &App, picker: &Picker, inner: Rect) {
-    if matches!(&picker.kind, Kind::Links(links) if links.is_empty()) {
+    if matches!(&picker.kind, Kind::Links(links, _) if links.is_empty()) {
         let (empty, help) = if app.reader_note().is_some_and(crate::notes::Note::is_email) {
             ("No linked messages yet", "Import a reply to see it here.")
         } else {
@@ -296,15 +299,17 @@ fn item(frame: &mut Frame, app: &App, picker: &Picker, index: usize, rect: Rect)
         frame.render_widget(Line::from(vec![icon.fg(SKY), name.fg(INK)]), rect);
         return;
     };
-    let hotkey = key_hint(*key, matches!(picker.kind, Kind::ChatActions));
+    let hotkey = key_hint(app, *key, matches!(picker.kind, Kind::ChatActions));
     let [title, right] = Layout::horizontal([Min(1), Length(hotkey.len() as u16 + 1)]).areas(rect);
     frame.render_widget(Line::from(vec![icon.fg(SKY), label(name).fg(INK)]), title);
     frame.render_widget(Line::from(hotkey.fg(SKY)).right_aligned(), right);
 }
 
-fn key_hint(key: char, chat: bool) -> String {
+fn key_hint(app: &App, key: char, chat: bool) -> String {
     match key {
+        'R' if chat && !app.chat.has_quote() => "^R".into(),
         'm' if chat => "F2".into(),
+        'M' if chat => "F11".into(),
         '0' if chat => "F10".into(),
         c if chat && c.is_ascii_uppercase() => String::new(),
         c if chat && c.is_ascii_digit() => format!("F{c}"),

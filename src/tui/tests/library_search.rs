@@ -68,7 +68,7 @@ fn mouse_can_find_inside_the_open_note_without_replacing_library_results() {
     app.paste("Friday");
     press(&mut app, &[Enter]);
     assert_eq!(app.keys.len(), 2);
-    click_at_size(&mut app, "Actions", 42, 10);
+    click_at_size(&mut app, "More", 42, 10);
     app.paste("Find here");
     click_at_size(&mut app, "Find here ·", 42, 10);
     app.paste("West gate");
@@ -285,7 +285,7 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
     assert_eq!(app.scroll, 3);
     click(&mut app, "· Order", left);
     assert_eq!(app.key(), Some("Order"));
-    click(&mut app, "Actions", left);
+    click(&mut app, "More", left);
     click(&mut app, "Capture a note", left);
     assert!(app.prompt == Some(Prompt::Capture));
 }
@@ -510,7 +510,7 @@ fn markdown_preview_and_small_panes_keep_plain_text_available() {
     assert!(screen.contains("An unmatched ** stays"));
     press(&mut app, &[Char('m'), Char('b')]);
     let screen = draw(&mut app, 80, 24);
-    assert!(raw.lines().all(|l| screen.contains(l)) && !screen.contains("Library"));
+    assert!(raw.lines().all(|l| screen.contains(l)) && !screen.contains("╭ Library"));
     for (width, height) in [(42, 10), (43, 11), (64, 16), (65, 17), (80, 24), (130, 36)] {
         press(&mut app, &[Char(':')]);
         assert!(draw(&mut app, width, height).contains("Library actions"));
@@ -544,13 +544,13 @@ fn narrow_library_actions_reach_the_writer_and_return_to_the_unsent_question() {
     save(&mut app.db, "Dock", 0, "Gate A", &[]);
     let click = |app: &mut App, label| click_at_size(app, label, 42, 10);
     app.paste("When should I leave?");
-    click(&mut app, "Browse");
-    click(&mut app, "Actions");
+    click(&mut app, "Library");
+    click(&mut app, "More");
     app.paste("write");
     click(&mut app, "Write a cited article");
     assert!(app.prompt == Some(Prompt::Article));
     click(&mut app, "Cancel");
-    click(&mut app, "Actions");
+    click(&mut app, "More");
     click(&mut app, "Ask BRN");
     assert!(app.page == Page::Chat);
     assert_eq!(app.chat.draft.text, "When should I leave?");

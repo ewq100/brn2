@@ -225,7 +225,7 @@ fn compose_edit_paste_and_resize_without_sending() {
     press(&mut app, &[Left, Backspace, Backspace, Char('B'), End]);
     control(&mut app, 'n');
     app.paste("Two\r\nThree");
-    press(&mut app, &[Tab]);
+    press(&mut app, &[F(1), Down, Enter]);
     assert_eq!(app.input.text, "AB?\nTwo\nThree");
     assert!(draw(&mut app, 42, 10).contains("Three"));
     let wide = draw(&mut app, 100, 24);
@@ -310,7 +310,8 @@ fn click_to_edit_and_choose_evidence_preserves_the_multiline_prompt() {
     app.paste("Please check\r\nnow");
     click_text(&mut app, "check");
     app.paste("also ");
-    click_text(&mut app, "Tab Agent");
+    click_text(&mut app, "F1 Agent");
+    click_text(&mut app, "kiro");
     click_text(&mut app, "^O Evidence");
     click_text(&mut app, "› Order");
     assert_eq!(app.scope(), ["Order", "Reply"]);

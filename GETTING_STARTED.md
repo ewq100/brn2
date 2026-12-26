@@ -52,7 +52,7 @@ With an agent connected, open **Port notice** and click **Quote change**
 to add the old and new lines to your question. Type “How much earlier
 is the last ferry?” Check the draft, then click **Send**. You can also
 remove the quote before sending. The client can read all current notes
-in **Library** scope. It gets earlier wording when you include it in
+in **All notes** scope. It gets earlier wording when you include it in
 your question.
 
 ## Install
@@ -91,11 +91,12 @@ library. The demo prints a command to reopen it when you quit. Launch
 
 Type or paste immediately. The other suggested questions fill in a draft.
 Sign in through the official Codex or Kiro client to send a question.
-**Tab** changes the client. **Enter** sends. The default **Library**
-scope allows that client
-to search and read all current notes and inspect PDF pages. **Ctrl+O**
-can limit access to one note or the notes marked in the library. Click
-**Library ▾** → **New project**, select **Programme** and **Port notice**,
+Click the agent name below the draft to choose a client. You can also
+press **Tab** twice from the draft and **Enter** to open the picker.
+**Esc** cancels. **Enter** in the draft sends. The default **All notes**
+scope lets that client search and read all current notes and inspect PDF
+pages. **Ctrl+O** limits access to a note or selection. Click
+**All notes ▾** → **New project**, select **Programme** and **Port notice**,
 then click **Next** and name it. Choose **Save and open**. A project
 remembers the list. Earlier chats keep their own lists. Choose **All
 library notes** to return to the whole library. A scope change starts fresh.
@@ -104,9 +105,11 @@ Try “When is the last ferry?”, “What was it before?” and “Could we do
 20:45?” Click a citation or use **Ctrl+L** and **Enter**. Try **Find here**
 to look for a word inside the source. If there’s a **Newest** button you
 can compare a later version. **Esc** goes back one step at a time to the
-conversation. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
+conversation. At 120 columns or wider, keep the answer beside its evidence
+and click **Compare** to check changes. Click **Resume question** to
+continue typing. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
 
-**History on** saves completed exchanges locally. Click **Resume** and
+With **Saved** on, BRN keeps completed exchanges locally. Click **Chats** and
 type words from an old answer. If you remember separate clues, choose
 **All words**. Choose a match, inspect its sources or ask
 “Is that still true?” Click **Latest** to return to the end of the chat.
@@ -120,23 +123,24 @@ Document changes still need your approval. **Ctrl+C** quits.
 
 Try sending “I like a quiet carriage on longer trips. Which train should
 I take?” If BRN remembers your preference, click **Remembered** below the
-answer to see exactly what it saved. Open **Actions → Memories** to see
+answer to see exactly what it saved. Open **More → Memories** to see
 your words and their origin or choose **Forget** to withdraw a fact.
 BRN skips the memory and linked answers when sending context to an agent.
 The earlier chat and note history remain available locally. **Temporary** keeps
 new statements out of memory. For an important decision, you can always
 save the wording yourself.
 
-Type “I prefer the train to Riga.” Click **Save as note** beside
-**Send**. Name it “Riga travel”, check the wording and click **Save**.
+Type “I prefer the train to Riga.” Click **Save as note** above
+the draft or press **F9**. Name it “Riga travel”, check the wording
+and click **Save**.
 Choose **Save & pin** to remind the agent about this note by name
-on future Library questions. Manage pins in **Actions → Pinned notes**.
+on future Library questions. Manage pins in **More → Pinned notes**.
 This works offline. Your draft stays in the question box. You can also
 click **Save my words** above a message you’ve already sent.
 
-In a new **Library** chat, ask “How do I like to get to Riga?”
+In a new **All notes** chat, ask “How do I like to get to Riga?”
 The note is searchable there. An existing project keeps its original
-list until you change it. To correct the note, click **Browse**, then
+list until you change it. To correct the note, click **Library**, then
 **Edit**, change the text and click **Save**. **History** keeps the
 previous wording. Press **u** to undo the last saved edit.
 
@@ -207,7 +211,7 @@ the order below.
    attachments. Check the full names and versions in the prompt before
    sending. **Ctrl+O** changes the selection.
 4. Optionally sign in to the official Codex or Kiro CLI. Press **a**,
-   use **Tab** to select a client and ask “Which date was requested, which
+   use **F1** to select a client and ask “Which date was requested, which
    was confirmed, and what are the vehicle and gate?” Press **Enter** to
    send. Expect 15 November, 22 November, Ferry and gate 7. Check the
    revisions and pages in the answer. Press **l** to browse the notes the
@@ -218,7 +222,7 @@ the order below.
    sources. Here **v** shows the pages from the revisions used for the article.
    Treat model output as a draft and verify decisions and totals.
 6. Press **Esc** on the response to return to the saved article. Press
-   **F** to see what the reviewer will receive. Use **Tab** to switch
+   **F** to see what the reviewer will receive. Use **F1** to switch
    clients and **Enter** to check. The check compares the article with
    its original sources and leaves it unchanged. An incomplete check
    tells you which note or image the reviewer skipped.
@@ -233,7 +237,7 @@ the order below.
    lines, then choose **Apply** or **Discard**. If BRN opens another
    summary first, update that one and come back to this article.
 
-Click the model above the question or choose **Actions → Setup**.
+From Ask, press **F1** or choose **More → Setup**.
 You can see which clients and PDF tools BRN found on this Mac.
 Click Codex or Kiro before editing. Click **Effort** to pick a level.
 You can also replace the model ID and effort, keeping a space between
@@ -249,7 +253,7 @@ right-click to paste. You can edit the text before sending.
 While the agent works, **Esc** returns to the library and **g** opens the
 result. If a request fails, check `brn2 doctor`. After a failure or stop,
 keep the same notes selected and click **Edit request** on the response.
-Edit your question or article instructions, switch clients with **Tab**
+Edit your question or article instructions, switch clients with **F1**
 if needed, then press **Enter** to try again.
 
 Press **c** to capture your own note and **Ctrl+S** to save. **:** lists

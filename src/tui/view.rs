@@ -1,9 +1,12 @@
 use super::{App, Kind, Outcome, Page, Prompt, search};
 use ratatui::{
     Frame,
-    crossterm::event::KeyCode::{self, *},
+    crossterm::{
+        event::KeyCode::{self, *},
+        style::Colored,
+    },
     layout::{Constraint::*, Layout, Margin, Rect},
-    style::{Color, Stylize},
+    style::{Color, Modifier, Stylize},
     text::{Line, Span, Text},
     widgets::{Block, Paragraph, Wrap},
 };
@@ -11,6 +14,9 @@ mod catchup;
 mod chat;
 mod controls;
 mod evidence;
+mod inspector;
+pub(super) use inspector::Answer;
+mod navigation;
 mod picker;
 mod reader;
 mod reading;
@@ -26,40 +32,43 @@ use controls::{Targets, button, button_row};
 pub(super) use evidence::confirmation;
 pub(super) use evidence::sources;
 
-const PAPER: Color = Color::Indexed(233);
-const RAIL: Color = Color::Indexed(235);
-const FOCUS: Color = Color::Indexed(23);
-const INK: Color = Color::Indexed(255);
-const MUTED: Color = Color::Indexed(146);
-const MINT: Color = Color::Indexed(121);
-const GOLD: Color = Color::Indexed(222);
-const SKY: Color = Color::Indexed(80);
-const LILAC: Color = Color::Indexed(183);
-const EDGE: Color = Color::Indexed(60);
-const ROSE: Color = Color::Indexed(210);
-const WARM: Color = Color::Indexed(236);
+const PAPER: Color = Color::Rgb(14, 26, 39);
+const RAIL: Color = Color::Rgb(23, 42, 61);
+const FOCUS: Color = Color::Rgb(26, 72, 81);
+const INK: Color = Color::Rgb(233, 241, 250);
+const MUTED: Color = Color::Rgb(164, 187, 207);
+const MINT: Color = Color::Rgb(127, 231, 207);
+const GOLD: Color = Color::Rgb(248, 204, 124);
+const SKY: Color = Color::Rgb(132, 215, 249);
+const LILAC: Color = Color::Rgb(192, 186, 253);
+const EDGE: Color = Color::Rgb(64, 93, 118);
+const ROSE: Color = Color::Rgb(255, 150, 139);
+const WARM: Color = Color::Rgb(65, 53, 38);
 
 // Keep a single set of semantic colours for the document, overlays and cached diffs.
-fn light(color: Color) -> Color {
-    Color::Indexed(match color {
-        PAPER => 231,
-        RAIL => 254,
-        FOCUS => 159,
-        INK => 234,
-        MUTED => 60,
-        MINT => 29,
-        GOLD => 94,
-        SKY => 30,
-        LILAC => 90,
-        EDGE => 146,
-        ROSE => 124,
-        WARM => 230,
+fn indexed(color: Color, light: bool) -> Color {
+    let (dark, bright) = match color {
+        PAPER => (233, 231),
+        RAIL => (235, 254),
+        FOCUS => (23, 159),
+        INK => (255, 234),
+        MUTED => (146, 60),
+        MINT => (116, 23),
+        GOLD => (222, 94),
+        SKY => (117, 24),
+        LILAC => (183, 90),
+        EDGE => (60, 146),
+        ROSE => (210, 124),
+        WARM => (236, 230),
         _ => return color,
-    })
+    };
+    Color::Indexed(if light { bright } else { dark })
 }
 
 #[derive(Clone)]
 pub(super) enum Target {
+    Navigate(super::navigation::Destination),
+    Chat(char),
     Catch(super::catchup::Action),
     Work(super::work::Action),
     WorkSource { entry: Option<usize>, proof: bool },
@@ -68,6 +77,11 @@ pub(super) enum Target {
     Citation(Option<usize>, usize, Option<Box<str>>),
     SuggestionReview(usize),
     Keep(usize),
+    CopyAnswer(usize),
+    AnswerSources(usize),
+    AnswerBody,
+    ScrollAnswer(bool),
+    ResumeQuestion,
     Words(usize),
     Remembered(usize),
     Control(char),
@@ -171,18 +185,21 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
+    let content = inspector::layout(frame, app, area);
     if matches!(app.prompt, Some(Prompt::Agent(_))) {
         setup::draw(frame, app, area);
     } else if let Some(Prompt::Write(mode)) = app.prompt {
         controls::writing(frame, app, area, mode);
     } else if app.comparison.is_some() {
-        catchup::draw_comparison(frame, app, area);
+        catchup::draw_comparison(frame, app, content);
     } else if app.in_work() {
         work::draw(frame, app, area);
     } else if app.review.is_some() {
-        review::draw(frame, app, area);
+        review::draw(frame, app, content);
     } else if app.page == Page::Chat {
         chat::draw(frame, app, area);
+    } else if content != area {
+        inspector::source(frame, app, content);
     } else {
         library(frame, app, area);
     }
@@ -193,15 +210,29 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         }
         picker::draw(frame, app, area);
     }
-    if app.light {
+    // Crossterm strips colour escapes under NO_COLOR. Preserve the active
+    // destination, keyboard focus and list selection with inverse video.
+    if Colored::ansi_color_disabled_memoized() {
+        for cell in &mut frame.buffer_mut().content {
+            if matches!(cell.bg, MINT | SKY | GOLD | FOCUS | ROSE) {
+                cell.modifier.insert(Modifier::REVERSED);
+            }
+        }
+    } else if app.light || app.indexed {
         for cell in frame.buffer_mut().content.iter_mut() {
-            cell.fg = light(cell.fg);
-            cell.bg = light(cell.bg);
+            cell.fg = indexed(cell.fg, app.light);
+            cell.bg = indexed(cell.bg, app.light);
         }
     }
 }
 
 fn library(frame: &mut Frame, app: &mut App, area: Rect) {
+    let top = app.prompt.is_none() && app.work.depth.is_none();
+    let area = if top {
+        navigation::draft_strip(frame, app, area)
+    } else {
+        area
+    };
     let compact = area.height < 17;
     let size = if app.prompt.is_some() {
         let min = if matches!(app.prompt, Some(Prompt::Ask | Prompt::Capture)) && !compact {
@@ -218,14 +249,25 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
             .div_ceil((area.width - 4).into())
             .clamp(1, 3) as u16
     };
+    let status = !top
+        || app.pending.is_some()
+        || app.inbox_changed
+        || app.response.is_some()
+        || !app.draft.text.is_empty()
+        || !app.marked.is_empty();
     let [header, center, bar, footer] = Layout::vertical([
-        Length(1),
-        Min(6),
-        Length(size.min(area.height - 8)),
+        Length(u16::from(top) + u16::from(status)),
+        Min(5),
+        Length(size.min(area.height - 7 - u16::from(top && status))),
         Length(1),
     ])
     .areas(area);
-    header_line(frame, app, header);
+    if top {
+        navigation::draw(frame, app, row(header, 0));
+    }
+    if status {
+        status_line(frame, app, row(header, u16::from(top)), top);
+    }
     let hide = app.prompt.is_some_and(Prompt::panel)
         || app.page == Page::Linked
         || !app.sidebar
@@ -243,15 +285,17 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 pub(super) fn highlight(frame: &mut Frame, app: &App, drag: &super::clipboard::Drag) {
-    let (fg, bg) = if app.light {
-        (light(PAPER), light(SKY))
+    let (fg, bg) = if app.light || app.indexed {
+        (indexed(PAPER, app.light), indexed(SKY, app.light))
     } else {
         (PAPER, SKY)
     };
-    drag.highlight(
-        frame.buffer_mut(),
-        ratatui::style::Style::new().fg(fg).bg(bg),
-    );
+    let style = if Colored::ansi_color_disabled_memoized() {
+        ratatui::style::Style::new().reversed()
+    } else {
+        ratatui::style::Style::new().fg(fg).bg(bg)
+    };
+    drag.highlight(frame.buffer_mut(), style);
 }
 
 fn outcome_label(outcome: Outcome) -> (&'static str, Color) {
@@ -270,15 +314,7 @@ fn brand(app: &App) -> Span<'static> {
     }
 }
 
-fn actions_label(width: u16) -> &'static str {
-    if width < 68 {
-        " Actions "
-    } else {
-        " ^P Actions "
-    }
-}
-
-fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
+fn status_line(frame: &mut Frame, app: &mut App, area: Rect, top: bool) {
     let running = app.pending.is_some();
     let elapsed = app.started.elapsed();
 
@@ -321,27 +357,21 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if !app.marked.is_empty() {
         (format!("◆ {} marked", app.marked.len()), MINT, None)
     } else {
-        (
-            "● Local".to_owned(),
-            MINT,
-            can_act.then_some(('W', " My work ", SKY)),
-        )
+        ("● Local".to_owned(), MINT, None)
     };
-    let actions = if app.prompt.is_none() && app.work.depth.is_none() {
-        actions_label(area.width)
-    } else {
-        ""
-    };
-    let [left, right, button, menu] = Layout::horizontal([
+    let [left, right, button] = Layout::horizontal([
         Min(1),
         Length(Span::raw(&state).width() as u16 + 2),
         Length(action.map_or(0, |(_, text, _)| text.len() as u16 + 1)),
-        Length(actions.len() as u16),
     ])
     .areas(area);
     frame.render_widget(Block::default().bg(RAIL), area);
-    let mut title = Line::from(brand(app));
-    if left.width >= 18 {
+    let mut title = if top {
+        Line::default()
+    } else {
+        Line::from(brand(app))
+    };
+    if !top && left.width >= 18 {
         let name = app.dir.file_name().unwrap_or_default().to_string_lossy();
         title.push_span("  /  ".fg(EDGE));
         title.push_span(key_label(&name, left.width, 13).fg(INK).bold());
@@ -357,10 +387,6 @@ fn header_line(frame: &mut Frame, app: &mut App, area: Rect) {
     if let Some((key, caption, ink)) = action {
         frame.render_widget(Line::from(caption.fg(PAPER).bg(ink).bold()), button);
         app.targets.push((button, Target::Key(Char(key))));
-    }
-    if !actions.is_empty() {
-        frame.render_widget(Line::from(actions.fg(LILAC).bold()), menu);
-        app.targets.push((menu, Target::Control('p')));
     }
 }
 

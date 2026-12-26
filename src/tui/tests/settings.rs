@@ -101,7 +101,7 @@ fn setup_from_a_question_keeps_the_draft_and_changes_effort_only_on_save() {
     press(&mut app, &[Esc]);
     assert_eq!(app.chat.draft.text, "When does it leave?");
     assert_eq!(app.agent.effort, "low");
-    click_text(&mut app, "Actions");
+    click_text(&mut app, "More");
     app.paste("setup");
     press(&mut app, &[Enter, Tab, F(4)]);
     app.paste("high");

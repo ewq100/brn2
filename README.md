@@ -59,7 +59,10 @@ fill the prompt. **Enter** sends your draft to the displayed client. By default 
 can **search and read all current notes and inspect PDF pages** in this
 library. **Ctrl+O** narrows the scope to a project, a note or the notes you marked.
 A change of scope starts a fresh conversation. The typed draft stays visible.
-Click **Browse** or press **Esc** to open the notes themselves.
+Use **Ask**, **Catch up**, **My work** and **Library** across the top
+to move around. Ask and Catch up share a composer. In Library and My work,
+click **Resume question** to return to your draft, or use the top row
+on short screens. **Esc** from Ask also opens Library.
 
 Try “What’s happening?”, “When is the last ferry at North Pier?”, “What was
 it before?” and “Could we do 20:45?” Check that the calculation distinguishes
@@ -70,14 +73,15 @@ to return, then type another question.
 | In a conversation | Action |
 | --- | --- |
 | Enter / Ctrl+N | Send / insert a line break. A paste never sends. |
-| Tab | Switch between Codex and Kiro. The next send includes recent chat context. |
+| Tab / Shift+Tab | Move between the draft, scope, agent, history mode and send button. Enter selects. Esc returns to typing. |
+| F1 | Open Setup. To switch between Codex and Kiro, click the agent below the draft. The next send includes recent chat context. |
 | Ctrl+O | Choose Library, a project, a single note or the current marks. |
-| Ctrl+P | Open **Actions** in the conversation or library, including capture and import. |
+| Ctrl+P | Search **More** for commands in the current view. |
 | Ctrl+E | Edit a document in this scope. Use End to reach the end of the question line. |
 | Ctrl+Q | Review a suggested edit or task. Choose one if there are several. |
 | F2 | Open My work. Press again to return to the same draft. |
 | F3 | Open Catch up for the library. Press again to return to the same draft. |
-| F4 | Find a passage in this chat’s notes. In Catch up F4 marks the list reviewed. |
+| F4 | Find a passage in this chat’s notes. In Catch up, find a change. |
 | F5 | Keep the latest or selected answer as a cited article. In Catch up F5 refreshes the list. |
 | Ctrl+Z | Review undo of the last edit made in this conversation. |
 | Ctrl+L | Show revisions opened across this conversation, newest turn first. Includes wrapped citations. |
@@ -89,7 +93,7 @@ to return, then type another question.
 | Esc / Q | Go to the library / return from the library with your draft intact. |
 | Ctrl+C | Quit. Repeat to discard an unsent question. |
 
-While typing, click **Find in notes** or use **Actions** to look something
+While typing, click **Find** or use **More** to look something
 up locally. Search for a phrase or click **All words** to find clues in
 any order. A blank search lists the notes in scope. Click the preview
 to read that exact version. **Esc** returns to the unsent draft.
@@ -99,7 +103,7 @@ the selected match. This replaces any previous quote, keeps the same
 project and leaves evidence marks alone. The client can check the current
 note when you send the question. Use **Compare** for an earlier version.
 
-**History on** stores completed questions, answers, model settings, warnings
+**Saved** stores completed questions, answers, model settings, warnings
 and evidence references in this library, including suggestions. A temporary chat lives only in
 memory until replaced or you quit. Both modes use the selected provider,
 whose retention and billing rules still apply. Opening BRN, inspecting a
@@ -114,21 +118,26 @@ Ask for the exact wording to see a short quotation. Click its citation,
 including either part of a fully visible wrapped citation. BRN opens
 the recorded revision and highlights matching words. For repeated
 citations it uses the visible quote next to the one you clicked.
-**Sources** opens that revision without picking between quotes.
+At 120 columns and 14 rows or more, the answer stays beside the source,
+version comparison or suggested edit. Smaller terminals use the full screen.
+**Resume question** returns to the composer with the cursor where you left it.
+
+**Sources** below a reply lists its cited and opened notes. **Copy** takes
+just that answer as Markdown on Mac. **Ctrl+L** opens the conversation’s
+sources, or the selected exchange when you return to a search hit.
 You can also **Find here** (`/`) and use
 **Next** or **Prev**. **Newest** opens a later revision separately.
 **Esc** goes back one step, keeping your position and question.
 
-Click **Resume** and type a few words from a question or answer. For
+Click **Chats** and type a few words from a question or answer. For
 separate clues, type two or more words and click **All words** (**F4**).
-One clue can be in the question and another in its answer. The same
-search works in **Recall**. Choose a
+One clue can be in the question and another in its answer. Choose a
 match to return to that exchange in its original scope. **Copy**, **Sources**
 and inspected pages now refer to that answer. Your next question includes
 excerpts of the selected exchange, even in a long conversation. Click
 **Latest** to clear that focus and keep your draft. Searching stays local.
 
-Already typing? **Resume** becomes **Recall**. Choose an earlier exchange
+Already typing? Open **Chats** and choose an earlier exchange
 to add an editable quote below your question. Only saved conversations
 with the same scope appear, including the same project name and note list.
 Adding a new quote replaces the previous intact one. **Remove quote**
@@ -187,7 +196,7 @@ selection. Browsing a link or changing the library cursor never adds access.
 
 ### Save a project
 
-Click **Library ▾** or press **Ctrl+O**. Choose **New project**, click
+Click **All notes ▾** or press **Ctrl+O**. Choose **New project**, click
 notes to include them, then **Next**, give it a name and **Save and open**.
 You can type to filter the list. **Enter** toggles a note and **F5**
 continues. Any marks in the library start checked and stay unchanged.
@@ -212,7 +221,7 @@ brn2 project forget "North Pier"
 
 ### Automatic memory
 
-In a saved **Library** chat, try “I prefer window seats on long trips.
+In a saved **All notes** chat, try “I prefer window seats on long trips.
 Which seats are available?” The agent can pick one lasting preference,
 personal fact or settled decision while answering. BRN checks that the
 sentence comes from your current message and saves it with the completed
@@ -220,12 +229,12 @@ chat. The **Remembered** line opens the exact version. No line means
 there was no automatic save. There is no second agent run or background
 scan of past conversations.
 
-- **Actions → Memories** lists active memories with your words, the chat
+- **More → Memories** lists active memories with your words, the chat
   number and the turn. Filter the list, then click a result to read it.
   **Esc** returns to your draft.
 - To correct a preference, state the new rule. The agent must open the
   existing memory and reuse its topic. BRN checks the revision again
-  before saving. For direct control, edit the note in **Browse**. It then
+  before saving. For direct control, edit the note in **Library**. It then
   becomes a regular searchable note and automatic updates stop.
 - **Forget** withdraws the fact and removes its pin. BRN leaves that
   memory out of agent searches, opening summaries and resumed chats. It
@@ -249,7 +258,7 @@ controls below for anything essential.
 ### Remember something in your own words
 
 Type a decision or preference, for example “For trips to Riga I prefer
-the train.” Click **Save as note** beside **Send** (**F9**) to keep
+the train.” Click **Save as note** above the draft (**F9**) to keep
 it without sending. To keep something you already wrote, click **Save
 my words** above that message. **F8** uses the latest or selected message.
 Name the note on line one, check the text below, then choose **Save**.
@@ -268,7 +277,7 @@ answer. A pin cannot guarantee the agent will use it.
 
 - Click **Pin** or **Unpin** in a note, or press `*`. A star marks a
   pinned note. Editing the note updates what the next question can see.
-- Choose **Actions → Pinned notes** to manage up to 12 pins, enough to
+- Choose **More → Pinned notes** to manage up to 12 pins, enough to
   open together in one read. **Save** commits the list, even when empty.
   Removing a pin keeps the note searchable and leaves its history intact.
 - A Library question can include the names even in a temporary chat.
@@ -357,8 +366,8 @@ over 8 KiB, select and copy just the lines you need.
 | Select, inspect, return | With an empty prompt use ↑ or ↓ and Enter. Esc goes back. |
 | Browse days or adjacent changes | ← or → with an empty prompt. |
 | Scroll with a draft | Page Up or Page Down. |
-| Mark the New list, refresh, undo review | F4, F5, F6. |
-| Find a change or jump between updates and new notes | F7, F8 in the list. |
+| Mark the New list, refresh, undo review | F11, F5, F6. |
+| Find a change or jump between updates and new notes | F4, F8 in the list. |
 | Read the older version, the displayed version or all saves | F7, F8, F9 in the comparison. |
 | See what depends on this source | Ctrl+L in the comparison. |
 | Add or remove a quote | F10 in the comparison. |
@@ -498,7 +507,7 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | h | Toggle history. Use [ for older revisions and ] for newer ones. |
 | l | Browse links, recorded sources and backlinks, or the notes opened for an answer. Type to filter, Enter to follow and Esc to return one step. |
 | L | Used by. See the current notes and tasks that rely on this source. |
-| Ctrl+F | Find in the open note or linked revision. In a note, **f** or **Actions → Find here** works too. Use `[` and `]` to move between matches. |
+| Ctrl+F | Find in the open note or linked revision. In a note, **f** or **More → Find here** works too. Use `[` and `]` to move between matches. |
 | / in History | **Find here**. Use `,` and `.` for matches and `[` and `]` for versions. |
 | N | Compare a linked revision with the newest copy. Esc returns to the older one. |
 | b, m | Toggle the sidebar or switch between styled Markdown and raw text. |
@@ -519,9 +528,9 @@ discard a draft. Quitting with an unsaved capture also takes two presses.
 | K | Review updates across the library, starting with notes whose sources are ready. |
 | S, D | Apply or discard a proposed article update. |
 | F1 or A | Open Setup. Check local clients and PDF tools, change the model and pick an effort. |
-| F | Preview a fact check for the displayed article revision. Tab chooses the reviewer. Enter sends. |
+| F | Preview a fact check for the displayed article revision. F1 opens the reviewer picker. Enter sends. |
 | d | See who wrote the article, the BRN version and its writing instructions. Works in history too. |
-| Tab | Switch Codex and Kiro in the agent prompt. Enter sends. |
+| F1 in a prompt | Choose Codex or Kiro. Enter in the prompt sends. |
 | Ctrl+O | Add or remove evidence while composing. Keep at least one note selected. |
 | Ctrl+A, Ctrl+E | Move to the start or end of the line in library prompts and the passage editor. |
 | Ctrl+U, Ctrl+K, Ctrl+W | Erase to the start of the line, to the end or back one word. |
@@ -544,7 +553,7 @@ While the agent works, BRN counts distinct notes and PDF page images
 opened through its tools. Press **Esc** to browse the library, **g** to
 return or **x** to stop. After a failure or stop, select the same notes
 and choose **E Edit request** on the response. You can also press **a**
-or use **w** with the same article name. **Tab** changes the client.
+or use **w** with the same article name. **F1** opens the agent picker.
 Review the evidence, then press **Enter** or click **Send** to retry.
 
 Library Ask, Write and Check each start an independent turn. To try
@@ -554,7 +563,7 @@ for what the provider receives. Use **a** for questions without saving.
 
 ### Update an article
 
-From a Library chat, choose **Actions → Review updates**. In the library,
+From a Library chat, choose **More → Review updates**. In the library,
 click **Updates** or press **K**. The first rows show what changed, such
 as “Guide · Port v1 → v2”. “Flyer · after Guide” means the guide needs
 review first. Select a row to compare the changes locally. A task opens
@@ -576,7 +585,7 @@ up reviewed leaves these reminders in place.
 When a source changes, open the article in the library and click
 **Update article**. BRN lists exactly which revisions the writer can read.
 Unrelated marks stay out. If a source itself needs review, BRN takes you
-there first. Use **Tab** to change the writer and **Preview** to send.
+there first. Use **F1** to choose the writer and **Preview** to send.
 
 If a new record supersedes an old one, click **Choose sources** or
 press **o** on the article. The existing sources are checked. Click a
@@ -1074,8 +1083,8 @@ cargo run -q --frozen -- --data-dir "$work" sources Status
 
 ### Choose the model and effort
 
-Click the model above the question, choose **Actions → Setup** or press
-**F1**. In the Library, **A** opens the same screen. Setup checks for both
+From Ask, choose **More → Setup** or press **F1**. In the Library,
+**A** opens the same screen. Setup checks for both
 clients and the local PDF tools. It never signs in or sends your question.
 Click the other client or press **Tab** before editing. Use **Effort** (F4)
 to choose a level, or edit the model ID and effort together, separated by a
@@ -1286,7 +1295,7 @@ offline and what still needs testing with each client.
 
 Press **Esc** after a saved answer to return to the article. Press **F**
 on the article, its Sources view or a revision in History. Check the
-reviewer and the original source list. **Tab** switches reviewers.
+reviewer and the original source list. **F1** opens the reviewer picker.
 **Enter** starts a fresh, read-only turn. **Esc** cancels before sending.
 Each check uses the chosen account and may consume quota. Nothing runs
 automatically when you save.

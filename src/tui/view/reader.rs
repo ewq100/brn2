@@ -19,7 +19,8 @@ CATCH UP IN CHAT
 F3              See changes · F3 again returns
 ↑ ↓   Enter     Choose and inspect with an empty prompt
 ← →             Switch day or move between changes
-F4 / F5 / F6    Mark reviewed, refresh or undo a review
+F4 / F5 / F6    Find, refresh or undo a review
+F11             Mark the New list reviewed
 F7 / F8 / F9    Find, jump between groups or browse saves
 F10             Quote changed lines in the draft
 
@@ -88,7 +89,8 @@ Ctrl N          New line in agent prompt
 Ctrl A / E      Line start / end
 Ctrl U / K      Erase to line start / end
 Ctrl W          Delete previous word
-Tab             Switch agent while composing
+Tab / Shift Tab Move between chat controls · Enter selects
+F1              Choose agent in a library prompt
 g               Show the latest question and answer
 l               Browse notes opened for this answer
 x               Stop the active agent

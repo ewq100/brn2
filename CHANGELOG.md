@@ -25,6 +25,17 @@ extra time and disk space on that first run. The indexes also increase
 backup size. Existing notes and their earlier versions stay in place.
 If indexing fails, BRN rolls back the upgrade so you can retry.
 
+### Terminal
+
+- **Ask**, **Catch up**, **My work** and **Library** share a navigation
+  row. **More** (Ctrl+P) searches the commands for the current view.
+- **Tab** and **Shift+Tab** move between composer controls. Choose an
+  agent by name. In Library prompts, **F1** opens the same picker.
+- At 120 columns, open a citation, comparison or edit suggestion beside
+  its answer. Use **Sources** and **Copy** on an individual reply.
+- **F4** now finds a change in Catch up. Click **Mark reviewed** or
+  press **F11** on the New list to advance the review point.
+
 ### Personal memory
 
 - The optional [linked evidence experiment](tests/eval/EXPLORE.md) opens a
@@ -32,7 +43,7 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
   It stays off by default pending a live comparison.
 - Saved Library chats can remember one short statement in your own
   words during the answer. Open **Remembered** to inspect the revision.
-  Use **Actions → Memories** or `brn2 memory` to review and withdraw facts.
+  Use **More → Memories** or `brn2 memory` to review and withdraw facts.
   A temporary or restricted chat creates no automatic memories.
 - Forget keeps the history on your Mac and excludes withdrawn revisions,
   dependent summaries and their originating turns from future agent context.
@@ -48,14 +59,14 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
   **Save my words** afterward. BRN leaves an intact attached quote out
   of your own words, even after reopening the chat.
 - Pin up to 12 notes, such as travel preferences. Library questions get
-  their names. Manage the list through **Actions → Pinned notes**.
-- **Browse** opens the library. **Library ▾** changes scope or creates
+  their names. Manage the list through **More → Pinned notes**.
+- **Library** opens your notes. **All notes ▾** changes scope or creates
   a project. Older chats keep their original note list when you edit
   or forget the project. **Find in notes** searches within the current
   scope without sending your question. **Quote passage** brings a line
   or excerpt and its version into your draft.
-- Use **Resume** to search previous exchanges. **All words** can combine
-  clues from the question and answer. With a draft, **Recall** inserts a
+- Use **Chats** to search previous exchanges. **All words** can combine
+  clues from the question and answer. With a draft, **Chats** inserts a
   quote from the same scope. You can remove it or replace it.
 - If a request fails or stops while you're typing a follow-up, click
   **Other draft** to switch between the two without sending.
@@ -113,7 +124,7 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
 - **Edit** opens at a selected search match. **Save copy** preserves
   your work after a conflicting edit. **E** opens an external editor.
   Accents and Windows line endings survive edits.
-- **Actions** stays visible in narrow windows. **Setup** checks clients
+- **More** stays visible in narrow windows. **Setup** checks clients
   and PDF tools, changes models and effort, and lets you back up, recover
   to a separate folder and open the copy without leaving BRN.
 - Launching, browsing long chats, editing large notes and reviewing busy

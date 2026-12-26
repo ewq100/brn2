@@ -15,6 +15,8 @@ impl Prompt {
     }
 }
 
+pub(super) const CLIENTS: [&str; 2] = ["codex", "kiro"];
+
 impl App {
     pub(super) fn reviewing_article(&self) -> bool {
         #[cfg(target_os = "macos")]
@@ -67,6 +69,24 @@ impl App {
         self.tools = crate::setup::doctor(&self.dir);
         self.agent = Agent::load(&self.db, self.agent.name)?;
         self.prompt(Prompt::Agent(self.agent.name));
+        Ok(())
+    }
+
+    pub(super) fn choose_agent(&mut self) -> Result<(), Failure> {
+        let mut options = vec![];
+        for name in CLIENTS {
+            let agent = Agent::load(&self.db, name)?;
+            options.push(format!(
+                "{}  ·  {}  ·  {}",
+                agent.name, agent.model, agent.effort
+            ));
+        }
+        let mut picker = Picker::notes(Kind::Client, options);
+        picker.selected = CLIENTS
+            .iter()
+            .position(|&name| name == self.agent.name)
+            .unwrap_or(0);
+        self.picker = Some(picker);
         Ok(())
     }
 
@@ -165,7 +185,7 @@ impl App {
                 self.scroll = self.before_panel;
             }
             _ if scroll_key(&mut self.scroll, key, self.page_size) => {}
-            Tab if mode != Prompt::Details => self.switch_agent()?,
+            F(1) if mode != Prompt::Details => self.choose_agent()?,
             Char('t') if mode == Prompt::Check && !self.check.chain.is_empty() => {
                 self.check.trace = !self.check.trace;
                 self.scroll = 0;

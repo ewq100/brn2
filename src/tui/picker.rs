@@ -14,6 +14,7 @@ pub(super) enum Selection {
 pub(super) enum Kind {
     Commands,
     ChatActions,
+    Client,
     Effort,
     Scope(Vec<super::projects::Choice>),
     Members,
@@ -44,7 +45,7 @@ pub(super) enum Kind {
     Sort,
     Matches(Vec<notes::Source>, Vec<String>),
     Evidence,
-    Links(Vec<Link>),
+    Links(Vec<Link>, Option<usize>),
     UsedBy(String, Vec<super::notes::Dependent>),
 }
 
@@ -76,18 +77,42 @@ impl Picker {
         picker
     }
 
+    pub fn work_actions(app: &App) -> Self {
+        let mut actions = vec![
+            ('n', "Add a task"),
+            ('/', "Find work"),
+            ('R', "Refresh tasks"),
+        ];
+        if let Some(item) = app.work.current() {
+            use crate::notes::work::Status;
+            if item.status != Status::Cancelled {
+                actions.push(('d', "Record completion"));
+            }
+            if matches!(item.status, Status::Mine | Status::Waiting) {
+                actions.push(('e', "Edit task"));
+            } else {
+                actions.push(('r', "Reopen task"));
+            }
+            actions.push(('h', "Task history"));
+            if item.outstanding() {
+                actions.push(('x', "Cancel task"));
+            }
+        }
+        Self::actions(Kind::Commands, actions)
+    }
+
     pub fn chat_actions(app: &App) -> Self {
         let mut actions = vec![('m', "My work · tasks and follow-ups")];
         if app.chat.catchup.is_none() && !app.first_note() {
             actions.push(('4', "Find in notes · current scope"));
         }
-        if app
-            .chat
-            .catchup
-            .as_ref()
-            .is_some_and(|c| !c.report.items.is_empty())
-        {
-            actions.push(('7', "Find a change · names, titles and previews"));
+        if let Some(c) = &app.chat.catchup {
+            if !c.report.items.is_empty() {
+                actions.push(('4', "Find a change · names, titles and previews"));
+            }
+            if c.can_mark() {
+                actions.push(('M', "Mark reviewed · entire New list"));
+            }
         }
         if let Some(c) = &app.chat.catchup
             && let Some(detail) = &c.detail
@@ -160,11 +185,22 @@ impl Picker {
             if app.chat.history.undoable().is_some() {
                 actions.push(('z', "Review undo of last edit"));
             }
+            if app.chat.has_quote() {
+                actions.push(('r', "Remove quote from draft"));
+            }
             actions.extend([
+                ('A', "Choose agent · Codex or Kiro"),
                 ('e', "Edit a document"),
                 ('o', "Choose scope · starts fresh"),
-                ('r', app.chat.history_action().1),
-                ('d', "New conversation"),
+                (
+                    'R',
+                    if app.chat.draft.text.is_empty() {
+                        "Chats · resume a saved conversation"
+                    } else {
+                        "Chats · quote an earlier answer in this scope"
+                    },
+                ),
+                ('d', "New chat"),
                 (
                     't',
                     if app.chat.history.temporary {
@@ -400,13 +436,17 @@ impl Picker {
     }
 
     pub fn links(links: Vec<Link>) -> Self {
+        Self::source_list(links, None)
+    }
+
+    pub fn source_list(links: Vec<Link>, turn: Option<usize>) -> Self {
         let entries = links.iter().map(|link| (link.key.clone(), None)).collect();
-        Self::new(Kind::Links(links), entries)
+        Self::new(Kind::Links(links, turn), entries)
     }
 
     pub fn link_at(&self, row: usize) -> Option<&Link> {
         match &self.kind {
-            Kind::Links(links) => links.get(*self.matches.get(row)?),
+            Kind::Links(links, _) => links.get(*self.matches.get(row)?),
             _ => None,
         }
     }
@@ -653,6 +693,10 @@ impl App {
         let i = picker.matches[picker.selected];
         match picker.kind {
             Kind::Commands => return Ok(shortcut.map(Char)),
+            Kind::Client => {
+                let agent = super::agents::CLIENTS[i];
+                self.agent = crate::agent::Agent::load(&self.db, agent)?;
+            }
             Kind::Effort => {
                 let model = self
                     .input
@@ -772,10 +816,10 @@ impl App {
                 link.relation = notes::Relation::Dependent;
                 self.follow(link)?;
             }
-            Kind::Links(ref entries) => {
+            Kind::Links(ref entries, turn) => {
                 let link = &entries[i];
                 if links::available(link) {
-                    self.follow_source(link.clone(), None, None)?;
+                    self.follow_source(link.clone(), turn, None)?;
                 } else {
                     self.picker = Some(picker);
                 }

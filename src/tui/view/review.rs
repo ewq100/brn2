@@ -194,7 +194,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         controls::editor(frame, app, field, caption.into(), SKY);
     }
     frame.render_widget(Block::default().bg(RAIL), footer);
-    let mut add = button_row(frame, &mut app.targets, footer, 1);
+    let mut add = button_row(frame, &mut app.targets, footer, footer.x + 1);
     if editing {
         add("Enter Review", Target::Key(Enter), MINT);
         let tab = if explaining {

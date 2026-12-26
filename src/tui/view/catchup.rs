@@ -250,6 +250,8 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
             if c.index + 1 < report.items.len() {
                 action("Next ›", Target::Catch(Action::Inspect(c.index + 1)), SKY);
             }
+            action("PgUp", Target::Key(PageUp), MUTED);
+            action("PgDn", Target::Key(PageDown), MUTED);
         }
         let [title, page] = Layout::vertical([Length(1), Min(1)]).areas(area);
         let counts = if item.saves > 1 {
@@ -283,26 +285,24 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
             Target::Key(Esc),
             SKY,
         );
+        let shortcuts = tools.width >= 56;
         if c.can_mark() {
-            action(
-                if compact {
-                    " Mark reviewed "
-                } else {
-                    " F4 Mark reviewed "
-                },
-                Target::Catch(Action::Mark),
-                MINT,
-            );
+            let mark = match report.items.len() {
+                _ if !shortcuts => " Mark reviewed ".to_owned(),
+                0 => " F11 Mark reviewed ".to_owned(),
+                n => format!(" F11 Mark reviewed ({n}) "),
+            };
+            action(&mark, Target::Key(F(11)), MINT);
         }
         if !report.items.is_empty() {
             action(
-                if compact { "Find" } else { "F7 Find" },
-                Target::Catch(Action::Find),
+                if shortcuts { "F4 Find" } else { "Find" },
+                Target::Key(F(4)),
                 SKY,
             );
         }
         action(
-            if compact { "Refresh" } else { "F5 Refresh" },
+            if shortcuts { "F5 Refresh" } else { "Refresh" },
             Target::Key(F(5)),
             SKY,
         );

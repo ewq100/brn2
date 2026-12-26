@@ -9,6 +9,7 @@ mod conversation_memory;
 mod deliveries;
 mod documents;
 mod library_search;
+mod navigation;
 mod passages;
 mod reading;
 mod recent_changes;

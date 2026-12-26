@@ -124,7 +124,7 @@ fn trace_a_correction_from_catch_up_and_return_to_the_same_draft() {
         &[("Schedule", 1)],
     );
     save(&mut app.db, "Programme", 0, "See [[Port]]", &[]);
-    press(&mut app, &[F(3), F(4), Esc]);
+    press(&mut app, &[F(3), F(11), Esc]);
     save(&mut app.db, "Port", 1, "22:40", &[]);
     press(&mut app, &[F(3)]);
     click_text(&mut app, "Port");

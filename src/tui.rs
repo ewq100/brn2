@@ -7,6 +7,7 @@ mod copies;
 mod imports;
 mod input;
 mod links;
+mod navigation;
 mod picker;
 #[cfg(target_os = "macos")]
 mod preview;
@@ -173,6 +174,7 @@ struct App {
     sidebar: bool,
     markdown: bool,
     light: bool,
+    indexed: bool,
     mouse: bool,
     targets: Vec<(ratatui::layout::Rect, view::Target)>,
     started: Instant,
@@ -245,6 +247,11 @@ impl App {
             sidebar: true,
             markdown: true,
             light: false,
+            indexed: std::env::var("TERM_PROGRAM").as_deref() == Ok("Apple_Terminal")
+                && !matches!(
+                    std::env::var("COLORTERM").as_deref(),
+                    Ok("truecolor" | "24bit")
+                ),
             mouse: true,
             targets: vec![],
             started: Instant::now(),
@@ -466,6 +473,7 @@ impl App {
         {
             return;
         }
+        self.chat.focus = chat::Focus::Draft;
         self.warning = None;
         self.notice.clear();
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -587,8 +595,10 @@ impl App {
         } else if let Some(prompt) = self.prompt {
             return self.prompt_key(prompt, key, width, warning);
         } else if key.code == F(1) && self.pending.is_none() {
+            self.chat.focus = chat::Focus::Draft;
             self.open_setup()?;
         } else if key.code == F(2) {
+            self.chat.focus = chat::Focus::Draft;
             self.open_work(None)?;
         } else if self.page == Page::Chat {
             self.chat_key(key, width)?;
@@ -656,7 +666,7 @@ impl App {
             Char('n') if ctrl && prompt == Prompt::Ask => self.input.insert("\n"),
             PageDown if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_add(1),
             PageUp if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_sub(1),
-            Tab if prompt == Prompt::Ask => self.switch_agent()?,
+            F(1) if prompt == Prompt::Ask => self.choose_agent()?,
             Tab if prompt == Prompt::Search => self.prompt = Some(Prompt::Words),
             Tab if prompt == Prompt::Words => self.prompt = Some(Prompt::Search),
             F(4) if matches!(prompt, Prompt::Agent(_)) => {

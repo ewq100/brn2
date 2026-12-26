@@ -8,6 +8,7 @@ pub(super) struct Review {
     pub proposal: Proposal,
     pub original: notes::Note,
     pub turn: Option<usize>,
+    pub answer: Option<Box<view::Answer>>,
     pub undo: bool,
     pub conflict: Option<String>,
     pub scroll: usize,
@@ -265,6 +266,7 @@ impl App {
         let mut review = Review {
             proposal: p,
             turn,
+            answer: turn.map(|i| view::Answer::new(i, "")),
             undo,
             scroll: 0,
             editing: turn.is_none() && !undo,

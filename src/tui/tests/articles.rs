@@ -222,7 +222,7 @@ fn refresh_lists_only_current_direct_sources_and_rechecks_before_sending() {
     app.reload(Some("Plan")).unwrap();
     app.marked.insert("Private".into(), 1);
     click_text(&mut app, "Update article");
-    press(&mut app, &[Tab]);
+    press(&mut app, &[F(1), Down, Enter]);
     let screen = draw(&mut app, 96, 22);
     for wanted in [
         "Update article",
@@ -441,7 +441,7 @@ fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
     }
     press(&mut app, &[End, Esc, Char(':')]);
     app.paste("Check facts");
-    press(&mut app, &[Enter, Tab]);
+    press(&mut app, &[Enter, F(1), Down, Enter]);
     let preview = draw(&mut app, 105, 26);
     for text in [
         "Check facts  /  Brief  ·  v1",
@@ -458,7 +458,7 @@ fn fact_check_preview_and_writing_details_use_only_the_visible_revision() {
     assert!(app.input.text.is_empty());
     let small = draw(&mut app, 42, 10);
     assert!(
-        small.contains("Check with kiro") && small.contains("Tab"),
+        small.contains("Check with kiro") && small.contains("F1"),
         "{small}"
     );
     press(&mut app, &[End, Esc]);

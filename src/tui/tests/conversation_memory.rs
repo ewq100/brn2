@@ -57,7 +57,7 @@ fn paste_into_an_empty_library_then_ask_about_the_saved_note_offline() {
     let (dir, mut app) = fresh();
     let screen = draw(&mut app, 42, 10);
     assert!(
-        screen.contains("First note") && !screen.contains("Enter Send"),
+        screen.contains("First note") && !screen.contains("All notes ▾"),
         "{screen}"
     );
     let body = "The gate is R13.\nBring a badge.";
@@ -78,7 +78,7 @@ fn paste_into_an_empty_library_then_ask_about_the_saved_note_offline() {
             .text,
         body
     );
-    assert!(draw(&mut app, 42, 10).contains("Enter Send"));
+    assert!(draw(&mut app, 42, 10).contains("All notes ▾"));
     app.paste("What should I bring?");
     click_text(&mut app, "Visit guide");
     assert_eq!(app.reader_revision(), Some(("Visit guide".into(), 1)));
@@ -96,7 +96,7 @@ fn suggested_questions_after_first_capture_are_ready_to_send() {
     click_text(&mut app, "Save");
     click_text(&mut app, "What’s happening?");
     assert_eq!(app.chat.draft.text, "What’s happening?");
-    assert!(draw(&mut app, 42, 10).contains("Enter Send"));
+    assert!(draw(&mut app, 42, 10).contains("All notes ▾"));
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn pin_for_library_questions_without_losing_a_draft_or_changing_the_selection() 
         Notes::open(dir.path()).unwrap().pins().unwrap(),
         ["Train trips"]
     );
-    click_at_size(&mut app, "Actions", 42, 10);
+    click_at_size(&mut app, "More", 42, 10);
     app.paste("Pinned notes");
     assert!(!draw(&mut app, 42, 10).contains("^P"));
     press(&mut app, &[Enter]);
@@ -177,7 +177,7 @@ fn save_my_words_turns_a_draft_or_an_earlier_message_into_a_note_without_agent_t
     press(&mut app, &[F(8)]);
     assert_eq!(app.input.text, "\nHow late?");
     press(&mut app, &[Esc]);
-    click_at_size(&mut app, "Actions", 42, 10);
+    click_at_size(&mut app, "More", 42, 10);
     app.paste("Save draft");
     press(&mut app, &[Enter]);
     assert_eq!(app.input.text, "\nBook a quiet coach.");
@@ -309,7 +309,7 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
     save(&mut db, "Port", 1, "22:30", &[]);
     drop(db);
     let mut app = App::open(dir.path()).unwrap();
-    click_text(&mut app, "Resume");
+    click_text(&mut app, "Chats");
     app.paste("pÕHJA");
     let found = draw(&mut app, 90, 22);
     assert!(
@@ -576,7 +576,7 @@ fn recall_into_a_draft_uses_only_the_same_project_and_never_switches_chats() {
     app.set_scope(current.clone());
     app.chat.history.temporary = true;
     app.paste("Was that confirmed?");
-    click_text(&mut app, "Recall");
+    click_text(&mut app, "Chats");
     app.paste("SAFFRON");
     let list = draw(&mut app, 42, 10);
     assert!(list.contains("Saffron") && list.contains("Quote"), "{list}");
@@ -620,7 +620,7 @@ fn common_chat_actions_fit_on_a_small_terminal_with_a_saved_answer() {
         .unwrap();
     for (width, height) in [(42, 10), (80, 20)] {
         let screen = draw(&mut app, width, height);
-        for action in ["Library", "Browse", "My work", "Catch up", "Resume"] {
+        for action in ["Ask", "Catch up", "My work", "Library", "Chats", "More"] {
             assert!(screen.contains(action), "{action} missing\n{screen}");
         }
         if width == 80 {
@@ -634,7 +634,7 @@ fn common_chat_actions_fit_on_a_small_terminal_with_a_saved_answer() {
         let rect = app
             .targets
             .iter()
-            .find(|(_, t)| matches!(t, view::Target::Control('r')))
+            .find(|(_, t)| matches!(t, view::Target::Chat('R')))
             .unwrap()
             .0;
         let click = MouseEvent {
@@ -643,8 +643,7 @@ fn common_chat_actions_fit_on_a_small_terminal_with_a_saved_answer() {
             row: rect.y,
             modifiers: KeyModifiers::NONE,
         };
-        let key = app.mouse_event(click).unwrap().unwrap();
-        app.handle(key, width).unwrap();
+        assert!(app.mouse_event(click).unwrap().is_none());
         assert!(app.picker.is_some());
         press(&mut app, &[Esc]);
     }
@@ -670,9 +669,11 @@ fn ask_first_keeps_typing_and_paste_out_of_library_shortcuts() {
     assert_eq!(app.chat.draft.text, expected);
     assert!(app.prompt.is_none() && app.pending.is_none());
     press(&mut app, &[Tab, Esc]);
+    assert!(app.page == Page::Chat && app.pending.is_none());
+    press(&mut app, &[Esc]);
     assert!(app.page == Page::Note);
     press(&mut app, &[Char('Q')]);
-    assert_eq!(app.agent.name, "kiro");
+    assert_eq!(app.agent.name, "codex");
     assert_eq!(app.chat.draft.text, expected);
     assert!(draw(&mut app, 42, 10).contains("line two"));
     assert!(app.db.recent().unwrap().is_empty());
@@ -822,9 +823,10 @@ fn build_edit_and_forget_a_project_from_the_question_without_losing_a_draft() {
     for key in ["Desk", "Permit", "Personal"] {
         save(&mut app.db, key, 0, "Demo", &[]);
     }
+    app.refresh_home().unwrap();
     app.open_chat();
     app.paste("What changed?");
-    click_text(&mut app, "Library ▾");
+    click_text(&mut app, "All notes ▾");
     click_text(&mut app, "New project");
     click_text(&mut app, "Desk");
     click_text(&mut app, "Permit");
@@ -848,7 +850,7 @@ fn build_edit_and_forget_a_project_from_the_question_without_losing_a_draft() {
     control(&mut app, 'o');
     click_text(&mut app, "Edit project");
     click_text(&mut app, "Permit");
-    click_text(&mut app, "Save");
+    click_text(&mut app, "F5 Save");
     assert!(!app.chat.history.allows("Permit"));
     assert!(app.chat.history.temporary);
     drop(app);

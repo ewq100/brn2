@@ -1,0 +1,126 @@
+use super::*;
+use crate::tui::navigation::Destination::*;
+
+// Keep the routes fixed, including the space for the unread indicator.
+// Reserve More before adding any optional shortcuts.
+pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
+    let current = if app.inspecting_answer() {
+        Ask
+    } else {
+        app.destination()
+    };
+    frame.render_widget(Block::default().bg(RAIL), area);
+    let mut x = area.x;
+    let wide = area.width >= 76;
+    let logo = if app.recovered {
+        " Copy "
+    } else if area.width >= 56 {
+        " BRN 2  "
+    } else {
+        ""
+    };
+    let tint = if app.recovered { GOLD } else { MINT };
+    frame.render_widget(Line::from(logo.fg(tint).bold()), area);
+    x += logo.len() as u16;
+    for (route, name) in [
+        (Ask, "Ask"),
+        (
+            CatchUp,
+            if app.work.unseen {
+                "Catch up •"
+            } else {
+                "Catch up  "
+            },
+        ),
+        (Work, "My work"),
+        (Library, "Library"),
+    ] {
+        let pad = if wide { "  " } else { " " };
+        let text = if area.width < 56 && app.recovered {
+            name.trim_end().to_owned()
+        } else {
+            format!("{pad}{name}{pad}")
+        };
+        let rect = Rect::new(x, area.y, Span::raw(&text).width() as u16, 1);
+        let color = match route {
+            CatchUp if app.chat.history.scope.keys().is_some() || app.pending.is_some() => MUTED,
+            CatchUp if app.work.unseen => GOLD,
+            Work if app.pending.is_some() => MUTED,
+            _ => SKY,
+        };
+        let label = if current == route {
+            text.fg(PAPER).bg(MINT).bold()
+        } else {
+            text.fg(color)
+        };
+        frame.render_widget(Line::from(label), rect);
+        app.targets.push((rect, Target::Navigate(route)));
+        x = rect.right() + u16::from(area.width < 56 && app.recovered);
+    }
+    let more = if wide { " ^P More " } else { " More " };
+    let menu = Rect::new(
+        area.right() - more.len() as u16,
+        area.y,
+        more.len() as u16,
+        1,
+    );
+    frame.render_widget(Line::from(more.fg(INK).bold()), menu);
+    app.targets.push((menu, Target::Control('p')));
+    let mut space = Rect::new(x, area.y, menu.x.saturating_sub(x), 1);
+    if matches!(current, Ask | CatchUp) && app.page == Page::Chat && area.width >= 50 {
+        for (text, key) in [(" Chats ", 'R'), (" New chat ", 'd')] {
+            let width = text.len() as u16;
+            if space.width < width {
+                break;
+            }
+            space.width -= width;
+            let hit = Rect::new(space.right(), area.y, width, 1);
+            let enabled = app.pending.is_none() && (key != 'd' || !app.chat.has_drafts());
+            frame.render_widget(Line::from(text.fg(if enabled { SKY } else { MUTED })), hit);
+            app.targets.push((hit, Target::Chat(key)));
+        }
+    }
+    if space.width >= 13 {
+        let folder = app.dir.file_name().unwrap_or_default().to_string_lossy();
+        let name = key_label(&folder, space.width, 4);
+        frame.render_widget(
+            Line::from(format!("{name}  ").fg(MUTED)).right_aligned(),
+            space,
+        );
+    }
+}
+
+// Other destinations keep their own keyboard shortcuts. The strip takes
+// the user back to the same editor, including a change under discussion.
+pub(super) fn draft_strip(frame: &mut Frame, app: &mut App, mut area: Rect) -> Rect {
+    if area.height < 18 || app.chat.draft.text.is_empty() {
+        return area;
+    }
+    area.height -= 1;
+    let strip = row(area, area.height);
+    let route = if app.chat.catchup.is_some() {
+        CatchUp
+    } else {
+        Ask
+    };
+    let preview = app
+        .chat
+        .draft
+        .text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default();
+    let label = if app.chat.local_draft {
+        "  Resume note ›  "
+    } else {
+        "  Resume question ›  "
+    };
+    let text = Line::from(vec![
+        label.fg(MINT).bold(),
+        excerpt(preview, strip.width - 23).fg(INK),
+    ]);
+    frame.render_widget(Block::default().bg(RAIL), strip);
+    frame.render_widget(text, strip);
+    app.targets.push((strip, Target::Navigate(route)));
+    area
+}

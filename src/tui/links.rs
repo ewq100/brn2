@@ -23,6 +23,7 @@ pub(super) struct Visit {
     pub link: notes::Link,
     pub note: notes::Note,
     pub from: Page,
+    pub answer: Option<Box<super::view::Answer>>,
     scroll: usize,
     reading: bool,
     find: Find,
@@ -72,7 +73,20 @@ impl App {
         } else {
             return Ok(());
         };
-        self.follow_source(self.opened_link(key, rev)?, turn, words)
+        let mut link = self.opened_link(key, rev)?;
+        if let Some(i) = turn {
+            let exchange = &self.chat.history.turns[i];
+            link.relation = if exchange
+                .opened
+                .iter()
+                .any(|s| s.key == key && s.revision == rev)
+            {
+                notes::Relation::Source
+            } else {
+                notes::Relation::Quoted
+            };
+        }
+        self.follow_source(link, turn, words)
     }
 
     pub(super) fn follow_source(
@@ -81,17 +95,27 @@ impl App {
         turn: Option<usize>,
         visible: Option<&str>,
     ) -> Result<(), Failure> {
+        // Keep the exact originating answer even if several turns read the
+        // same revision. A nested link stays beside that original answer.
+        let origin = if self.page == Page::Chat && !self.in_work() && self.chat.catchup.is_none() {
+            turn.or_else(|| {
+                self.chat
+                    .recall
+                    .as_ref()
+                    .map(|r| r.0)
+                    .or_else(|| {
+                        self.chat.history.turns.iter().rposition(|t| {
+                            t.sources()
+                                .any(|e| e.key == link.key && e.revision == link.revision)
+                        })
+                    })
+                    .or_else(|| self.chat.active_index())
+            })
+        } else {
+            None
+        };
         let text = match self.page {
-            Page::Chat if !self.in_work() => {
-                let t = match turn {
-                    Some(i) => self.chat.history.turns.get(i),
-                    None => self.chat.context_turns().iter().rev().find(|t| {
-                        t.sources()
-                            .any(|e| e.key == link.key && e.revision == link.revision)
-                    }),
-                };
-                t.map(|t| &t.answer)
-            }
+            Page::Chat => origin.map(|i| &self.chat.history.turns[i].answer),
             Page::Answer => self.response.as_ref().map(|r| &r.body),
             _ => self.reader_note().map(|n| &n.text),
         };
@@ -111,6 +135,11 @@ impl App {
             })
             .map(Find::new);
         self.follow(link)?;
+        if let Some(i) = origin {
+            let visit = self.trail.last_mut().unwrap();
+            let token = format!("[[{}@{}]]", visit.link.key, visit.link.revision);
+            visit.answer = Some(super::view::Answer::new(i, &token));
+        }
         if let Some(find) = words
             && crate::text::fold(&self.trail.last().unwrap().note.text).contains(&find.terms[0])
         {
@@ -277,6 +306,24 @@ impl App {
         Ok(())
     }
 
+    pub(super) fn answer_sources(&mut self, index: usize) -> Result<(), Failure> {
+        let turn = &self.chat.history.turns[index];
+        let cited = turn.citations();
+        let mut links = vec![];
+        for source in turn.sources() {
+            let mut link = self.opened_link(&source.key, source.revision)?;
+            if !turn.opened.contains(source) {
+                link.relation = notes::Relation::Quoted;
+            } else if cited(source) {
+                link.relation = notes::Relation::Source;
+            }
+            links.push(link);
+        }
+        links.sort_by_key(|link| !matches!(link.relation, notes::Relation::Source));
+        self.picker = Some(Picker::source_list(links, Some(index)));
+        Ok(())
+    }
+
     pub(super) fn open_links(&mut self) -> Result<(), Failure> {
         if self.page == Page::Sources
             && let Some(note) = self.note.as_ref()
@@ -399,6 +446,7 @@ impl App {
             link,
             note,
             from: self.page,
+            answer: None,
             reading: self.reading,
             scroll: self.scroll,
             find: self.find.pause(),

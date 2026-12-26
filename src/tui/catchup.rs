@@ -324,7 +324,8 @@ impl App {
                 self.chat.catchup = None;
                 return Ok(true);
             }
-            F(4) => Action::Mark,
+            F(4) => Action::Find,
+            F(11) if !detail => Action::Mark,
             F(5) => Action::Show(c.period),
             F(6) => Action::Undo,
             F(7) if detail => Action::Open(true),
