@@ -12,7 +12,7 @@ v / p           View the document or receipt on record
 Ctrl S / Esc    Save a form or go back
 
 F4 in chat      Find a passage in this scope
-F5 in chat      Keep the selected or latest answer
+F5 in chat      Keep a cited answer as an article
 F8 / F9 in chat Save my message / save my draft as a note
 
 CATCH UP IN CHAT
@@ -59,7 +59,7 @@ i               Import a file or scan a folder
 I               Inbox location and latest results
 v               View PDF or next inspected page on macOS
 p               Open a PDF page by number on macOS
-c               Capture a note or resume a draft
+c               New note or resume a draft · Tab switches fields
 Ctrl S          Save capture
 Ctrl D twice    Discard draft
 n               Create in $EDITOR
@@ -152,7 +152,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 response.panel = Some(response_lines(response, &app.answer, app.markdown).into());
             }
         } else {
-            subtitle = running(app, &mut lines);
+            subtitle = running(app, &mut lines, text);
         }
         measured = app.response.as_mut().and_then(|r| r.panel.as_mut());
         "Agent response".into()
@@ -193,7 +193,8 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
     } else {
         lines.push_line("Capture your first note".fg(SKY).bold());
         lines.push_line("");
-        lines.push_line("Press c and give it a name. Start writing on the next line, then press Ctrl+S to save.");
+        lines.push_line("c  New note · Write your own text and save with Ctrl+S.");
+        lines.push_line("w  Write article · Select notes for the agent to cite. BRN flags changes to those sources.");
         lines.push_line("");
         lines.push_line("Press i to import a PDF or email, or I to see your automatic Inbox.");
         lines.push_line("");
@@ -291,7 +292,15 @@ fn navigation(frame: &mut Frame, app: &mut App, area: Rect, ask: bool) -> Rect {
     let pinned = app.is_pinned();
     let mut show = button_row(frame, &mut app.targets, inner, inner.x);
     for (page, key, title) in [
-        (Page::Note, '1', "1 Note"),
+        (
+            Page::Note,
+            '1',
+            if app.note.as_ref().is_some_and(|n| n.is_article) {
+                "1 Article"
+            } else {
+                "1 Note"
+            },
+        ),
         (Page::Sources, '2', "2 Sources"),
         (Page::History, '3', "3 History"),
     ] {
@@ -377,7 +386,7 @@ fn guidance(app: &App, lines: &mut Text<'static>) -> String {
     }
 }
 
-fn running(app: &App, lines: &mut Text<'static>) -> String {
+fn running(app: &App, lines: &mut Text<'static>, area: Rect) -> String {
     lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
     lines.push_line("");
     lines.extend(Text::raw(body(&app.answer)));
@@ -385,26 +394,36 @@ fn running(app: &App, lines: &mut Text<'static>) -> String {
     let opened = app.progress.opened.load(Ordering::Relaxed);
     let pages = app.progress.pages.load(Ordering::Relaxed);
     let subtitle = format!("Notes opened  {opened}  ·  PDF pages  {pages}");
-    let partial = app.progress.partial.lock().unwrap();
-    if !app.stopping()
-        && app.submitted.as_ref().is_some_and(|q| q.article.is_none())
-        && !partial.is_empty()
-    {
-        lines.push_line("Answering…".fg(LILAC).bold());
-        lines.extend(markdown(&body(&partial), app.markdown));
-    } else {
-        lines.push_line("You can browse notes while this runs.".fg(MUTED));
-    }
+    let answer = app.submitted.as_ref().is_some_and(|q| q.article.is_none());
+    chat::live(
+        lines,
+        &app.progress,
+        app.started.elapsed(),
+        area,
+        app.markdown,
+        answer,
+    );
     subtitle
 }
 
 fn note_status(note: &crate::notes::Note) -> String {
-    let mut subtitle = format!("v{}", note.revision);
+    let kind = if note.is_article {
+        "Article"
+    } else if note.work_status.is_some() {
+        "Task"
+    } else if note.pdf.is_some() {
+        "PDF"
+    } else if note.is_email() {
+        "Email"
+    } else {
+        "Note"
+    };
+    let mut subtitle = format!("{kind} · v{}", note.revision);
     if !note.later_replies.is_empty() {
-        subtitle.push_str(&format!("  ·  {}", reply_count(note.later_replies.len())));
+        subtitle = format!("{} · {subtitle}", reply_count(note.later_replies.len()));
     }
     if let Some(doc) = note.pdf {
-        subtitle.push_str(&format!("  ·  PDF  ·  {} pages", doc.pages));
+        subtitle.push_str(&format!("  ·  {} pages", doc.pages));
     }
     if !note.inputs.is_empty() {
         subtitle.push_str(&format!(
@@ -412,6 +431,9 @@ fn note_status(note: &crate::notes::Note) -> String {
             note.inputs.len(),
             if note.inputs.len() == 1 { "" } else { "s" }
         ));
+    }
+    if note.is_article {
+        subtitle.push_str(" · Tracks changes to cited sources");
     }
     subtitle
 }

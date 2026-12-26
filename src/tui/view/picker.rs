@@ -199,7 +199,7 @@ fn filter(frame: &mut Frame, picker: &Picker, targets: &mut Targets, inner: Rect
     };
     targets.push((field, Target::Editor(rows[at].start, rows[at].end)));
     frame.render_widget(Line::from(value), field);
-    frame.set_cursor_position((field.x + col, field.y));
+    cursor(frame, field.x + col, field.y);
     frame.render_widget(
         Line::from("─".repeat(inner.width.into()).fg(EDGE)),
         row(inner, 1),

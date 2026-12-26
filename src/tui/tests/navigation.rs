@@ -284,3 +284,82 @@ fn wide_review_keeps_the_answer_visible_and_places_apply_in_the_right_pane() {
     );
     assert_eq!(app.chat.draft.text, "Keep me");
 }
+
+#[test]
+fn the_cursor_hover_and_keyboard_choice_are_visible_and_distinct() {
+    use ratatui::style::Modifier;
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Friday", &[]);
+    app.refresh_home().unwrap();
+    let mut term = Terminal::new(TestBackend::new(269, 66)).unwrap();
+    let initial = term.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    let button = app
+        .targets
+        .iter()
+        .find(|(_, t)| matches!(t, view::Target::Starter(0)))
+        .unwrap()
+        .0;
+    let pos = (button.x + 2, button.y);
+    let normal = initial.buffer[pos].style();
+    let caret = term.get_cursor_position().unwrap();
+    assert!(
+        term.backend().buffer()[caret]
+            .modifier
+            .contains(Modifier::UNDERLINED)
+    );
+
+    let event = MouseEvent {
+        kind: MouseEventKind::Moved,
+        column: pos.0,
+        row: pos.1,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert_eq!(app.hover_target(event), Some(button));
+    let hovered = term
+        .draw(|frame| {
+            view::draw(frame, &mut app);
+            view::hover(frame, &app, button);
+        })
+        .unwrap()
+        .buffer[pos]
+        .style();
+    assert_ne!(hovered, normal);
+    assert!(app.chat.focus == Focus::Draft);
+    assert!(app.chat.draft.text.is_empty());
+    press(&mut app, &[Down]);
+    let selected = term.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    assert_ne!(selected.buffer[pos].style(), normal);
+    assert_eq!(selected.buffer[(button.x, button.y)].symbol(), "▸");
+    press(&mut app, &[Down, Esc]);
+    assert!(app.chat.focus == Focus::Draft && app.chat.catchup.is_none());
+    press(&mut app, &[Up, Down, Enter]);
+    assert_eq!(app.chat.draft.text, "What’s happening?");
+    assert!(app.chat.focus == Focus::Draft && app.pending.is_none());
+}
+
+#[test]
+fn dragging_across_the_composer_stays_inside_the_draft() {
+    let (_dir, mut app) = fresh();
+    app.paste("Sailing\nFriday");
+    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    let frame = term.draw(|frame| view::draw(frame, &mut app)).unwrap();
+    let area = app
+        .targets
+        .iter()
+        .find(|(_, t)| matches!(t, view::Target::Reader))
+        .unwrap()
+        .0;
+    let mut selection = clipboard::Drag::new(area, area.x + 2, area.y);
+    selection.extend(79, 23);
+    assert_eq!(selection.text(frame.buffer), "iling\nFriday");
+    let before = frame.buffer[(area.x + 2, area.y)].style();
+    let highlighted = term
+        .draw(|frame| {
+            view::draw(frame, &mut app);
+            view::highlight(frame, &app, &selection);
+        })
+        .unwrap();
+    assert_ne!(highlighted.buffer[(area.x + 2, area.y)].style(), before);
+    assert_eq!(highlighted.buffer[(area.x, area.y)].style(), before);
+    assert_eq!(app.chat.draft.text, "Sailing\nFriday");
+}

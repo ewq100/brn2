@@ -250,7 +250,7 @@ impl Picker {
             ('c', "Capture a note"),
             ('i', "Import a file or scan a folder"),
             ('I', "Inbox location and processing results"),
-            ('n', "New note in editor"),
+            ('n', "New note in external editor"),
         ];
         if cfg!(target_os = "macos") && app.copy_body().is_some() {
             items.push((
@@ -365,7 +365,10 @@ impl Picker {
         } else {
             items.push(('A', "Agent settings · setup, model and effort"));
             if app.page != Page::History && app.selection().next().is_some() {
-                items.extend([('a', "Ask a question"), ('w', "Write a cited article")]);
+                items.extend([
+                    ('a', "Ask a question"),
+                    ('w', "Write a cited article from selected notes"),
+                ]);
             }
         }
         if app.visible_article().is_some() {

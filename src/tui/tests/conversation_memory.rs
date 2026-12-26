@@ -78,6 +78,10 @@ fn paste_into_an_empty_library_then_ask_about_the_saved_note_offline() {
             .text,
         body
     );
+    assert!(app.page == Page::Note && app.reading);
+    assert_eq!(app.key(), Some("Visit guide"));
+    assert!(draw(&mut app, 42, 10).contains("The gate is R13."));
+    click_at_size(&mut app, "Ask", 42, 10);
     assert!(draw(&mut app, 42, 10).contains("All notes ▾"));
     app.paste("What should I bring?");
     click_text(&mut app, "Visit guide");
@@ -94,6 +98,8 @@ fn suggested_questions_after_first_capture_are_ready_to_send() {
     press(&mut app, &[Enter]);
     app.paste("Visit guide");
     click_text(&mut app, "Save");
+    assert!(app.page == Page::Note);
+    press(&mut app, &[Char('Q')]);
     click_text(&mut app, "What’s happening?");
     assert_eq!(app.chat.draft.text, "What’s happening?");
     assert!(draw(&mut app, 42, 10).contains("All notes ▾"));
@@ -112,6 +118,9 @@ fn pin_for_library_questions_without_losing_a_draft_or_changing_the_selection() 
         Notes::open(dir.path()).unwrap().pins().unwrap(),
         ["Train trips"]
     );
+    assert!(app.page == Page::Note && app.reading);
+    assert_eq!(app.key(), Some("Train trips"));
+    click_at_size(&mut app, "Ask", 42, 10);
     click_at_size(&mut app, "More", 42, 10);
     app.paste("Pinned notes");
     assert!(!draw(&mut app, 42, 10).contains("^P"));
@@ -168,7 +177,9 @@ fn save_my_words_turns_a_draft_or_an_earlier_message_into_a_note_without_agent_t
     assert_eq!(app.input.text, "\nI prefer the train to Riga.");
     app.paste("Travel");
     click_at_size(&mut app, "Save", 42, 10);
-    assert!(app.page == Page::Chat && app.chat.history.temporary);
+    assert!(app.page == Page::Note && app.chat.history.temporary);
+    assert_eq!(app.key(), Some("Travel"));
+    click_at_size(&mut app, "Ask", 42, 10);
     assert_eq!(app.chat.history.turns.len(), 2);
     assert!(app.chat.has_quote());
     click_at_size(&mut app, "Save as note", 42, 10);
@@ -231,7 +242,9 @@ fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_d
     app.paste("Last ");
     assert!(app.db.read("Ferry time", None).is_err());
     click_text(&mut app, "Save");
-    assert!(app.page == Page::Chat && app.chat.history.temporary);
+    assert!(app.page == Page::Note && app.chat.history.temporary);
+    assert_eq!(app.key(), Some("Ferry time"));
+    assert!(draw(&mut app, 100, 24).contains("1 Article"));
     assert_eq!(app.chat.draft.text, "Unsent follow-up");
     assert_eq!(app.chat.history.turns[0].answer, "Ferry 22:40 [[Port@1]]");
     let mut db = Notes::open(dir.path()).unwrap();
@@ -728,9 +741,10 @@ fn partial_answer_never_survives_stop_or_enters_a_follow_up() {
     app.paste("What changed?");
     app.chat.sending = Some(app.chat.replace_draft(Default::default()));
     app.progress
-        .partial
+        .live
         .lock()
         .unwrap()
+        .partial
         .push_str("Unverified stream");
     app.pending = Some(std::thread::spawn(|| {
         Ok(serde_json::to_value(chat_exchange()).unwrap())

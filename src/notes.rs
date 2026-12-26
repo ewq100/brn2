@@ -477,6 +477,16 @@ impl Notes {
         )?.query_row([], |r| r.get(0)).optional()?)
     }
 
+    pub fn article_keys(&self) -> Result<std::collections::BTreeSet<String>, Error> {
+        let mut stmt = self.0.prepare(
+            "SELECT key FROM articles a
+             WHERE revision = (SELECT max(revision) FROM revisions WHERE key=a.key)",
+        )?;
+        Ok(stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+
     pub fn recent(&self) -> Result<Vec<(String, i64)>, Error> {
         let mut stmt = self.0.prepare(
             "SELECT key, revision FROM revisions r

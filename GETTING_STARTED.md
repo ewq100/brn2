@@ -14,10 +14,11 @@ browse notes, catch up, manage tasks or record a delivery.
 
 Open your own empty library. Paste “For the pier visit, bring a badge and
 meet at gate R13.” Click **Create note** to review it locally. Type
-**Visit guide** on the first line and click **Save**. **Cancel** returns
-to the original draft. These steps work offline.
+**Visit guide** in **Title** and check the **Body**. Click **Save** to
+open the note or **Cancel** to return to the draft. Both work offline.
 
-Now type “What should I bring?” Click **Visit guide** to check the note
+Click **Ask** or press **Q**, then type “What should I bring?”
+Click **Visit guide** to check the note
 and press **Esc** to return to the question. Click **Setup** to check
 which clients are installed. Click **Send** when you want an answer.
 
@@ -131,12 +132,11 @@ new statements out of memory. For an important decision, you can always
 save the wording yourself.
 
 Type “I prefer the train to Riga.” Click **Save as note** above
-the draft or press **F9**. Name it “Riga travel”, check the wording
-and click **Save**.
-Choose **Save & pin** to remind the agent about this note by name
-on future Library questions. Manage pins in **More → Pinned notes**.
-This works offline. Your draft stays in the question box. You can also
-click **Save my words** above a message you’ve already sent.
+the draft or press **F9**. Name it “Riga travel” and check the wording.
+Choose **Save** or **Save & pin**. Pinning reminds the agent about the
+note by name on future Library questions. Manage pins in **More → Pinned notes**.
+The saved note opens in Library. Click **Ask** to return to your draft.
+You can also click **Save my words** above a message you’ve already sent.
 
 In a new **All notes** chat, ask “How do I like to get to Riga?”
 The note is searchable there. An existing project keeps its original
@@ -146,12 +146,21 @@ previous wording. Press **u** to undo the last saved edit.
 
 ## Keep an answer
 
-Click **Keep** beside a useful answer. Type a name on the first line and
-edit the reply below. Leave the citations beside the claims they support.
-Click **Save** to make a searchable article, or **Cancel** to go back.
-This keeps your draft question in place. Even in a temporary chat, saving
-adds this article to your library. If a cited source changes later, BRN
-flags the article for review.
+Click **Keep** beside a useful answer. Enter a **Title** and press **Tab**
+to edit the **Body**. Leave citations beside the claims they support.
+Click **Save** to open the article in Library, even from a temporary chat.
+Click **Ask** to return to your draft. **Cancel** leaves the answer in chat.
+
+If a later email corrects the answer, reopen the saved conversation in
+**Chats**. Press **Ctrl+L** to inspect the reply. With an empty prompt,
+click **Recheck** to prepare a follow-up. BRN follows email headers
+even when the subject changes.
+A project chat can only check the notes in its saved selection.
+
+The original answer stays in the conversation. To revise the article,
+open it in Library, choose **Update article** and use **Choose sources**
+to include the reply. Review the proposed wording before applying it.
+**History** keeps the previous wording.
 
 ## Try a change
 

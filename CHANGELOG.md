@@ -27,6 +27,10 @@ If indexing fails, BRN rolls back the upgrade so you can retry.
 
 ### Terminal
 
+- Watch the client open notes and draft an answer. Codex can also show
+  a public summary. BRN saves only the finished answer in chat history.
+- Use **Tab** to move between **Title** and **Body**. Saving a new note
+  or keeping an answer opens it in Library. Click **Ask** to resume your draft.
 - **Ask**, **Catch up**, **My work** and **Library** share a navigation
   row. **More** (Ctrl+P) searches the commands for the current view.
 - **Tab** and **Shift+Tab** move between composer controls. Choose an

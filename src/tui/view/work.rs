@@ -76,72 +76,63 @@ fn byline(desk: &Desk, r: &Record) -> Line<'static> {
     line
 }
 
-pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, at: u16) -> bool {
-    if app.chat.history.scope.keys().is_some() || at + 2 >= area.height {
-        return false;
-    }
+pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, framed: bool) {
     // work_list places completed and cancelled tasks last.
     let items = &app.work.items;
     let visible = &items[..items.partition_point(Record::outstanding)];
-    if visible.is_empty() {
-        return false;
-    }
-    let heading = row(area, at);
-    frame.render_widget(
-        Line::from(
-            format!("My work   {} open   ›", visible.len())
-                .fg(MINT)
-                .bold(),
-        ),
-        heading,
-    );
-    app.targets.push((heading, Target::Key(F(2))));
-
-    button_row(frame, &mut app.targets, heading, heading.x + 23)(
-        "+ Add task",
-        Target::Work(Action::Add),
-        SKY,
-    );
-    let owner_width = visible
-        .iter()
-        .take(3)
-        .map(|r| owner(r).width() as u16 + 3)
-        .max()
-        .unwrap_or_default()
-        .clamp(10, 22);
-    let date_width = visible
-        .iter()
-        .take(3)
-        .map(|r| Span::raw(when(&app.work, r).0).width() as u16 + 3)
-        .max()
-        .unwrap_or_default();
-    for (offset, r) in visible
-        .iter()
-        .take(3.min(usize::from(area.height - at - 1)))
-        .enumerate()
+    let content = if framed {
+        frame.render_widget(panel("My work"), area);
+        inset(area, 2, 1)
+    } else {
+        inset(area, 2, 0)
+    };
+    let heading = row(content, 0);
+    let label = if framed { "View all" } else { "My work" };
+    let caption = format!("{label} · {} open   ›", visible.len());
     {
-        let hit = row(area, at + 1 + offset as u16);
-        let (date, tint) = when(&app.work, r);
-        let wide = area.width >= 70;
-        let [person, time, step] = Layout::horizontal([
-            Length(if wide { owner_width } else { 16 }),
-            Length(if wide { date_width } else { 0 }),
-            Min(1),
-        ])
-        .areas(hit);
-        let name = owner(r);
-        frame.render_widget(
-            Line::from(Span::styled(
-                excerpt(&name.content, person.width.saturating_sub(1)),
-                name.style,
-            )),
-            person,
-        );
-        frame.render_widget(Line::from(date.fg(tint)), time);
-        frame.render_widget(Line::from(excerpt(&r.work.step, step.width).fg(INK)), step);
+        let mut add = button_row(frame, &mut app.targets, heading, heading.x);
+        add(&caption, Target::Key(F(2)), MINT);
+        add("+ Add task", Target::Work(Action::Add), SKY);
+    }
+    let stride = if framed { 3 } else { 1 };
+    let start = if framed { 2 } else { 1 };
+    let count = usize::from((content.height - start).div_ceil(stride));
+    for (offset, r) in visible.iter().take(3.min(count)).enumerate() {
+        let mut hit = row(content, start + offset as u16 * stride);
+        if framed {
+            hit.height = 2;
+            frame.render_widget(Block::default().bg(BUTTON), hit);
+            let name = excerpt(&r.work.step, hit.width - 5);
+            frame.render_widget(Line::from(format!(" {name}").fg(INK).bold()), row(hit, 0));
+            frame.render_widget(
+                Line::from(" › ".fg(SKY).bold()).right_aligned(),
+                row(hit, 0),
+            );
+            frame.render_widget(byline(&app.work, r), inset(row(hit, 1), 1, 0));
+        } else {
+            let (due, tint) = when(&app.work, r);
+            let width = if hit.width >= 70 {
+                Span::raw(&due).width() as u16 + 1
+            } else {
+                0
+            };
+            let [person, step, date] =
+                Layout::horizontal([Length(17), Min(1), Length(width)]).areas(hit);
+            if width > 0 {
+                frame.render_widget(Line::from(due.fg(tint)).right_aligned(), date);
+            }
+            let name = owner(r);
+            frame.render_widget(
+                Line::from(Span::styled(excerpt(&name.content, 16), name.style)),
+                person,
+            );
+            frame.render_widget(
+                Line::from(format!("› {}", excerpt(&r.work.step, step.width - 2)).fg(SKY)),
+                step,
+            );
+        }
         app.targets.push((hit, Target::Work(Action::Start(offset))));
     }
-    true
 }
 
 pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
@@ -336,7 +327,7 @@ fn board(
         let line = if i == desk.filter {
             text.fg(PAPER).bg(SKY).bold()
         } else {
-            text.fg(MUTED)
+            text.fg(SKY).bg(BUTTON)
         };
         frame.render_widget(Line::from(line), rect);
         targets.push((rect, Target::Work(Action::Filter(i))));
@@ -353,10 +344,23 @@ fn board(
     } else {
         (center, center)
     };
+    let framed = center.height >= 8;
     if show_list {
+        let list = if framed {
+            frame.render_widget(panel("Tasks"), list);
+            inset(list, 1, 1)
+        } else {
+            list
+        };
         cards(frame, targets, desk, list, visible);
     }
     if show_details {
+        let pane = if framed {
+            frame.render_widget(panel("Task details"), pane);
+            inset(pane, 1, 1)
+        } else {
+            pane
+        };
         let r = current.unwrap();
         let mut text = Text::default();
         let mut links = vec![];
@@ -742,7 +746,7 @@ fn edit(frame: &mut Frame, targets: &mut Targets, area: Rect, f: &Form) {
                 };
                 frame.render_widget(Line::from(text).bg(if active { FOCUS } else { RAIL }), part);
                 if active && start + offset == index {
-                    frame.set_cursor_position((part.x + 1 + col, part.y));
+                    cursor(frame, part.x + 1 + col, part.y);
                 }
                 let hit = Target::Work(Action::Focus(i, range.start, range.end));
                 if offset == 0 {

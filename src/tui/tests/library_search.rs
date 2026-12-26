@@ -287,7 +287,7 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
     assert_eq!(app.key(), Some("Order"));
     click(&mut app, "More", left);
     click(&mut app, "Capture a note", left);
-    assert!(app.prompt == Some(Prompt::Capture));
+    assert!(app.prompt == Some(Prompt::Write(Writing::Capture)));
 }
 
 #[test]

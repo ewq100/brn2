@@ -10,6 +10,8 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         app.destination()
     };
     frame.render_widget(Block::default().bg(RAIL), area);
+    let width = area.width.min(HOME_WIDTH);
+    let area = Rect::new(area.x + (area.width - width) / 2, area.y, width, 1);
     let mut x = area.x;
     let wide = area.width >= 76;
     let logo = if app.recovered {
@@ -35,11 +37,14 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         (Work, "My work"),
         (Library, "Library"),
     ] {
-        let pad = if wide { "  " } else { " " };
         let text = if area.width < 56 && app.recovered {
             name.trim_end().to_owned()
+        } else if wide && current == route {
+            format!("▸ {name}  ")
+        } else if wide {
+            format!(" [{name}] ")
         } else {
-            format!("{pad}{name}{pad}")
+            format!(" {name} ")
         };
         let rect = Rect::new(x, area.y, Span::raw(&text).width() as u16, 1);
         let color = match route {
@@ -51,32 +56,40 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         let label = if current == route {
             text.fg(PAPER).bg(MINT).bold()
         } else {
-            text.fg(color)
+            text.fg(color).bold()
         };
         frame.render_widget(Line::from(label), rect);
         app.targets.push((rect, Target::Navigate(route)));
         x = rect.right() + u16::from(area.width < 56 && app.recovered);
     }
-    let more = if wide { " ^P More " } else { " More " };
+    let more = if wide { "[^P More]" } else { " More " };
     let menu = Rect::new(
         area.right() - more.len() as u16,
         area.y,
         more.len() as u16,
         1,
     );
-    frame.render_widget(Line::from(more.fg(INK).bold()), menu);
+    frame.render_widget(Line::from(more.fg(INK).bg(BUTTON).bold()), menu);
     app.targets.push((menu, Target::Control('p')));
     let mut space = Rect::new(x, area.y, menu.x.saturating_sub(x), 1);
     if matches!(current, Ask | CatchUp) && app.page == Page::Chat && area.width >= 50 {
         for (text, key) in [(" Chats ", 'R'), (" New chat ", 'd')] {
             let width = text.len() as u16;
-            if space.width < width {
+            let gap = u16::from(wide);
+            if space.width < width + gap {
                 break;
             }
-            space.width -= width;
+            space.width -= width + gap;
             let hit = Rect::new(space.right(), area.y, width, 1);
             let enabled = app.pending.is_none() && (key != 'd' || !app.chat.has_drafts());
-            frame.render_widget(Line::from(text.fg(if enabled { SKY } else { MUTED })), hit);
+            frame.render_widget(
+                Line::from(if enabled {
+                    text.fg(SKY).bg(BUTTON).bold()
+                } else {
+                    text.fg(MUTED)
+                }),
+                hit,
+            );
             app.targets.push((hit, Target::Chat(key)));
         }
     }

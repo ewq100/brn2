@@ -68,7 +68,7 @@ def exercise(binary, sample, root, package=None):
         show(b"", b"Welcome")
         # Click the first starter in this 99 x 28 terminal. A mouse action
         # previously collided with Ctrl+C and exited instead of capturing.
-        show(b"\x1b[<0;6;10M\x1b[<0;6;10m", b"Name on first line")
+        show(b"\x1b[<0;6;11M\x1b[<0;6;11m", b"Title")
         show(b"\x1b", b"Ask BRN")
         show(b"Q", b"Welcome")
         show(b"\x1b[200~quit?\x1b[201~", b"quit?")
@@ -253,6 +253,54 @@ def exercise(binary, sample, root, package=None):
         show(b"\x15\x1b", b"Sidebar")
         quit_app()
         print("Saved and pinned the first note, found it after restart and quoted it offline.")
+
+        # Only the local stub is on PATH. Hold each phase open until the
+        # terminal has rendered it, then check what survived a fresh read.
+        if sys.platform == "darwin":
+            home = Path(env["HOME"])
+            stub = tools / "codex"
+            fixture = Path(__file__).resolve().parents[1] / "tests/common/codex.sh"
+            stub.write_text(fixture.read_text().replace(
+                '/bin/cat "$HOME/answer"',
+                '/bin/cat "$HOME/deltas"\n'
+                'while [ -f "$HOME/writing" ]; do /bin/sleep 0.01; done\n'
+                '/bin/cat "$HOME/answer"'))
+            stub.chmod(0o700)
+
+            def event(method, **params):
+                return json.dumps(dict(method=method, params=params)) + "\n"
+
+            (home / "read").write_text(
+                event("item/started", item=dict(type="reasoning", id="r"))
+                + event("item/reasoning/textDelta", delta="never-display")
+                + event("item/reasoning/summaryTextDelta", delta="Checking routes")
+                + json.dumps(dict(id=10, method="item/tool/call",
+                                  params=dict(tool="read", arguments=dict(keys=["Travel"])))) + "\n")
+            item = dict(type="agentMessage", phase="final_answer", id="a")
+            (home / "deltas").write_text(
+                event("item/started", item=item)
+                + event("item/agentMessage/delta", itemId="a", delta="Preview only"))
+            answer = "Take the train [[Travel@1]]."
+            (home / "answer").write_text(event("item/completed", item=dict(item, text=answer)))
+            (home / "pause").touch()
+            (home / "writing").touch()
+            app = launch()
+            show(b"", b"All notes")
+            show(b"Which route?\r", b"routes")
+            # The summary can render before the read completes.
+            wait_for("Missing read activity", lambda: b"Opened Travel" in screen)
+            assert b"never-display" not in screen
+            (home / "pause").unlink()
+            show(b"", b"Preview")
+            assert not brn("chats")["conversations"]
+            (home / "writing").unlink()
+            show(b"", b"Keep")
+            history = brn("chats", "1")
+            assert history["turns"][0]["answer"] == answer
+            assert "Checking routes" not in str(history) and "Preview only" not in str(history)
+            show(b"\x1b", b"History")
+            quit_app()
+            print("Streamed activity, public summary and preview. Only the final answer persisted.")
     finally:
         if app.poll() is None:
             os.killpg(app.pid, signal.SIGKILL)

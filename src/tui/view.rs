@@ -26,22 +26,24 @@ mod review;
 mod setup;
 mod work;
 pub(super) use catchup::{change_detail, comparison};
-pub(super) use chat::Transcript;
+pub(super) use chat::{Transcript, chat_width};
 use controls::{Targets, button, button_row};
 #[cfg(target_os = "macos")]
 pub(super) use evidence::confirmation;
 pub(super) use evidence::sources;
 
+const HOME_WIDTH: u16 = 136;
 const PAPER: Color = Color::Rgb(14, 26, 39);
 const RAIL: Color = Color::Rgb(23, 42, 61);
-const FOCUS: Color = Color::Rgb(26, 72, 81);
+const FOCUS: Color = Color::Rgb(26, 84, 98);
+const BUTTON: Color = Color::Rgb(34, 60, 84);
 const INK: Color = Color::Rgb(233, 241, 250);
 const MUTED: Color = Color::Rgb(164, 187, 207);
 const MINT: Color = Color::Rgb(127, 231, 207);
 const GOLD: Color = Color::Rgb(248, 204, 124);
 const SKY: Color = Color::Rgb(132, 215, 249);
 const LILAC: Color = Color::Rgb(192, 186, 253);
-const EDGE: Color = Color::Rgb(64, 93, 118);
+const EDGE: Color = Color::Rgb(88, 125, 154);
 const ROSE: Color = Color::Rgb(255, 150, 139);
 const WARM: Color = Color::Rgb(65, 53, 38);
 
@@ -50,14 +52,15 @@ fn indexed(color: Color, light: bool) -> Color {
     let (dark, bright) = match color {
         PAPER => (233, 231),
         RAIL => (235, 254),
-        FOCUS => (23, 159),
+        FOCUS => (24, 159),
+        BUTTON => (237, 253),
         INK => (255, 234),
         MUTED => (146, 60),
         MINT => (116, 23),
         GOLD => (222, 94),
         SKY => (117, 24),
         LILAC => (183, 90),
-        EDGE => (60, 146),
+        EDGE => (67, 103),
         ROSE => (210, 124),
         WARM => (236, 230),
         _ => return color,
@@ -73,7 +76,7 @@ pub(super) enum Target {
     Work(super::work::Action),
     WorkSource { entry: Option<usize>, proof: bool },
     Key(KeyCode),
-    Suggestion(&'static str),
+    Starter(usize),
     Citation(Option<usize>, usize, Option<Box<str>>),
     SuggestionReview(usize),
     Keep(usize),
@@ -214,6 +217,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
     // destination, keyboard focus and list selection with inverse video.
     if Colored::ansi_color_disabled_memoized() {
         for cell in &mut frame.buffer_mut().content {
+            if cell.bg == BUTTON {
+                cell.modifier.insert(Modifier::UNDERLINED);
+            }
             if matches!(cell.bg, MINT | SKY | GOLD | FOCUS | ROSE) {
                 cell.modifier.insert(Modifier::REVERSED);
             }
@@ -235,7 +241,7 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
     };
     let compact = area.height < 17;
     let size = if app.prompt.is_some() {
-        let min = if matches!(app.prompt, Some(Prompt::Ask | Prompt::Capture)) && !compact {
+        let min = if matches!(app.prompt, Some(Prompt::Ask)) && !compact {
             3
         } else {
             1
@@ -284,11 +290,43 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
     controls::dock(frame, app, bar, footer);
 }
 
+// Hover and text selection are drawn after palette conversion.
+pub(super) fn hover(frame: &mut Frame, app: &App, rect: Rect) {
+    use ratatui::style::Style;
+    let style = if Colored::ansi_color_disabled_memoized() {
+        Style::new().reversed().bold().underlined()
+    } else if app.light || app.indexed {
+        Style::new()
+            .fg(indexed(PAPER, app.light))
+            .bg(indexed(SKY, app.light))
+            .bold()
+    } else {
+        Style::new().fg(PAPER).bg(SKY).bold()
+    };
+    let hit = rect.intersection(frame.area());
+    frame.buffer_mut().set_style(hit, style);
+}
+
+fn cursor(frame: &mut Frame, x: u16, y: u16) {
+    frame.set_cursor_position((x, y));
+    let cell = &mut frame.buffer_mut()[(x, y)];
+    cell.fg = PAPER;
+    cell.bg = GOLD;
+    cell.modifier.insert(Modifier::BOLD | Modifier::UNDERLINED);
+}
+
+fn panel(title: &str) -> Block<'static> {
+    Block::bordered()
+        .border_type(ratatui::widgets::BorderType::Rounded)
+        .border_style(EDGE)
+        .title(format!(" {title} ").fg(INK).bold())
+}
+
 pub(super) fn highlight(frame: &mut Frame, app: &App, drag: &super::clipboard::Drag) {
     let (fg, bg) = if app.light || app.indexed {
-        (indexed(PAPER, app.light), indexed(SKY, app.light))
+        (indexed(PAPER, app.light), indexed(MINT, app.light))
     } else {
-        (PAPER, SKY)
+        (PAPER, MINT)
     };
     let style = if Colored::ansi_color_disabled_memoized() {
         ratatui::style::Style::new().reversed()
@@ -465,6 +503,13 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             " · ".fg(MUTED)
         };
+        let badge = if !app.articles.contains(key) {
+            ""
+        } else if area.width >= 20 {
+            " Article"
+        } else {
+            " A"
+        };
         let name = if key.starts_with("Work-")
             && let Some(task) = app.work.items.iter().find(|r| &r.key == key)
         {
@@ -478,9 +523,14 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
                 excerpt(&task.work.step, area.width.saturating_sub(5))
             )
         } else {
-            key_label(key, area.width, glyph.width())
+            key_label(key, area.width, glyph.width() + badge.len())
         };
         let mut line = Line::from(vec![glyph, name.fg(INK)]);
+        if !badge.is_empty() {
+            let pad = usize::from(area.width).saturating_sub(line.width() + badge.len());
+            line.push_span(" ".repeat(pad));
+            line.push_span(badge.fg(LILAC).bold());
+        }
         if current {
             selected = rows.len();
             line = line.bold();

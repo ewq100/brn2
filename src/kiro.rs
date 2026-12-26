@@ -71,14 +71,14 @@ pub fn turn(
         let ready = Arc::new(AtomicBool::new(false));
         let selected = ready.clone();
         let expected = (model.to_owned(), effort.to_owned());
-        let partial = progress.partial.clone();
+        let live = progress.live.clone();
         let report = std::thread::spawn(move || {
             finish(
                 BufReader::new(output),
                 &selected,
                 &expected.0,
                 &expected.1,
-                |text| partial.lock().unwrap().push_str(text),
+                |event| live.lock().unwrap().preview(event),
             )
         });
         writeln!(client.stdin.take().unwrap(), "{prompt}")?;
@@ -115,7 +115,7 @@ fn finish(
     ready: &AtomicBool,
     model: &str,
     effort: &str,
-    mut preview: impl FnMut(&str),
+    mut preview: impl FnMut(brn2::Preview<'_>),
 ) -> Result<(String, Value), &'static str> {
     let mut last = Value::Null;
     for line in stream.lines() {
@@ -128,17 +128,25 @@ fn finish(
                     .any(|o| o["id"] == id && o["currentValue"] == value)
             };
             let selected = has("mode", "brn2") && has("model", model) && has("effortLevel", effort);
-            if ready.swap(selected, Ordering::SeqCst) && !selected {
+            let was_ready = ready.swap(selected, Ordering::SeqCst);
+            if selected && !was_ready {
+                preview(brn2::Preview::Ready);
+            }
+            if was_ready && !selected {
                 return Err("Kiro changed model, effort or profile");
             }
         }
         let update = &last["data"]["update"];
-        if ready.load(Ordering::SeqCst)
-            && update["sessionUpdate"] == "agent_message_chunk"
+        if !ready.load(Ordering::SeqCst) {
+            continue;
+        }
+        if update["sessionUpdate"] == "agent_thought_chunk" {
+            preview(brn2::Preview::Reasoning);
+        } else if update["sessionUpdate"] == "agent_message_chunk"
             && update["content"]["type"] == "text"
             && let Some(text) = update["content"]["text"].as_str()
         {
-            preview(text);
+            preview(brn2::Preview::Answer(text));
         }
     }
     let data = &last["data"];
@@ -254,7 +262,11 @@ mod tests {
             &AtomicBool::new(false),
             MODEL,
             "high",
-            |text| shown.push_str(text),
+            |event| {
+                if let brn2::Preview::Answer(text) = event {
+                    shown.push_str(text)
+                }
+            },
         )
         .unwrap();
         assert_eq!(shown, "Preview");

@@ -10,6 +10,15 @@ pub mod search;
 pub mod storage;
 pub mod text;
 
+/// Transient display events. Only the completed final answer is returned.
+#[cfg(target_os = "macos")]
+pub enum Preview<'a> {
+    Ready,
+    Reasoning,
+    Summary(&'a str),
+    Answer(&'a str),
+}
+
 /// Retain only explicit provider counters. Missing usage stays unknown.
 #[cfg(target_os = "macos")]
 pub fn with_usage(mut turn: serde_json::Value, usage: &serde_json::Value) -> serde_json::Value {

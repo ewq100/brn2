@@ -23,6 +23,7 @@ struct SourceCheck {
 pub(super) enum Focus {
     #[default]
     Draft,
+    Starter(usize),
     Scope,
     Agent,
     History,
@@ -425,10 +426,71 @@ impl App {
         self.progress = Arc::default();
     }
 
+    pub(super) fn welcome(&self) -> bool {
+        self.chat.history.turns.is_empty()
+            && self.chat.sending.is_none()
+            && self.chat.error.is_empty()
+            && self.chat.catchup.is_none()
+    }
+
+    pub(super) fn starters(&self) -> [&'static str; 3] {
+        if self.first_note() {
+            return ["New note", "Import a file", "Track a task"];
+        }
+        let library = self.chat.history.scope.keys().is_none();
+        [
+            "What’s happening?",
+            if library {
+                "What changed since I last checked?"
+            } else {
+                "What needs my attention?"
+            },
+            if library && self.work.items.iter().any(|r| r.outstanding()) {
+                "What am I waiting for?"
+            } else {
+                "Which decisions are still open?"
+            },
+        ]
+    }
+
+    pub(super) fn activate_starter(&mut self, index: usize) -> Result<(), Failure> {
+        self.notice.clear();
+        match index {
+            0 if self.first_note() => self.chat_command('s')?,
+            1 if self.first_note() => self.chat_command('f')?,
+            2 if self.first_note() => self.work_action(work::Action::Add, 0)?,
+            1 if self.chat.history.scope.keys().is_none() => {
+                self.navigate(navigation::Destination::CatchUp)?
+            }
+            _ if self.chat.draft.text.is_empty() => {
+                let question = self.starters()[index];
+                self.edit_draft().insert(question);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     pub(super) fn chat_key(&mut self, key: KeyEvent, width: u16) -> Result<(), Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let focus = self.chat.focus;
         self.chat.focus = Focus::Draft;
+        if !ctrl
+            && self.welcome()
+            && self.chat.draft.text.is_empty()
+            && matches!(key.code, Up | Down)
+            && matches!(focus, Focus::Draft | Focus::Starter(_))
+        {
+            let count = self.starters().len();
+            let index = match (focus, key.code) {
+                (Focus::Starter(i), Down) => (i + 1) % count,
+                (Focus::Starter(i), _) => (i + count - 1) % count,
+                (_, Down) => 0,
+                _ => count - 1,
+            };
+            self.chat.focus = Focus::Starter(index);
+            return Ok(());
+        }
         if matches!(key.code, Tab | BackTab) && self.pending.is_none() {
             let controls = if self.first_note() {
                 &[Focus::Draft, Focus::Submit][..]
@@ -455,6 +517,7 @@ impl App {
         }
         if key.code == Enter {
             match focus {
+                Focus::Starter(i) => return self.activate_starter(i),
                 Focus::Scope => return self.chat_command('o'),
                 Focus::Agent => return self.chat_command('A'),
                 Focus::History => return self.chat_command('t'),
@@ -464,7 +527,7 @@ impl App {
         if !ctrl && self.catch_key(key.code)? {
             return Ok(());
         }
-        let width = usize::from(width - 4);
+        let width = usize::from(view::chat_width(self, width) - 4);
         match key.code {
             Esc => self.enter_library()?,
             Enter => self.send_chat()?,
@@ -623,7 +686,7 @@ impl App {
                 self.prompt(if c == 'f' {
                     Prompt::Import
                 } else {
-                    Prompt::Capture
+                    Prompt::Write(writing::Writing::Capture)
                 });
             }
             _ => {}

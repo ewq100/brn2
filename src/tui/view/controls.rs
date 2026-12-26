@@ -21,7 +21,7 @@ pub(super) fn button(
         } else if color == FOCUS {
             text.fg(INK).bg(FOCUS).bold()
         } else {
-            text.fg(color).bold()
+            text.fg(color).bg(BUTTON).bold()
         };
         frame.render_widget(Line::from(label), hit);
         targets.push((hit, action));
@@ -61,8 +61,9 @@ pub(super) fn hints<'a>(
             _ => color,
         };
         targets.push((Rect::new(x, area.y, width, 1), target));
-        line.push_span(key.fg(tint).bold());
-        line.push_span(format!(" {name}   ").fg(INK));
+        line.push_span(key.fg(tint).bg(BUTTON).bold());
+        line.push_span(format!(" {name}").fg(INK).bg(BUTTON));
+        line.push_span("   ");
         x += width + 3;
     }
     frame.render_widget(line, area);
@@ -132,20 +133,32 @@ pub(super) fn input_rows(
     editor: Rect,
     focused: bool,
 ) {
-    let (rows, index, column) = input.visible(editor.width.into(), editor.height.into());
+    field_rows(frame, targets, input, editor, focused, 0..input.text.len());
+}
+
+fn field_rows(
+    frame: &mut Frame,
+    targets: &mut Targets,
+    input: &crate::tui::Input,
+    editor: Rect,
+    focused: bool,
+    field: std::ops::Range<usize>,
+) {
+    let (rows, index, column) =
+        input.visible_in(editor.width.into(), editor.height.into(), field.clone());
     let height = usize::from(editor.height);
     let top = index
         .saturating_sub(height / 2)
         .min(rows.len().saturating_sub(height));
     for i in 0..editor.height {
-        let end = input.text.len();
+        let end = field.end;
         let range = rows.get(top + usize::from(i)).cloned().unwrap_or(end..end);
         let rect = row(editor, i);
         frame.render_widget(Line::from(body(&input.text[range.clone()])), rect);
         targets.push((rect, Target::Editor(range.start, range.end)));
     }
     if focused {
-        frame.set_cursor_position((editor.x + column, editor.y + (index - top) as u16));
+        cursor(frame, editor.x + column, editor.y + (index - top) as u16);
     }
 }
 
@@ -224,15 +237,6 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
             "Import  ·  Paste a path or leave blank for Inbox",
             vec![submit("Import"), cancel],
         ),
-        Prompt::Capture => (
-            "Capture  ·  Name on first line",
-            vec![
-                control('s', "Save"),
-                pause,
-                control('d', "Discard"),
-                submit("New line"),
-            ],
-        ),
         Prompt::Within => ("Find here  ·  Blank clears", vec![submit("Find"), cancel]),
         Prompt::SavedOn => ("Last saved on  ·  YYYY-MM-DD", vec![submit("Find"), cancel]),
         Prompt::Search | Prompt::Words => {
@@ -263,7 +267,10 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
             )
         }
         Prompt::Create => ("Name your note", vec![submit("Open editor"), cancel]),
-        Prompt::Article => ("Name the article", vec![submit("Continue"), cancel]),
+        Prompt::Article => (
+            "Name the article · Cites selected notes",
+            vec![submit("Continue"), cancel],
+        ),
         Prompt::Ask => {
             let (title, verb) = if app.article_key.is_some() {
                 ("Write article", "Write")
@@ -474,7 +481,7 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
         items.push((
             Char('c'),
             if app.draft.text.is_empty() {
-                "Capture"
+                "New note"
             } else {
                 "Resume draft"
             },
@@ -604,43 +611,43 @@ fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
 }
 
 pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writing) {
-    let [header, hint, field, message, footer] = Layout::vertical([
-        Length(1),
-        Length(1),
-        Min(3),
-        Length(if app.notice.is_empty() { 1 } else { 2 }),
-        Length(1),
-    ])
-    .areas(area);
     let editing = mode == Writing::Edit;
-    let title = if editing && app.changed() {
-        "Revise note"
-    } else if editing {
-        "Edit note"
-    } else if mode == Writing::Copy {
-        "New copy · original stays unchanged"
-    } else if mode == Writing::First {
-        "Create your first note"
-    } else if mode == Writing::Words {
-        "My words · New library note"
-    } else if app.chat.history.temporary {
-        "Keep in library · temporary chat"
-    } else {
-        "Keep answer as an article"
+    let article =
+        matches!(mode, Writing::Answer(_)) || (editing && app.visible_article().is_some());
+    let title = match mode {
+        Writing::Edit if article => "Edit article",
+        Writing::Edit if app.changed() => "Revise note",
+        Writing::Edit => "Edit note",
+        Writing::First => "Create your first note",
+        Writing::Capture => "New note",
+        Writing::Words => "New note from my words",
+        Writing::Answer(_) => "Keep answer as an article",
+        Writing::Copy => "New copy · original stays unchanged",
     };
-    frame.render_widget(Line::from(format!(" {title}").fg(INK).bold()), header);
     let tip = if editing && app.changed() {
-        " Save will use the reviewed sources"
+        "Save will use the reviewed sources"
     } else if editing {
-        " Ctrl+S saves a new version"
+        if area.width < 62 {
+            "Ctrl+S saves a new version"
+        } else {
+            "Ctrl+S saves a new version · History keeps previous versions"
+        }
+    } else if article {
+        "Articles track the sources you cite."
     } else {
-        " Name on line 1 · edit the text below"
+        "A note keeps your own words in Library."
     };
-    frame.render_widget(Line::from(tip.fg(SKY)), hint);
     let description = if !app.notice.is_empty() {
         label(&app.notice)
     } else if editing {
-        "The previous version stays in History.".into()
+        let dirty = app.note.as_ref().is_some_and(|n| n.text != app.input.text);
+        let state = if dirty {
+            "Unsaved changes"
+        } else {
+            "Unchanged"
+        };
+        let (line, col) = app.input.position();
+        format!("{state}  ·  Line {line}  ·  Col {col}")
     } else if let Writing::Answer(index) = mode {
         let source = &app.chat.history.turns[index];
         if source.comparison.is_some() {
@@ -648,37 +655,100 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
         } else if app.chat.history.temporary {
             "Only this article will be saved.".to_owned()
         } else {
-            format!(
-                "{} · Only the sources you cite will be linked.",
-                label(&source.agent)
-            )
+            "Keep citations like [[Note@1]] to link sources.".into()
         }
-    } else if matches!(mode, Writing::First | Writing::Words) {
-        "Pin to suggest it in Library questions.".into()
+    } else if app.input.in_title() {
+        "Enter to write · Tab switches fields".into()
     } else {
-        "Only this note will be saved locally.".into()
+        "Tab changes fields · Enter adds a line".into()
     };
+    let rows = if app.notice.is_empty() { 1 } else { 2 };
+    let [header, hint, name, field, message, footer] = Layout::vertical([
+        Length(1),
+        Length(u16::from(area.height >= 10 + rows - 1)),
+        Length(if editing { 0 } else { 3 }),
+        Min(3),
+        Length(rows),
+        Length(1),
+    ])
+    .areas(area);
+    frame.render_widget(
+        Line::from(format!("  {title}").fg(INK).bold()).bg(RAIL),
+        header,
+    );
+    frame.render_widget(Line::from(format!("  {tip}").fg(MUTED)), hint);
     frame.render_widget(
         Paragraph::new(description)
             .fg(if app.notice.is_empty() { MUTED } else { GOLD })
             .wrap(Wrap { trim: true }),
         inset(message, 1, 0),
     );
-    app.page_size = field.height.saturating_sub(2);
-    let name = match mode {
-        Writing::Answer(_) => "New article name",
-        Writing::Words | Writing::First | Writing::Copy => "New note name",
-        Writing::Edit => app.key().unwrap_or_default(),
+    let input = &app.input;
+    let titled = !editing && input.in_title();
+    let mut start = 0;
+    if !editing {
+        let end = input.text.find('\n').unwrap_or(input.text.len());
+        start = (end + 1).min(input.text.len());
+        frame.render_widget(
+            panel("Title")
+                .bg(RAIL)
+                .border_style(if titled { MINT } else { EDGE }),
+            name,
+        );
+        let inner = inset(name, 2, 1);
+        if end == 0 {
+            frame.render_widget(" Give it a name…".fg(MUTED), inner);
+        }
+        field_rows(frame, &mut app.targets, input, inner, titled, 0..end);
+    }
+    let caption = if editing {
+        key_label(app.key().unwrap_or_default(), field.width, 8)
+    } else {
+        "Body".to_string()
     };
-    editor(frame, app, field, label(name), SKY);
+    frame.render_widget(
+        panel(&caption)
+            .bg(RAIL)
+            .border_style(if titled { EDGE } else { MINT }),
+        field,
+    );
+    let inner = inset(field, 2, 1);
+    app.page_size = inner.height;
+    if input.text.len() == start {
+        frame.render_widget(" Write or paste here…".fg(MUTED), row(inner, 0));
+    } else {
+        app.targets.push((inner, Target::Reader));
+    }
+    if !editing && !input.text.contains('\n') {
+        app.targets.push((inner, Target::Key(Tab)));
+    } else {
+        field_rows(
+            frame,
+            &mut app.targets,
+            input,
+            inner,
+            !titled,
+            start..input.text.len(),
+        );
+    }
     let mut button = button_row(frame, &mut app.targets, footer, 1);
     button(" ^S Save ", Target::Control('s'), MINT);
-    button("Esc Cancel", Target::Key(Esc), SKY);
-    if editing {
-        button("F5 Save copy", Target::Key(F(5)), SKY);
-    } else if matches!(mode, Writing::First | Writing::Words) {
-        button("F5 Save & pin", Target::Key(F(5)), SKY);
+    if mode == Writing::Capture {
+        button("Esc Pause", Target::Key(Esc), SKY);
+        button("^D Discard", Target::Control('d'), ROSE);
     } else {
-        button("Enter New line", Target::Key(Enter), MUTED);
+        button("Esc Cancel", Target::Key(Esc), SKY);
+        if editing {
+            button("F5 Save copy", Target::Key(F(5)), SKY);
+        } else if matches!(mode, Writing::First | Writing::Words) {
+            button("F5 Save & pin", Target::Key(F(5)), SKY);
+        }
+    }
+    if !editing {
+        button(
+            if titled { "Tab Body" } else { "Tab Title" },
+            Target::Key(Tab),
+            SKY,
+        );
     }
 }

@@ -20,6 +20,27 @@ impl App {
             .cloned()
     }
 
+    pub(super) fn hover_target(&self, event: MouseEvent) -> Option<ratatui::layout::Rect> {
+        use view::Target::*;
+        if !self.mouse {
+            return None;
+        }
+        let (rect, action) = self.target(event)?;
+        match action {
+            Reader | Library | AnswerBody | Editor(..) | Work(work::Action::Focus(..)) => None,
+            Navigate(to) if self.destination() == to && self.page != Page::Linked => None,
+            Navigate(navigation::Destination::CatchUp)
+                if self.chat.history.scope.keys().is_some() || self.pending.is_some() =>
+            {
+                None
+            }
+            Navigate(navigation::Destination::Work) if self.pending.is_some() => None,
+            Chat('d') if self.chat.has_drafts() => None,
+            Chat(_) if self.pending.is_some() => None,
+            _ => Some(rect),
+        }
+    }
+
     pub(super) fn mouse_event(&mut self, event: MouseEvent) -> Result<Option<KeyEvent>, Failure> {
         use MouseEventKind::{ScrollDown, ScrollUp};
         use view::Target;
@@ -167,11 +188,7 @@ impl App {
                         )?;
                     }
                 }
-                Some(Target::Suggestion(text)) => {
-                    if self.chat.draft.text.is_empty() {
-                        self.edit_draft().insert(text);
-                    }
-                }
+                Some(Target::Starter(i)) => self.activate_starter(i)?,
                 Some(Target::Read(name)) => self.follow_current(&name)?,
                 Some(Target::Note(index)) => self.select(index)?,
                 Some(Target::Reader) => self.reading = true,
@@ -250,8 +267,12 @@ fn visit(
 fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Result<()> {
     execute!(stdout(), EnableBracketedPaste, EnableMouseCapture)?;
     let mut drag: Option<clipboard::Drag> = None;
+    let mut copied = None;
+    let mut hover = None;
     loop {
         if app.finish() {
+            hover = None;
+            copied = None;
             drag = None;
         }
         #[cfg(target_os = "macos")]
@@ -260,17 +281,23 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
             app.notice = result.unwrap_or_else(|(_, _, message)| message);
         }
         if app.check_inbox() {
+            hover = None;
+            copied = None;
             drag = None;
         }
         let frame = terminal.draw(|frame| {
             view::draw(frame, app);
-            if let Some(selection) = &drag {
+            if let Some(rect) = hover {
+                view::hover(frame, app, rect);
+            }
+            if let Some(selection) = drag.as_ref().or(copied.as_ref()) {
                 if app.targets.iter().any(|(rect, target)| {
                     *rect == selection.area && matches!(target, view::Target::Reader)
                 }) {
                     view::highlight(frame, app, selection);
                 } else {
                     drag = None;
+                    copied = None;
                 }
             }
         })?;
@@ -283,6 +310,8 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
                     break None;
                 }
                 if app.check_inbox() || app.check_work() {
+                    hover = None;
+                    copied = None;
                     drag = None;
                     break None;
                 }
@@ -292,9 +321,20 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
                 continue;
             }
             let event = event::read()?;
+            if let Event::Mouse(mouse) = event
+                && mouse.kind == MouseEventKind::Moved
+            {
+                let next = app.hover_target(mouse);
+                if drag.is_some() || hover == next {
+                    continue;
+                }
+                hover = next;
+                break None;
+            }
+            hover = None;
+            copied = None;
             if let Event::Mouse(mouse) = event {
                 match mouse.kind {
-                    MouseEventKind::Moved => continue,
                     MouseEventKind::Drag(MouseButton::Left) if let Some(selection) = &mut drag => {
                         selection.extend(mouse.column, mouse.row);
                         break None;
@@ -314,6 +354,8 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
                         let text = selection.text(frame.buffer);
                         if !text.trim().is_empty() {
                             app.notice = clipboard::copy(&text);
+                            // Keep the copied range visible until the next interaction.
+                            copied = Some(selection);
                         }
                         break None;
                     }
@@ -326,6 +368,7 @@ fn run(app: &mut App, terminal: &mut ratatui::DefaultTerminal) -> std::io::Resul
                                 Some((
                                     _,
                                     view::Target::Reader
+                                        | view::Target::Editor(..)
                                         | view::Target::Catch(catchup::Action::Inspect(_))
                                         | view::Target::WorkSource { .. }
                                         | view::Target::Citation(..)

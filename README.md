@@ -37,8 +37,8 @@ prefix to every command for the separate library. A read in a missing
 workspace reports an error. `brn2 --help` lists the commands.
 
 For an empty library, type or paste a first note directly into the box.
-Click **Create note**, name it on the first line and click **Save**.
-You can ask a question right away or click the note’s name to read it.
+Click **Create note**, enter a **Title** and click **Save**.
+The note opens in Library. Click **Ask** or press **Q** to ask about it.
 
 Capture, search, backup and local viewing need no provider account.
 Check [what the agent can see](#agent-access) before asking about real data.
@@ -261,8 +261,8 @@ Type a decision or preference, for example “For trips to Riga I prefer
 the train.” Click **Save as note** above the draft (**F9**) to keep
 it without sending. To keep something you already wrote, click **Save
 my words** above that message. **F8** uses the latest or selected message.
-Name the note on line one, check the text below, then choose **Save**.
-Your draft stays in place. Use **Esc** in the form to cancel.
+Enter a **Title**, check the **Body**, then choose **Save** to read the
+note. Click **Ask** to resume your draft. **Esc** in the form cancels.
 
 This saves just the text in the form, even in a temporary chat. You can
 find the note from a new Library conversation. An existing project or
@@ -287,10 +287,10 @@ answer. A pin cannot guarantee the agent will use it.
 
 ### Keep a useful answer
 
-Click **Keep** beside the answer, even halfway up a conversation. Name the
-article on line one and edit the answer below. **Save** or **Ctrl+S** makes
-a new article in the library. **Esc** cancels. Both return to your question
-and leave the original answer intact. This runs locally and works offline.
+Click **Keep** beside the answer, even halfway up a conversation. Enter a
+**Title** and press **Tab** to edit the **Body**. **Save** or **Ctrl+S**
+opens the new article in Library. Click **Ask** to return to your question.
+**Esc** in the form cancels. The original answer stays intact. This works offline.
 
 Keep at least one exact `[[name@revision]]` citation. Only sources cited
 in the edited text become dependencies. BRN checks the opened versions,
@@ -494,9 +494,9 @@ open note. Move between matches with **Next** and **Previous**. **Edit**
 places the cursor just after the selected wording. Saving returns to the
 same place and keeps the original version in History.
 
-For a quick note, press **c**, type a name on the first line, press **Enter**
+For a quick note, press **c**, enter a title, press **Enter**
 and write or paste the body. **Ctrl+S** saves a new note. If the name is
-taken, edit the first line and save again. **Esc** pauses the capture in
+taken, edit the title and save again. **Esc** pauses the capture in
 memory until you resume it with **c** or quit. Press **Ctrl+D** twice to
 discard a draft. Quitting with an unsaved capture also takes two presses.
 

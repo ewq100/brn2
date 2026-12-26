@@ -11,7 +11,81 @@ pub struct Progress {
     pub opened: AtomicUsize,
     pub pages: AtomicUsize,
     // Display only. The client must still confirm a complete result.
-    pub partial: Arc<Mutex<String>>,
+    pub live: Arc<Mutex<Live>>,
+}
+
+#[derive(Default)]
+pub struct Live {
+    pub stage: &'static str,
+    pub activity: Vec<String>,
+    pub summary: String,
+    pub partial: String,
+}
+
+#[cfg(target_os = "macos")]
+impl Live {
+    pub fn preview(&mut self, event: brn2::Preview<'_>) {
+        use brn2::Preview;
+        match event {
+            Preview::Ready => self.stage = "Working",
+            Preview::Reasoning => {
+                if self.stage != "Reasoning" {
+                    self.summary.clear();
+                }
+                self.stage = "Reasoning";
+            }
+            Preview::Summary(delta) => {
+                self.stage = "Reasoning";
+                self.summary.push_str(delta);
+                if self.summary.len() > 2048 {
+                    let start = self.summary.ceil_char_boundary(self.summary.len() - 1536);
+                    self.summary.drain(..start);
+                }
+            }
+            Preview::Answer(delta) => {
+                self.stage = "Writing answer";
+                self.partial.push_str(delta);
+            }
+        }
+    }
+
+    // Describe successful operations from BRN's results, never from a requested
+    // key, model-provided narration, document body or raw tool arguments.
+    fn completed(&mut self, tool: &str, result: &Value) {
+        self.stage = "Working";
+        let event = if result.get("error").is_some() {
+            "Request unavailable".into()
+        } else {
+            match tool {
+                "search" => {
+                    let n = result["matches"].as_array().map_or(0, Vec::len);
+                    format!(
+                        "Searched notes · {n} result{}",
+                        if n == 1 { "" } else { "s" }
+                    )
+                }
+                "read" | "explore" => {
+                    let names = result["notes"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|n| n["key"].as_str())
+                        .collect::<Vec<_>>();
+                    if names.is_empty() {
+                        "No notes found".into()
+                    } else {
+                        format!("Opened {}", names.join(", "))
+                    }
+                }
+                "page" => "Viewed a PDF page".into(),
+                "propose_edit" => "Prepared an edit for review".into(),
+                "propose_task" => "Prepared a task for review".into(),
+                "remember" => "Suggested a memory".into(),
+                _ => return,
+            }
+        };
+        self.activity.push(event);
+    }
 }
 
 #[derive(Clone)]
@@ -155,6 +229,17 @@ impl Agent {
                 ),
             ));
         }
+        let mut call = |tool: &str, args: &Value| {
+            progress.live.lock().unwrap().stage = match tool {
+                "search" | "explore" => "Searching notes",
+                "read" => "Opening notes",
+                "page" => "Loading PDF page",
+                _ => "Working",
+            };
+            let result = call(tool, args);
+            progress.live.lock().unwrap().completed(tool, &result);
+            result
+        };
         match self.name {
             "codex" => codex::turn(
                 dir,
@@ -163,7 +248,7 @@ impl Agent {
                 &progress.cancel,
                 tools,
                 |tool, args| Some(call(tool, args)),
-                |text| progress.partial.lock().unwrap().push_str(text),
+                |event| progress.live.lock().unwrap().preview(event),
             )
             .map_err(|e| (5, "agent", format!("Codex: {e}")))?
             .ok_or((5, "agent", "Codex interrupted".into())),

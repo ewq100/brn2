@@ -5,6 +5,7 @@ use super::*;
 pub(super) enum Writing {
     Answer(usize),
     First,
+    Capture,
     Words,
     Edit,
     Copy,
@@ -78,28 +79,26 @@ impl App {
         let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
         let name = name.trim().to_owned();
         if name.is_empty() || body.trim().is_empty() {
-            self.notice = "Enter a name, then text on line 2.".into();
+            self.notice = "Add a title and body before saving.".into();
             return Ok(());
         }
         match self.db.capture(&name, body, pin) {
-            Ok(_) if self.page == Page::Chat => {
+            Ok(rev) => {
                 if self.prompt == Some(Prompt::Write(Writing::First)) {
                     self.chat.draft = Input::default();
                     self.chat.local_draft = false;
                 }
-                self.kept(&name)?;
-                if pin {
-                    self.notice = "Pinned for Library questions.".into();
-                }
-            }
-            Ok(rev) => {
                 self.prompt = None;
                 self.query = None;
                 self.input = Input::default();
                 self.after_edit(name, Ok(Some(rev)))?;
+                self.reading = true;
+                if pin {
+                    self.notice.push_str(" · Pinned");
+                }
             }
             Err(notes::Error::Stale(_)) => {
-                self.notice = "Name taken. Edit line 1 to rename.".into()
+                self.notice = "Name taken. Choose a different title.".into()
             }
             Err(e @ notes::Error::PinsFull) => self.notice = Failure::from(e).2,
             Err(e) => return Err(e.into()),
@@ -147,8 +146,8 @@ impl App {
         self.input = Input::default();
         self.query = None;
         self.reload(Some(name))?;
-        self.open_chat();
-        self.notice = format!("Saved {name} · Esc to read");
+        self.reading = true;
+        self.notice = format!("Saved {name} · Article · Q returns to chat");
         Ok(())
     }
 
@@ -161,6 +160,23 @@ impl App {
     ) -> Result<(), Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
+            Esc if mode == Writing::Capture => {
+                self.prompt = None;
+                self.draft = std::mem::take(&mut self.input);
+                if !self.draft.text.is_empty() {
+                    self.notice = "c  Resume unsaved note".into();
+                }
+            }
+            Char('d') if ctrl && mode == Writing::Capture => {
+                if self.input.text.is_empty() || warning == Some(Warning::Discard) {
+                    self.prompt = None;
+                    self.input = Input::default();
+                    self.notice = "Draft discarded".into();
+                } else {
+                    self.warning = Some(Warning::Discard);
+                    self.notice = "Press Ctrl+D again to discard".into();
+                }
+            }
             Esc if mode == Writing::Edit
                 && warning != Some(Warning::Discard)
                 && self
@@ -189,7 +205,11 @@ impl App {
             }
             Char('s') if ctrl && mode == Writing::Edit => self.commit_note()?,
             Char('s')
-                if ctrl && matches!(mode, Writing::First | Writing::Words | Writing::Copy) =>
+                if ctrl
+                    && matches!(
+                        mode,
+                        Writing::First | Writing::Words | Writing::Copy | Writing::Capture
+                    ) =>
             {
                 self.capture(false)?
             }
@@ -208,6 +228,9 @@ impl App {
                     Err((_, _, message)) => self.notice = message,
                 }
             }
+            _ if mode != Writing::Edit && self.input.at_field_break(key) => {}
+            Tab | BackTab if mode != Writing::Edit => self.input.switch_field(),
+            Enter if mode != Writing::Edit && self.input.in_title() => self.input.switch_field(),
             Enter => self.input.insert("\n"),
             PageUp | PageDown => {
                 let direction = if key.code == PageUp { Up } else { Down };

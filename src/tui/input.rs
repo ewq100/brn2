@@ -159,18 +159,69 @@ impl Input {
     // Soft wrapping restarts after each newline. Lines farther than the
     // editor's height from the cursor cannot contribute any visible rows.
     pub fn visible(&self, width: usize, height: usize) -> (Vec<Range<usize>>, usize, u16) {
+        self.visible_in(width, height, 0..self.text.len())
+    }
+
+    pub fn in_title(&self) -> bool {
+        !self.text[..self.cursor].contains('\n')
+    }
+
+    // Named documents keep one backing string so multiline paste, pausing
+    // and saving use the same bytes. Editing must preserve the field break.
+    pub fn at_field_break(&self, key: KeyEvent) -> bool {
+        let Some(end) = self.text.find('\n') else {
+            return false;
+        };
+        match key.code {
+            Delete => self.cursor == end,
+            Backspace => self.cursor == end + 1,
+            Char('w') if key.modifiers.contains(KeyModifiers::CONTROL) && self.cursor > end => {
+                self.text[end + 1..self.cursor].trim().is_empty()
+            }
+            _ => false,
+        }
+    }
+
+    pub fn switch_field(&mut self) {
+        if self.in_title() {
+            if let Some(end) = self.text.find('\n') {
+                self.cursor = end + 1;
+            } else {
+                self.cursor = self.text.len();
+                self.insert("\n");
+            }
+        } else {
+            self.cursor = 0;
+            self.edit(End, 1);
+        }
+    }
+
+    pub fn position(&self) -> (usize, usize) {
+        let before = &self.text[..self.cursor];
+        let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
+        let column = before.rsplit('\n').next().unwrap().graphemes(true).count() + 1;
+        (line, column)
+    }
+
+    pub fn visible_in(
+        &self,
+        width: usize,
+        height: usize,
+        field: Range<usize>,
+    ) -> (Vec<Range<usize>>, usize, u16) {
+        let cursor = self.cursor.clamp(field.start, field.end);
         let n = height.saturating_sub(1);
-        let start = self.text[..self.cursor]
+        let start = self.text[field.start..cursor]
             .rmatch_indices('\n')
             .nth(n)
-            .map_or(0, |(i, _)| i + 1);
-        let end = self.text[self.cursor..].match_indices('\n').nth(n).map_or(
-            self.text.len(),
-            |(i, _)| {
-                let newline = self.cursor + i;
+            .map_or(field.start, |(i, _)| field.start + i + 1);
+        let end = self.text[cursor..field.end]
+            .match_indices('\n')
+            .nth(n)
+            .map_or(field.end, |(i, _)| {
+                let newline = cursor + i;
                 newline - usize::from(self.text[..newline].ends_with('\r'))
-            },
-        );
+            });
         self.measure(width, start..end, usize::MAX)
     }
 

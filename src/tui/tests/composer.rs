@@ -368,3 +368,40 @@ fn inserting_a_base_character_or_a_joiner_never_leaves_the_cursor_inside_a_graph
         assert_eq!(input.text, expected);
     }
 }
+
+#[test]
+fn new_note_has_separate_fields_and_opens_in_library_without_losing_chat() {
+    let (dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Friday", &[]);
+    app.refresh_home().unwrap();
+    app.paste("What time?");
+    click_text(&mut app, "New note");
+    let screen = draw(&mut app, 42, 10);
+    assert!(screen.contains("Title") && screen.contains("Body"));
+    app.paste("Tickets");
+    click_at_size(&mut app, "Write or paste", 42, 10);
+    press(&mut app, &[Backspace]);
+    app.paste("Põhja\nGate 2");
+    press(&mut app, &[BackTab, Delete]);
+    app.paste(" 2026");
+    press(&mut app, &[Enter, Backspace]);
+    assert_eq!(app.input.text, "Tickets 2026\nPõhja\nGate 2");
+    click_at_size(&mut app, "Save", 42, 10);
+    assert!(app.page == Page::Note && app.reading);
+    assert_eq!(app.key(), Some("Tickets 2026"));
+    click_at_size(&mut app, "Edit", 42, 10);
+    press(&mut app, &[End, Char('!')]);
+    assert!(draw(&mut app, 80, 24).contains("Unsaved changes  ·  Line 1  ·  Col 7"));
+    control(&mut app, 's');
+    assert_eq!(
+        Notes::open(dir.path())
+            .unwrap()
+            .read("Tickets 2026", None)
+            .unwrap()
+            .text,
+        "Põhja!\nGate 2"
+    );
+    press(&mut app, &[Char('Q')]);
+    assert_eq!(app.chat.draft.text, "What time?");
+    assert!(app.pending.is_none());
+}

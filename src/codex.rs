@@ -1,5 +1,5 @@
 //! One ephemeral Codex App Server turn. No inherited MCP or built-in tools.
-use crate::sandbox;
+use crate::{Preview, sandbox};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -15,7 +15,7 @@ pub fn turn(
     cancel: &AtomicBool,
     tools: Vec<Value>,
     mut call: impl FnMut(&str, &Value) -> Option<Value>,
-    mut preview: impl FnMut(&str),
+    mut preview: impl FnMut(Preview<'_>),
 ) -> Result<Option<Value>, Box<dyn std::error::Error>> {
     let empty = tempfile::tempdir()?;
     let mut command = sandbox::isolated(dir, "codex")?;
@@ -98,8 +98,21 @@ pub fn turn(
                         );
                     }
                     send(json!({"id":4,"method":"turn/start","params":{
-                        "threadId":r["thread"]["id"],"effort":effort,"input":[{"type":"text","text":question}]
+                        "threadId":r["thread"]["id"],"effort":effort,"summary":"auto","input":[{"type":"text","text":question}]
                     }}))?;
+                }
+                (Some("turn/started"), _) => preview(Preview::Ready),
+                (Some("item/started"), _) if p["item"]["type"] == "reasoning" => {
+                    preview(Preview::Reasoning);
+                }
+                // Only the provider's public summary. Never forward raw reasoning.
+                (Some("item/reasoning/summaryPartAdded"), _) if !interrupted => {
+                    preview(Preview::Summary(" "));
+                }
+                (Some("item/reasoning/summaryTextDelta"), _)
+                    if !interrupted && let Some(delta) = p["delta"].as_str() =>
+                {
+                    preview(Preview::Summary(delta));
                 }
                 (Some("model/rerouted"), _) => {
                     return Err("Codex switched models during the turn. No result accepted.".into());
@@ -143,7 +156,7 @@ pub fn turn(
                         && p["itemId"] == id.as_str()
                         && let Some(text) = p["delta"].as_str() =>
                 {
-                    preview(text);
+                    preview(Preview::Answer(text));
                 }
                 (Some("item/completed"), _) if p["item"]["phase"] == "final_answer" => {
                     final_id = None;

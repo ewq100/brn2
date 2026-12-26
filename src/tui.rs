@@ -64,7 +64,6 @@ enum Prompt {
     SavedOn,
     Within,
     Create,
-    Capture,
     Write(Writing),
     Article,
     Ask,
@@ -154,6 +153,7 @@ struct App {
     preview: preview::Preview,
     keys: Vec<String>,
     pins: Vec<String>,
+    articles: std::collections::BTreeSet<String>,
     attention: usize,
     recent: usize,
     brief: Option<String>,
@@ -227,6 +227,7 @@ impl App {
             preview: preview::Preview::default(),
             keys: vec![],
             pins: vec![],
+            articles: Default::default(),
             attention: 0,
             recent: 0,
             brief: None,
@@ -315,6 +316,7 @@ impl App {
     fn reload(&mut self, prefer: Option<&str>) -> Result<(), Failure> {
         self.work.reload(&self.db, None)?;
         self.pins = self.db.pins()?;
+        self.articles = self.db.article_keys()?;
         self.inbox_changed = false;
         if let Some(q) = &self.query {
             let hits = self.db.search_by(&q.terms, q.order, q.day.as_deref())?;
@@ -439,7 +441,7 @@ impl App {
         }
         self.input = match mode {
             Prompt::Agent(_) => self.agent_input(),
-            Prompt::Capture => std::mem::take(&mut self.draft),
+            Prompt::Write(Writing::Capture) => std::mem::take(&mut self.draft),
             Prompt::Ask => {
                 let scope = self.scope();
                 let matches = |q: &Question| q.scope == scope && q.article == self.article_key;
@@ -480,10 +482,7 @@ impl App {
         text.retain(|c| !c.is_control() || matches!(c, '\n' | '\t'));
         if self.review.is_none()
             && !self.chat_editor()
-            && !matches!(
-                self.prompt,
-                Some(Prompt::Ask | Prompt::Capture | Prompt::Write(_))
-            )
+            && !matches!(self.prompt, Some(Prompt::Ask | Prompt::Write(_)))
         {
             text = text.replace(['\n', '\t'], " ");
         }
@@ -514,7 +513,7 @@ impl App {
 
     fn unsaved_capture(&self) -> bool {
         !self.draft.text.is_empty()
-            || (self.prompt == Some(Prompt::Capture) && !self.input.text.is_empty())
+            || (self.prompt == Some(Prompt::Write(Writing::Capture)) && !self.input.text.is_empty())
     }
 
     fn can_quit(&mut self) -> bool {
@@ -626,11 +625,6 @@ impl App {
                 if let Prompt::Agent(previous) = prompt {
                     self.agent = Agent::load(&self.db, previous)?;
                     self.scroll = self.before_panel;
-                } else if prompt == Prompt::Capture {
-                    self.draft = std::mem::take(&mut self.input);
-                    if !self.draft.text.is_empty() {
-                        self.notice = "c  Resume unsaved capture".into();
-                    }
                 } else if prompt == Prompt::Ask && !self.input.text.is_empty() {
                     let question = self.take_question();
                     if self
@@ -647,8 +641,7 @@ impl App {
                 self.prompt = None;
                 self.article_key = None;
             }
-            Char('s') if ctrl && prompt == Prompt::Capture => self.capture(false)?,
-            Char('d') if ctrl && matches!(prompt, Prompt::Capture | Prompt::Ask) => {
+            Char('d') if ctrl && prompt == Prompt::Ask => {
                 if self.input.text.is_empty() || warning == Some(Warning::Discard) {
                     self.prompt = None;
                     self.article_key = None;
@@ -659,7 +652,6 @@ impl App {
                     self.notice = "Press Ctrl+D again to discard".into();
                 }
             }
-            Enter if prompt == Prompt::Capture => self.input.insert("\n"),
             Char('o') if ctrl && prompt == Prompt::Ask => {
                 self.picker = Some(Picker::notes(Kind::Evidence, self.db.keys()?));
             }
@@ -769,8 +761,7 @@ impl App {
                         self.prompt(Prompt::Ask);
                     }
                     Prompt::Ask => self.ask(text)?,
-                    Prompt::Capture
-                    | Prompt::Write(_)
+                    Prompt::Write(_)
                     | Prompt::Agent(_)
                     | Prompt::Check
                     | Prompt::Refresh
@@ -963,7 +954,7 @@ impl App {
                     self.open_chat();
                 }
             }
-            Char('c') => self.prompt(Prompt::Capture),
+            Char('c') => self.prompt(Prompt::Write(Writing::Capture)),
             Char('i') => self.prompt(Prompt::Import),
             Char('I') => self.show(Page::Inbox),
             #[cfg(target_os = "macos")]
