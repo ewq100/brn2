@@ -379,10 +379,13 @@ impl App {
             request.scope.join(", "),
             request.input.text.trim()
         );
-        // Ctrl+O may have changed the selection since the editor opened.
-        self.question
-            .take_if(|q| q.scope == request.scope && q.article == request.article);
-        self.retry = None;
+        // A new answer replaces the retry shortcut, not an unsent
+        // request from another selection.
+        if let Some(previous) = self.retry.take()
+            && !previous.input.text.is_empty()
+        {
+            self.paused.push(previous);
+        }
         self.submitted = Some(request);
         self.begin_response(job);
     }

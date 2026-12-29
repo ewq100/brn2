@@ -211,6 +211,7 @@ fn live_status_stop_edit_and_copy_only_the_reply() {
     finish_turn(&mut app);
     assert!(app.copy_body().is_none());
     assert!(draw(&mut app, 90, 22).contains("Stopped"));
+    assert!(!app.can_quit());
     click_text(&mut app, "E Edit request");
     assert_eq!(app.input.text, "Which day?");
     assert!(app.pending.is_none());
@@ -230,4 +231,59 @@ fn live_status_stop_edit_and_copy_only_the_reply() {
     assert!(screen.find("Check date").unwrap() < screen.find("Friday").unwrap());
     assert!(screen.find("Friday").unwrap() < screen.find("Which day?").unwrap());
     assert_eq!(app.copy_body(), Some("**Friday**\n[[Order@2]]"));
+}
+
+#[test]
+fn library_question_warns_before_quitting_while_typing_or_paused() {
+    let (_dir, mut app) = in_library();
+    save(&mut app.db, "Port", 0, "Friday", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('a')]);
+    app.paste("When?");
+    assert!(!app.can_quit());
+    press(&mut app, &[Esc]);
+    assert_eq!(app.input.text, "When?");
+    press(&mut app, &[Esc, Char('Q')]);
+    assert!(!app.can_quit());
+    assert!(app.notice.contains("Unsent question"));
+    press(&mut app, &[Esc, Esc, Char('a')]);
+    assert_eq!(app.input.text, "When?");
+    control(&mut app, 'd');
+    control(&mut app, 'd');
+    assert!(app.can_quit());
+}
+
+#[test]
+fn paused_questions_follow_each_library_selection() {
+    let (_dir, mut app) = in_library();
+    save(&mut app.db, "Port", 0, "Friday", &[]);
+    save(&mut app.db, "Pier", 0, "Gate A", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('a')]);
+    app.paste("First?");
+    press(&mut app, &[Esc]);
+    assert!(draw(&mut app, 80, 24).contains("a Resume question"));
+    press(&mut app, &[Down, Char('a')]);
+    assert!(app.input.text.is_empty());
+    app.paste("Second?");
+    press(&mut app, &[Esc, Up, Char('a')]);
+    assert_eq!(app.input.text, "First?");
+    press(&mut app, &[Esc, Down, Char('a')]);
+    assert_eq!(app.input.text, "Second?");
+}
+
+#[test]
+fn find_from_a_library_question_pauses_instead_of_sending() {
+    let (_dir, mut app) = in_library();
+    save(&mut app.db, "Port", 0, "Friday ferry", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('a')]);
+    app.paste("When?");
+    press(&mut app, &[F(4)]);
+    assert!(app.prompt == Some(Prompt::Search));
+    app.paste("ferry");
+    press(&mut app, &[Enter]);
+    assert!(app.pending.is_none() && app.query.is_some());
+    press(&mut app, &[Esc, Char('a')]);
+    assert_eq!(app.input.text, "When?");
 }

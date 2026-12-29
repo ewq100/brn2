@@ -133,12 +133,30 @@ impl Input {
         }
     }
 
+    // A soft continuation has a display-only prefix. Byte offsets still
+    // address the original quote for editing, mouse placement and sending.
+    fn prefix(line: &str) -> &'static str {
+        ["> + ", "> − ", "> "]
+            .into_iter()
+            .find(|p| line.starts_with(p))
+            .unwrap_or("")
+    }
+
+    pub fn continuation(&self, start: usize) -> &'static str {
+        Self::prefix(self.text[..start].rsplit('\n').next().unwrap())
+    }
+
     pub fn place(&mut self, range: Range<usize>, col: u16) {
-        let mut x = 0;
+        let mut x = self.continuation(range.start).chars().count();
         self.cursor = range.start;
+        // A soft row's end is already the first caret of the next row.
+        // Clicking past the text or moving up must stay on the target row.
+        let tail = &self.text[range.end..];
+        let soft = !tail.is_empty() && !tail.starts_with(['\n', '\r']);
+        let end = range.end;
         for g in self.text[range].graphemes(true) {
             x += cells(g);
-            if x > col as usize {
+            if x > col as usize || (soft && self.cursor + g.len() == end) {
                 break;
             }
             self.cursor += g.len();
@@ -184,10 +202,8 @@ impl Input {
 
     pub fn switch_field(&mut self) {
         if self.in_title() {
-            if let Some(end) = self.text.find('\n') {
-                self.cursor = end + 1;
-            } else {
-                self.cursor = self.text.len();
+            self.cursor = self.text.len();
+            if !self.text.contains('\n') {
                 self.insert("\n");
             }
         } else {
@@ -235,16 +251,32 @@ impl Input {
         let mut rows = vec![];
         let (mut start, mut col) = (range.start, 0);
         let mut cursor = (0, 0);
+        let mut word_start = true;
         let text = &self.text[range.clone()];
+        let mut indent = Self::prefix(text).chars().count();
         for (offset, g) in text.grapheme_indices(true).chain([(text.len(), "")]) {
             let i = range.start + offset;
-            let cells = cells(g);
+            let size = cells(g);
             let line_break = matches!(g, "\n" | "\r\n");
             let newline = line_break || (g.is_empty() && range.end < self.text.len());
-            if !newline && (col == width || col + cells > width) {
+            // Look ahead only to the edge of this row. Keep byte ranges
+            // intact for mouse placement, vertical movement and saving.
+            let space = g.chars().next().is_some_and(char::is_whitespace);
+            let wrap_word = word_start && !space && col > 0 && !g.is_empty() && {
+                let mut used = col;
+                text[offset..]
+                    .graphemes(true)
+                    .take_while(|part| !part.chars().next().unwrap().is_whitespace())
+                    .any(|part| {
+                        used += cells(part);
+                        used > width
+                    })
+            };
+            word_start = space;
+            if !newline && (col == width || col + size > width || wrap_word) {
                 rows.push(start..i);
                 start = i;
-                col = 0;
+                col = if width >= indent + 2 { indent } else { 0 };
             }
             if self.cursor == i {
                 cursor = (rows.len(), col.min(width - 1) as u16);
@@ -252,9 +284,10 @@ impl Input {
             if line_break {
                 rows.push(start..i);
                 start = i + g.len();
+                indent = Self::prefix(&self.text[start..]).chars().count();
                 col = 0;
             } else {
-                col += cells;
+                col += size;
             }
             if rows.len() >= limit {
                 return (rows, cursor.0, cursor.1);

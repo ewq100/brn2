@@ -155,10 +155,10 @@ fn correct_a_preference_in_brn_and_keep_unsaved_words_if_another_writer_wins() {
     );
     assert_eq!(saved.revision, 2);
     press(&mut app, &[Char('u')]);
-    assert_eq!(
-        other.read("Riga", None).unwrap().text,
-        "I prefer the train."
-    );
+    let restored = other.read("Riga", None).unwrap();
+    assert_eq!(restored.text, "I prefer the train.");
+    assert_eq!(restored.change.unwrap().reason, "Restored v1 in Library.");
+    assert!(app.notice.contains("v3"));
     click_at_size(&mut app, "Edit", 42, 10);
     press(&mut app, &[End]);
     app.paste(" Morning only.");
@@ -241,7 +241,9 @@ fn compose_edit_paste_and_resize_without_sending() {
     control(&mut app, 'd');
     assert!(app.unsaved_capture());
     control(&mut app, 'd');
-    assert!(app.prompt.is_none() && app.can_quit());
+    // Discarding the capture leaves the paused question protected.
+    assert!(app.prompt.is_none() && !app.can_quit());
+    assert!(app.notice.contains("Unsent question"));
     assert!(app.pending.is_none() && app.draft.text.is_empty());
     assert!(matches!(
         app.db.read("Discard", None),
@@ -370,7 +372,7 @@ fn inserting_a_base_character_or_a_joiner_never_leaves_the_cursor_inside_a_graph
 }
 
 #[test]
-fn new_note_has_separate_fields_and_opens_in_library_without_losing_chat() {
+fn new_note_returns_to_ask_and_selects_the_saved_note_in_library() {
     let (dir, mut app) = fresh();
     save(&mut app.db, "Port", 0, "Friday", &[]);
     app.refresh_home().unwrap();
@@ -384,10 +386,12 @@ fn new_note_has_separate_fields_and_opens_in_library_without_losing_chat() {
     app.paste("Põhja\nGate 2");
     press(&mut app, &[BackTab, Delete]);
     app.paste(" 2026");
-    press(&mut app, &[Enter, Backspace]);
+    press(&mut app, &[Enter, Home, Up, Home, Backspace]);
     assert_eq!(app.input.text, "Tickets 2026\nPõhja\nGate 2");
     click_at_size(&mut app, "Save", 42, 10);
-    assert!(app.page == Page::Note && app.reading);
+    assert!(app.page == Page::Chat && app.chat.focus == chat::Focus::Draft);
+    assert_eq!(app.chat.draft.text, "What time?");
+    click_text(&mut app, "Library");
     assert_eq!(app.key(), Some("Tickets 2026"));
     click_at_size(&mut app, "Edit", 42, 10);
     press(&mut app, &[End, Char('!')]);
@@ -404,4 +408,197 @@ fn new_note_has_separate_fields_and_opens_in_library_without_losing_chat() {
     press(&mut app, &[Char('Q')]);
     assert_eq!(app.chat.draft.text, "What time?");
     assert!(app.pending.is_none());
+}
+
+#[test]
+fn word_wrap_keeps_times_intact_and_tracks_the_cursor() {
+    let mut input = Input::default();
+    input.insert("Ferry at 23:10");
+    input.edit(Left, 12);
+    input.edit(Left, 12);
+    assert_eq!(input.rows(12), (vec![0..9, 9..14], 1, 3));
+    input.edit(Up, 12);
+    input.edit(Down, 12);
+    input.insert("!");
+    assert_eq!(input.text, "Ferry at 23:!10");
+}
+
+#[test]
+fn up_from_a_longer_word_lands_on_the_shorter_visual_row() {
+    let mut input = Input::default();
+    input.insert("go tomorrow");
+    input.edit(Up, 10);
+    assert_eq!(input.rows(10).1, 0);
+    input.insert("!");
+    assert_eq!(input.text, "go! tomorrow");
+}
+
+#[test]
+fn discarding_a_conflicted_edit_reopens_the_current_revision() {
+    let (dir, mut app) = in_library();
+    save(&mut app.db, "Port", 0, "Friday", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('e'), End, Char('!')]);
+    save(
+        &mut Notes::open(dir.path()).unwrap(),
+        "Port",
+        1,
+        "Saturday",
+        &[],
+    );
+    control(&mut app, 's');
+    assert_eq!(app.input.text, "Friday!");
+    assert!(app.notice.contains("changed"));
+    press(&mut app, &[Esc]);
+    assert_eq!(app.input.text, "Friday!");
+    press(&mut app, &[Esc]);
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 2)));
+    press(&mut app, &[Char('e')]);
+    assert_eq!(app.input.text, "Saturday");
+}
+
+#[test]
+fn conflict_compare_preserves_unsaved_input_and_keeps_quick_quote_disabled() {
+    let (dir, mut app) = in_library();
+    save(&mut app.db, "Order", 0, "Friday", &[]);
+    app.reload(None).unwrap();
+    press(&mut app, &[Char('e'), End, Char('!')]);
+    save(
+        &mut Notes::open(dir.path()).unwrap(),
+        "Order",
+        1,
+        "Tuesday",
+        &[],
+    );
+    control(&mut app, 's');
+    click_at_size(&mut app, "F6 Compare", 80, 24);
+    let compare = draw(&mut app, 80, 24);
+    assert!(
+        compare.contains("− Friday")
+            && compare.contains("+ Tuesday")
+            && !compare.contains("Quote in chat"),
+        "{compare}"
+    );
+    press(&mut app, &[Char('Q'), Esc]);
+    assert_eq!(app.input.text, "Friday!");
+    assert!(app.prompt.is_some() && app.chat.draft.text.is_empty());
+}
+
+#[test]
+fn typing_after_a_second_save_cannot_trigger_library_shortcuts() {
+    let (dir, mut app) = fresh();
+    app.paste("First note");
+    press(&mut app, &[Enter]);
+    control(&mut app, 's');
+    control(&mut app, 's');
+    app.paste("Ferry");
+    press(&mut app, &[Enter]);
+    app.paste("22:40");
+    control(&mut app, 's');
+    for c in "When is the last ferry?".chars() {
+        press(&mut app, &[Char(c)]);
+    }
+    assert!(app.page == Page::Chat && !app.in_work());
+    assert_eq!(app.chat.draft.text, "When is the last ferry?");
+    press(&mut app, &[F(9)]);
+    assert!(draw(&mut app, 80, 24).contains("From first line · When is the last ferry?"));
+    control(&mut app, 's');
+    assert!(app.page == Page::Chat && app.pending.is_none());
+    let mut db = Notes::open(dir.path()).unwrap();
+    assert!(db.work_list().unwrap().is_empty());
+    assert_eq!(db.read("Ferry", None).unwrap().text, "22:40");
+    assert_eq!(
+        db.read("When is the last ferry?", None).unwrap().text,
+        app.chat.draft.text
+    );
+}
+
+#[test]
+fn long_quoted_drafts_show_when_text_extends_beyond_the_editor() {
+    let (_dir, mut app) = fresh();
+    app.chat.append_quote(notes::Quote {
+        text: "\n> One\n> Two\n> Three\n> Four\n> Five\n> Six".into(),
+        versions: vec![],
+    });
+    let start = draw(&mut app, 80, 24);
+    assert!(
+        start.contains("↓> Four") && !start.contains("> Six"),
+        "{start}"
+    );
+    press(&mut app, &[Down; 6]);
+    let end = draw(&mut app, 80, 24);
+    assert!(end.contains("↑> Two") && end.contains("> Six"), "{end}");
+}
+
+#[test]
+fn clear_draft_removes_every_line_before_a_new_chat() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Ferry", &[]);
+    app.refresh_home().unwrap();
+    app.paste("Draft one\nDraft two");
+    control(&mut app, 'd');
+    assert!(draw(&mut app, 80, 24).contains("Clear draft"));
+    control(&mut app, 'p');
+    app.paste("Clear draft");
+    press(&mut app, &[Enter]);
+    assert!(app.chat.draft.text.is_empty());
+    assert!(app.pending.is_none());
+    control(&mut app, 'p');
+    app.paste("Undo clear");
+    press(&mut app, &[Enter]);
+    assert_eq!(app.chat.draft.text, "Draft one\nDraft two");
+    control(&mut app, 'p');
+    app.paste("Clear draft");
+    press(&mut app, &[Enter]);
+    app.paste("New question");
+    assert_eq!(app.chat.draft.text, "New question");
+}
+
+#[test]
+fn wrapped_quote_markers_are_only_for_display() {
+    let (_dir, mut app) = fresh();
+    let text = format!("> {}tail", "word ".repeat(15));
+    app.paste(&text);
+    let screen = draw(&mut app, 80, 24);
+    assert!(screen.contains(">  tail"), "{screen}");
+    click_at_size(&mut app, "tail", 80, 24);
+    app.paste("new ");
+    assert_eq!(app.chat.draft.text, text.replace("tail", "new tail"));
+}
+
+#[test]
+fn comparison_signs_survive_wrapping_in_the_draft_and_transcript() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Friday", &[]);
+    app.refresh_home().unwrap();
+    let question = format!("When?\n> + {}departure.", "early ".repeat(17));
+    app.paste(&question);
+    let screen = draw(&mut app, 80, 24);
+    assert_eq!(screen.matches("> + ").count(), 2, "{screen}");
+    let mut turn = chat_exchange();
+    turn.question = question;
+    app.chat.history.turns.push(turn);
+    app.chat.replace_draft(Default::default());
+    let screen = draw(&mut app, 80, 24);
+    assert_eq!(screen.matches("> + ").count(), 2, "{screen}");
+}
+
+#[test]
+fn new_line_in_a_capture_moves_from_title_to_body() {
+    let (dir, mut app) = in_library();
+    press(&mut app, &[Char('c')]);
+    app.paste("Pier");
+    control(&mut app, 'n');
+    app.paste("Friday");
+    control(&mut app, 'n');
+    app.paste("Ferry");
+    control(&mut app, 's');
+    assert_eq!(
+        Notes::open(dir.path())
+            .unwrap()
+            .read("Pier", None)
+            .unwrap()
+            .text,
+        "Friday\nFerry"
+    );
 }

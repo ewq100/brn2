@@ -127,8 +127,15 @@ fn passages(text: &str) -> Vec<Range<usize>> {
 }
 
 impl App {
+    pub(super) fn older_link(&self) -> bool {
+        self.trail
+            .last()
+            .is_some_and(|v| v.link.current > v.link.revision)
+    }
+
     pub(super) fn edit_from_link(&self) -> bool {
         self.page == Page::Linked
+            && !self.older_link()
             && self.work.depth.is_none()
             && self.pending.is_none()
             && self
@@ -185,14 +192,24 @@ impl App {
             ranges.push(0..note.text.len());
             titles.push("Whole document".into());
         }
-        self.picker = Some(Picker::notes(
+        let mut selected = 0;
+        if at.is_some() && !self.find.terms.is_empty() {
+            let end = self.find.edit_offset(&note.text);
+            selected = ranges
+                .iter()
+                .position(|r| r.start < end && end <= r.end)
+                .unwrap_or(0);
+        }
+        let mut picker = Picker::notes(
             Kind::Passages {
                 key,
                 revision: note.revision,
                 ranges,
             },
             titles,
-        ));
+        );
+        picker.selected = selected;
+        self.picker = Some(picker);
         Ok(())
     }
 
@@ -362,10 +379,8 @@ impl App {
                     Ok(revision) => {
                         let action = if work.undo { "Restored" } else { "Saved" };
                         self.review = None;
+                        self.reload(Some(&p.key))?;
                         self.page = Page::Chat;
-                        self.trail.clear();
-                        self.inbox_changed = true;
-                        self.work.reload(&self.db, None)?;
                         self.notice = format!("{action} {} · v{revision}", p.key);
                     }
                     Err((3, _, _)) => {

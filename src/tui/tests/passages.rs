@@ -25,6 +25,8 @@ fn edit_a_passage_from_chat_review_apply_and_undo_without_losing_the_draft() {
     click_text(&mut app, "Apply");
     assert_eq!(app.chat.draft.text, "Has it been sent?");
     assert!(app.page == Page::Chat);
+    assert_eq!(app.keys.first().map(String::as_str), Some("Programme"));
+    assert_eq!(app.note.as_ref().unwrap().revision, 2);
     let mut check = Notes::open(dir.path()).unwrap();
     assert_eq!(
         check.read("Programme", None).unwrap().text,

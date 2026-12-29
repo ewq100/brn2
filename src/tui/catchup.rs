@@ -33,6 +33,7 @@ pub(super) struct Detail {
 
 pub(super) struct Comparison {
     pub key: String,
+    pub saved: [String; 2],
     pub from: i64,
     pub to: i64,
     pub detail: Detail,
@@ -129,10 +130,21 @@ impl App {
             self.notice = "Only one version saved.".into();
             return Ok(());
         }
+        if self.prompt.is_some() && shown == to {
+            self.notice = "Linked sources changed. The note itself is unchanged.".into();
+            return Ok(());
+        }
         let from = shown.min(to - 1);
         let mut lines = Default::default();
-        let quote = view::comparison(&self.db, &key, from, to, &mut lines)?;
+        let quote = view::comparison(&self.db, &key, from, to, &mut lines, None)?;
+        let time = |revision| {
+            self.db
+                .saved_local(&key, revision)
+                .map(|t| t.unwrap_or_else(|| "unknown".into()))
+        };
+        let saved = [time(from)?, time(to)?];
         self.comparison = Some(Comparison {
+            saved,
             key,
             from,
             to,
@@ -153,7 +165,8 @@ impl App {
         match code {
             Esc | Backspace | Char('C') => self.comparison = None,
             Char('Q')
-                if self.pending.is_none()
+                if self.prompt.is_none()
+                    && self.pending.is_none()
                     && self.work.depth.is_none()
                     && self.chat.history.allows(&panel.key) =>
             {
@@ -182,6 +195,7 @@ impl App {
         self.refresh_home()?;
         self.inbox_changed |= previous != self.work.clock;
         let report = self.db.catch_up(period)?;
+        self.chat.focus = chat::Focus::Changes;
         self.chat.catchup = Some(CatchUp {
             period,
             report,
@@ -204,7 +218,10 @@ impl App {
         };
         let items = &c.report.items;
         match action {
-            Action::Jump(index) if index < items.len() => c.index = index,
+            Action::Jump(index) if index < items.len() => {
+                self.chat.focus = chat::Focus::Changes;
+                c.index = index;
+            }
             Action::Find if !items.is_empty() => {
                 let labels = items
                     .iter()
@@ -239,12 +256,14 @@ impl App {
                 }
             }
             Action::Inspect(index) if index < items.len() => {
-                c.detail = Some(view::change_detail(&self.db, &items[index])?);
+                self.chat.focus = chat::Focus::Changes;
+                c.detail = Some(view::change_detail(&self.db, &items[index], self.markdown)?);
                 c.index = index;
                 c.scroll = 0;
             }
             Action::Quote => {
                 if let Some(q) = c.detail.as_ref().and_then(|d| d.quote.clone()) {
+                    self.chat.focus = chat::Focus::Draft;
                     self.notice =
                         if self.chat.has_quote() && self.chat.draft.text.ends_with(&q.text) {
                             self.chat.remove_quote();
@@ -263,7 +282,9 @@ impl App {
                     return Ok(());
                 };
                 let revision = if before {
-                    let Some(v) = row.previous else { return Ok(()) };
+                    let Some(v) = row.comparison_base() else {
+                        return Ok(());
+                    };
                     v
                 } else {
                     row.revision
@@ -297,30 +318,34 @@ impl App {
         Ok(())
     }
 
-    // Ordinary typing, paste and editing always belong to the question.
-    // Page keys and the mouse can still browse with an unsent draft.
+    // Enter follows visible focus, even when a draft came along from Ask.
     pub(super) fn catch_key(&mut self, code: KeyCode) -> Result<bool, Failure> {
         if code == F(3) {
             if self.chat.catchup.take().is_none() {
                 self.show_changes(Period::New)?;
+            } else {
+                self.chat.focus = chat::Focus::Draft;
             }
             return Ok(true);
         }
         let Some(c) = self.chat.catchup.as_mut() else {
             return Ok(false);
         };
-        let blank = self.chat.draft.text.is_empty();
+        let browsing = self.chat.focus == chat::Focus::Changes;
         let detail = c.detail.is_some();
         let action = match code {
             Esc if detail => {
+                self.chat.focus = chat::Focus::Changes;
                 c.detail = None;
                 return Ok(true);
             }
             Esc => {
+                self.chat.focus = chat::Focus::Draft;
                 self.chat.catchup = None;
                 return Ok(true);
             }
-            Enter if blank && c.report.items.is_empty() => {
+            Enter if browsing && c.report.items.is_empty() => {
+                self.chat.focus = chat::Focus::Draft;
                 self.chat.catchup = None;
                 return Ok(true);
             }
@@ -334,9 +359,9 @@ impl App {
             F(8) => Action::Jump(c.additions().filter(|&i| c.index < i).unwrap_or(0)),
             F(9) if detail => Action::Saves,
             F(10) if detail => Action::Quote,
-            Enter if blank && detail => Action::Open(false),
-            Enter if blank => Action::Inspect(c.index),
-            Left | Right if blank && detail => {
+            Enter if browsing && detail => Action::Open(false),
+            Enter if browsing => Action::Inspect(c.index),
+            Left | Right if browsing && detail => {
                 let i = if code == Left {
                     c.index.saturating_sub(1)
                 } else {
@@ -344,16 +369,16 @@ impl App {
                 };
                 Action::Inspect(i)
             }
-            Left | Right if blank => Action::Show(match (c.period, code) {
+            Left | Right if browsing => Action::Show(match (c.period, code) {
                 (Period::New, Right) | (Period::Yesterday, Left) => Period::Today,
                 (Period::Today, Right) | (Period::New, Left) => Period::Yesterday,
                 _ => Period::New,
             }),
-            Up | Down if blank => {
+            Up | Down if browsing => {
                 c.move_by(code == Down, 1);
                 return Ok(true);
             }
-            Home | End if blank => {
+            Home | End if browsing => {
                 c.move_by(code == End, usize::MAX);
                 return Ok(true);
             }

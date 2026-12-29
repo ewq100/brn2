@@ -54,7 +54,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, screen: Rect) {
         let scope = if app.chat.history.scope.keys().is_some() {
             key_label(&app.chat.scope(), header.width, 12)
         } else {
-            "all notes".into()
+            "all notes and tasks".into()
         };
         frame.render_widget(Block::default().bg(RAIL), header);
         frame.render_widget(
@@ -78,13 +78,36 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, screen: Rect) {
                 frame.render_widget(Line::from(excerpt(line, reader.width).fg(MUTED)), reader);
             }
         }
+        if app.chat.history.turns.is_empty() && reader.height >= 8 {
+            let keys = app.chat.history.scope.keys().unwrap_or(&app.keys);
+            if !keys.is_empty() {
+                let title = if app.chat.history.scope.keys().is_some() {
+                    "Selected notes"
+                } else if app.query.is_some() {
+                    "Library search results"
+                } else {
+                    "Recent in Library"
+                };
+                frame.render_widget(Line::from(title.fg(MUTED).bold()), row(reader, 2));
+                for (i, key) in keys.iter().take(5).enumerate() {
+                    frame.render_widget(
+                        Line::from(key_label(key, reader.width, 0).fg(INK)),
+                        row(reader, 3 + i as u16),
+                    );
+                }
+            }
+        }
         controls::dock(frame, app, bar, status);
         return;
     }
     navigation::draw(frame, app, row(screen, 0));
     let reader = if center.height >= 8 && !home {
         let title = if app.chat.catchup.is_some() {
-            "Changes"
+            if app.chat.focus == Focus::Changes {
+                "▸ Changes"
+            } else {
+                "Changes"
+            }
         } else if app.chat.sending.is_some() {
             "Live conversation"
         } else {
@@ -115,6 +138,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, screen: Rect) {
 }
 
 fn toolbar(frame: &mut Frame, app: &mut App, tools: Rect, narrow: bool) {
+    let home = app.welcome();
     let checking = app.pending.is_some();
     let stopping = app.stopping();
     let first = app.first_note();
@@ -123,15 +147,7 @@ fn toolbar(frame: &mut Frame, app: &mut App, tools: Rect, narrow: bool) {
     } else {
         "^S Resume note"
     };
-    let spacious = app.welcome() && tools.width >= 90;
-    let mut add = button_row(frame, &mut app.targets, tools, tools.x + 2);
-    let mut action = |name: &str, target, tint| {
-        if spacious {
-            add(&format!("[ {name} ]"), target, tint);
-        } else {
-            add(name, target, tint);
-        }
-    };
+    let mut action = button_row(frame, &mut app.targets, tools, tools.x + 2);
     if checking {
         action(
             if stopping { "Stopping…" } else { "^X Stop" },
@@ -149,12 +165,18 @@ fn toolbar(frame: &mut Frame, app: &mut App, tools: Rect, narrow: bool) {
             action("Chats", Target::Chat('R'), SKY);
         }
         if first {
-            action("Import", Target::Control('f'), SKY);
-            action("F1 Setup", Target::Key(F(1)), SKY);
+            if tools.width < 80 {
+                action("F1 Setup", Target::Key(F(1)), SKY);
+            }
             return;
         }
-        if app.chat.history.turns.is_empty() && tools.width >= 56 {
+        if home && tools.width >= 56 {
             action(new_note, Target::Control('s'), SKY);
+            action("^F Import", Target::Control('f'), SKY);
+            if !app.chat.draft.text.is_empty() {
+                action("F1 Setup", Target::Key(F(1)), SKY);
+                return;
+            }
         }
         if app.chat.history.turns.iter().any(|t| t.pending()) {
             action("^Q Review", Target::Control('q'), GOLD);
@@ -162,12 +184,18 @@ fn toolbar(frame: &mut Frame, app: &mut App, tools: Rect, narrow: bool) {
         if app.chat.history.undoable().is_some() {
             action("^Z Undo", Target::Control('z'), SKY);
         }
-        if !app.chat.own_draft().is_empty() {
+        if !app.chat.own_draft().is_empty() && !app.chat.is_recheck() {
             action("F9 Save as note", Target::Key(F(9)), SKY);
         }
-        if app.chat.draft.text.is_empty() || !app.chat.history.turns.is_empty() {
-            action("F4 Find", Target::Key(F(4)), SKY);
-        }
+        action(
+            if tools.width >= 70 {
+                "F4 Find in notes"
+            } else {
+                "F4 Find"
+            },
+            Target::Key(F(4)),
+            SKY,
+        );
     }
     if !app.chat.history.turns.is_empty() {
         action(
@@ -206,20 +234,28 @@ fn message(frame: &mut Frame, app: &mut App, status: Rect, narrow: bool) {
     let agent = &app.agent;
     let (message, color) = if !app.notice.is_empty() {
         (excerpt(&app.notice, status.width.saturating_sub(4)), GOLD)
-    } else if app.chat.focus != Focus::Draft {
+    } else if !matches!(app.chat.focus, Focus::Draft | Focus::Changes) {
         let hint = match app.chat.focus {
             Focus::Starter(_) => "Choose action",
             Focus::Scope => "Choose scope",
             Focus::Agent => "Choose agent",
             Focus::History if app.chat.history.temporary => "Start saved chat",
             Focus::History => "Start temporary chat",
-            Focus::Submit | Focus::Draft => "Activate button",
+            Focus::Submit | Focus::Draft | Focus::Changes => "Activate button",
         };
         (format!("Enter {hint}  ·  Esc type"), SKY)
     } else if let Some(changes) = &app.chat.catchup {
         catchup::status(changes, app, narrow)
     } else if app.first_note() {
-        ("Review before saving · Works offline".into(), MINT)
+        (
+            if narrow {
+                "Enter review · ^N new line · Offline"
+            } else {
+                "Enter review  ·  Ctrl+S save options  ·  Ctrl+N new line  ·  Works offline"
+            }
+            .into(),
+            MINT,
+        )
     } else if app.pending.is_some() {
         let opened = app.progress.opened.load(Ordering::Relaxed);
         let pages = app.progress.pages.load(Ordering::Relaxed);
@@ -289,7 +325,7 @@ fn message(frame: &mut Frame, app: &mut App, status: Rect, narrow: bool) {
         ("Can read library notes and PDF pages".into(), MUTED)
     } else {
         (
-            "Reads notes and PDFs  ·  Enter send  ·  ^N new line  ·  Tab focus".into(),
+            "Enter send  ·  Ctrl+N new line  ·  Esc Library".into(),
             MUTED,
         )
     };
@@ -305,16 +341,22 @@ fn composer(frame: &mut Frame, app: &mut App, bar: Rect) {
     let mut panel = Block::default().bg(RAIL);
     if !compact {
         let caption = if let Some(item) = catching.and_then(|c| c.focus()) {
-            format!("Ask about {}", key_label(&item.key, bar.width, 38))
+            format!("Question about {}", key_label(&item.key, bar.width, 28))
         } else if first {
-            "Local note".to_string()
+            "Local note · Type here".to_string()
         } else {
             "Question".to_string()
         };
         let active = focus == Focus::Draft;
         let tint = if active { MINT } else { EDGE };
         let hint = if active {
-            " Tab controls "
+            if catching.is_some() {
+                " Shift Tab browse "
+            } else {
+                " Tab controls "
+            }
+        } else if focus == Focus::Changes {
+            " Tab to edit "
         } else {
             " Esc to type "
         };
@@ -364,14 +406,6 @@ fn composer(frame: &mut Frame, app: &mut App, bar: Rect) {
         } else {
             " ^X Stop "
         }
-    } else if let Some(c) = catching
-        && app.chat.draft.text.is_empty()
-    {
-        if c.report.items.is_empty() {
-            " Chat "
-        } else {
-            " Open "
-        }
     } else {
         " Send "
     };
@@ -383,6 +417,8 @@ fn composer(frame: &mut Frame, app: &mut App, bar: Rect) {
         submit.fg(PAPER).bg(ROSE).bold()
     } else if focus == Focus::Submit {
         submit.fg(PAPER).bg(GOLD).bold().underlined()
+    } else if !first && app.chat.draft.text.trim().is_empty() {
+        submit.fg(MUTED)
     } else {
         submit.fg(PAPER).bg(MINT).bold()
     };
@@ -401,11 +437,15 @@ fn composer(frame: &mut Frame, app: &mut App, bar: Rect) {
     }
     let mode = if app.chat.history.temporary {
         "Temporary"
+    } else if bar.width >= 56 {
+        "History on"
     } else {
-        "Saved"
+        "History"
     };
     let name = app.agent.name;
-    let scope = if app.chat.history.scope.keys().is_none() {
+    let scope = if catching.is_some() && bar.width >= 70 {
+        "Access: all notes".into()
+    } else if app.chat.history.scope.keys().is_none() {
         "All notes".into()
     } else {
         app.chat.scope()
@@ -461,74 +501,83 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     let tasks = !empty
         && app.chat.history.scope.keys().is_none()
         && app.work.items.iter().any(|r| r.outstanding());
-    let split = tasks && area.width >= 106 && roomy;
+    let split = !empty && area.width >= 76 && area.height >= 9;
     let at = if roomy {
-        area.height.saturating_sub(14) / 2
+        area.height.saturating_sub(if empty { 12 } else { 14 }) / 2
     } else {
         0
     };
     let body = Rect::new(area.x, area.y + at, area.width, area.height - at);
+    let mut card = body;
+    card.height = body.height.min(if roomy { 12 } else { 9 });
     let [main, side] = if split {
-        Layout::horizontal([Percentage(46), Min(1)])
+        Layout::horizontal([Percentage(56), Min(1)])
             .spacing(1)
-            .areas(body)
+            .areas(card)
     } else {
-        [body, Rect::default()]
+        [card, Rect::default()]
     };
-    let framed = main.height >= 8;
-    let mut card = main;
-    card.height = card.height.min(if roomy { 12 } else { 8 });
-    let content = if framed {
-        let title = if draft {
-            "Notes in this scope"
-        } else {
-            "Quick actions"
-        };
-        frame.render_widget(panel(title), card);
-        inset(card, 2, 1)
+    let title = if draft {
+        "Draft actions"
     } else {
-        inset(card, 2, 0)
+        "Quick actions"
+    };
+    let content = if main.height >= 8 {
+        frame.render_widget(panel(title), main);
+        inset(main, 2, 1)
+    } else {
+        inset(main, 2, 0)
     };
     let first = u16::from(roomy);
-    if draft {
-        if !framed {
-            frame.render_widget(
-                Line::from("Notes in this scope".fg(INK).bold()),
-                row(content, 0),
-            );
-        }
-        button_row(frame, &mut app.targets, row(content, first + 1), content.x)(
-            "F4 Find in notes",
-            Target::Key(F(4)),
-            SKY,
-        );
-        if roomy {
-            let keys = app.chat.history.scope.keys().unwrap_or(&app.keys);
-            for (i, key) in keys.iter().take(3).enumerate() {
-                let mut hit = row(content, 4 + 2 * i as u16);
-                hit.width = hit.width.min(58);
-                frame.render_widget(Block::default().bg(BUTTON), hit);
-                let label = key_label(key, hit.width, 6);
-                frame.render_widget(Line::from(format!("  {label}").fg(SKY).bold()), hit);
-                frame.render_widget(Line::from(" › ".fg(SKY).bold()).right_aligned(), hit);
-                app.targets.push((hit, Target::Read(key.clone())));
-            }
+    // Keep every keyboard action visible when a long draft leaves only three rows.
+    let start =
+        (first + if content.height >= 6 { 3 } else { 2 }).min(content.height.saturating_sub(3));
+    let stride = if roomy { 2 } else { 1 };
+    if split {
+        let title = if app.chat.history.scope.keys().is_some() {
+            "Selected notes"
+        } else if app.query.is_some() {
+            "Library search results"
         } else {
-            open_notes(
-                frame,
-                app,
-                row(content, (first + 3).min(content.height - 1)),
+            "Recent in Library"
+        };
+        frame.render_widget(panel(title), side);
+        let list = inset(side, 2, 1);
+        frame.render_widget(Line::from("Open a note".fg(INK).bold()), row(list, first));
+        frame.render_widget(
+            Line::from("Esc to return from a note".fg(MUTED)),
+            row(list, first + 1),
+        );
+        let keys = app.chat.history.scope.keys().unwrap_or(&app.keys);
+        for (i, key) in keys.iter().take(3).enumerate() {
+            let hit = row(list, start + i as u16 * stride);
+            let task = if app.work.items.iter().any(|r| r.key == *key) {
+                "Task · "
+            } else {
+                ""
+            };
+            let name = key_label(key, hit.width, 6 + task.chars().count());
+            frame.render_widget(
+                Line::from(format!("  {task}{name}").fg(SKY).bold()).bg(BUTTON),
+                hit,
             );
+            frame.render_widget(Line::from(" › ".fg(SKY)).right_aligned(), hit);
+            app.targets.push((hit, Target::Read(key.clone())));
         }
-    } else {
+    }
+    {
         let title = if empty {
             "Welcome to BRN 2"
+        } else if draft {
+            "Keep working on your question"
         } else {
             "What would you like to know?"
         };
-        frame.render_widget(Line::from(title.fg(INK).bold()), row(content, first));
+        if start > first {
+            frame.render_widget(Line::from(title.fg(INK).bold()), row(content, first));
+        }
         let hint = if empty {
-            "Notes hold your own words."
+            "Start with a note or import a file."
         } else if app.chat.history.temporary {
             "Temporary · no history, no new memories."
         } else if app.chat.history.scope.keys().is_none() {
@@ -536,23 +585,17 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             "Selected notes only · no new memories."
         };
-        frame.render_widget(Line::from(hint.fg(MUTED)), row(content, first + 1));
-        if roomy {
+        if start > first + 1 {
+            frame.render_widget(Line::from(hint.fg(MUTED)), row(content, first + 1));
+        }
+        if roomy && empty {
             frame.render_widget(
-                Line::from(
-                    if empty {
-                        "Articles cite notes and flag changes."
-                    } else {
-                        "Notes hold text. Articles cite sources."
-                    }
-                    .fg(MUTED),
-                ),
+                Line::from("Then ask a question about it.".fg(MUTED)),
                 row(content, first + 2),
             );
         }
-        let start = first + if content.height >= 6 { 3 } else { 2 };
         for (i, title) in app.starters().into_iter().enumerate() {
-            let y = start + i as u16 * if roomy { 2 } else { 1 };
+            let y = start + i as u16 * stride;
             if y >= content.height {
                 break;
             }
@@ -567,33 +610,27 @@ fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
             frame.render_widget(Block::default().bg(bg), hit);
             let prefix = if selected { "▸ " } else { "  " };
             frame.render_widget(Line::from(format!("{prefix}{title}").fg(fg).bold()), hit);
-            if hit.width >= 40 {
+            if hit.width as usize >= Span::raw(title).width() + 6 {
                 frame.render_widget(Line::from(" › ".fg(fg).bold()).right_aligned(), hit);
             }
             app.targets.push((hit, Target::Starter(i)));
         }
-        if roomy && content.width >= 42 {
-            frame.render_widget(
-                Line::from("Click an action or use ↑ ↓ and Enter".fg(MUTED)),
-                row(content, 9),
-            );
+        if roomy {
+            let hint = if matches!(app.chat.focus, Focus::Starter(_)) {
+                "↑ ↓ Choose · Enter select · Esc type"
+            } else if app.chat.draft.text.is_empty() && app.chat.focus == Focus::Draft {
+                "↑ ↓ Choose · Type to write · ? Help"
+            } else {
+                "Shift Tab for actions"
+            };
+            frame.render_widget(Line::from(hint.fg(MUTED)), row(content, 9));
         }
     }
-    if split {
-        super::work::welcome(
-            frame,
-            app,
-            Rect {
-                height: card.height,
-                ..side
-            },
-            true,
-        );
-    } else if tasks && main.height >= card.height + 3 {
-        let below = Rect::new(main.x, card.bottom(), main.width, main.height - card.height);
-        super::work::welcome(frame, app, below, false);
-    } else if !draft && !empty && main.height >= card.height + 2 {
-        open_notes(frame, app, row(inset(main, 2, 0), card.height + 1));
+    if tasks && body.height >= card.height + 3 {
+        let below = Rect::new(body.x, card.bottom(), body.width, body.height - card.height);
+        super::work::welcome(frame, app, below);
+    } else if !split && !empty && body.height >= card.height + 2 {
+        open_notes(frame, app, row(inset(body, 2, 0), card.height + 1));
     }
 }
 
@@ -622,8 +659,11 @@ pub(in crate::tui) struct Transcript {
 }
 
 fn answer_actions_width(turn: &crate::notes::Exchange, width: u16) -> usize {
-    let sources = turn.sources().next().is_some();
-    let mut actions = if sources { 10 } else { 0 };
+    let mut actions = if turn.sources().next().is_none() && width >= 60 {
+        15
+    } else {
+        10
+    };
     if cfg!(target_os = "macos") {
         actions += 7;
         if !turn.opened.is_empty() && width >= 46 {
@@ -695,6 +735,31 @@ pub(super) fn live(
     }
 }
 
+fn question_lines(question: &str, width: u16) -> Text<'static> {
+    let mut result = Text::default();
+    for line in format!("› {}", body(question)).lines() {
+        if line.starts_with("> ") && Span::raw(line).width() > usize::from(width) {
+            let mut input = crate::tui::Input::default();
+            input.insert(line);
+            for range in input
+                .rows(width.into())
+                .0
+                .into_iter()
+                .filter(|r| !r.is_empty())
+            {
+                result.push_line(format!(
+                    "{}{}",
+                    input.continuation(range.start),
+                    &line[range]
+                ));
+            }
+        } else {
+            result.push_line(line.to_owned());
+        }
+    }
+    result.fg(SKY).bold()
+}
+
 fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     let chat = &mut app.chat;
     let active = chat.active_index();
@@ -721,12 +786,8 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     {
         let question_at = text.rows;
         let mut header = Text::default();
-        header.push_line("");
-        header.extend(
-            Text::raw(format!("› {}", body(&turn.question)))
-                .fg(SKY)
-                .bold(),
-        );
+        header.push_line("Your question".fg(MUTED).bold());
+        header.extend(question_lines(&turn.question, area.width));
         header.push_line("");
         for warning in &turn.warnings {
             header.extend(Text::raw(body(warning)).fg(GOLD));
@@ -761,6 +822,27 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
                         find = None;
                     }
                 }
+                if is_answer && app.markdown && line.width() > usize::from(area.width) {
+                    // Keep a short citation intact when it crosses the right margin.
+                    let mut used = 0;
+                    let width = usize::from(area.width);
+                    for i in 0..line.spans.len() {
+                        let span = &line.spans[i];
+                        let cells = span.width();
+                        if used + cells > width {
+                            if cells <= width
+                                && span.content.starts_with("[[")
+                                && span.content.ends_with("]]")
+                            {
+                                let tail = line.spans.split_off(i);
+                                text.push(line);
+                                line = Line::from(tail);
+                            }
+                            break;
+                        }
+                        used += cells;
+                    }
+                }
                 text.push(line);
             }
             if is_answer {
@@ -788,11 +870,7 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut lines = Text::default();
     if let Some(request) = &chat.sending {
         lines.push_line("");
-        lines.extend(
-            Text::raw(format!("› {}", body(&request.input.text)))
-                .fg(SKY)
-                .bold(),
-        );
+        lines.extend(question_lines(&request.input.text, area.width));
         lines.push_line("");
         live(
             &mut lines,
@@ -897,18 +975,35 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         if range.end < chat.scroll {
             continue;
         }
+        let exchange = &chat.history.turns[turn];
+        let updates = chat.checks.get(turn, exchange, &app.db, &app.work);
+        let changed = updates.is_some_and(|u| !u.is_empty());
         if range.end < chat.scroll + usize::from(area.height) {
-            let exchange = &chat.history.turns[turn];
             let line = row(area, (range.end - chat.scroll) as u16);
             let mut x = line.right() - answer_actions_width(exchange, area.width) as u16;
             let mut action = |name: &'static str, target| {
                 let hit = Rect::new(x, line.y, name.len() as u16, 1);
-                frame.render_widget(Line::from(name.fg(SKY).bg(BUTTON).bold()), hit);
+                let color = if matches!(target, Target::AnswerSources(_)) && changed {
+                    GOLD
+                } else {
+                    SKY
+                };
+                frame.render_widget(Line::from(name.fg(color).bg(BUTTON).bold()), hit);
                 app.targets.push((hit, target));
                 x = hit.right();
             };
             if exchange.sources().next().is_some() {
-                action(" Sources  ", Target::AnswerSources(turn));
+                let label = if changed { "! Sources " } else { " Sources  " };
+                action(label, Target::AnswerSources(turn));
+            } else {
+                action(
+                    if area.width >= 60 {
+                        " F4 Find notes "
+                    } else {
+                        " F4 Find  "
+                    },
+                    Target::Key(F(4)),
+                );
             }
             if cfg!(target_os = "macos") {
                 action(" Copy  ", Target::CopyAnswer(turn));
@@ -939,8 +1034,14 @@ fn transcript(frame: &mut Frame, app: &mut App, area: Rect) {
         let opened = chat.history.turns[turn]
             .sources()
             .map(|s| (s.key.as_str(), s.revision));
-        app.targets
-            .extend(reader::citations(frame, rows, Some(turn), opened));
+        app.targets.extend(reader::citations(
+            frame,
+            rows,
+            Some(turn),
+            app.markdown,
+            updates,
+            opened,
+        ));
     }
 }
 

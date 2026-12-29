@@ -285,11 +285,14 @@ fn an_older_version_is_an_explicit_choice_and_the_form_guards_the_current_docume
     save(&mut other, "Report", 2, "Third", &[]);
     assert!(!app.check_work());
     control(&mut app, 's');
-    assert!(draw(&mut app, 90, 22).contains("Changed elsewhere"));
+    let screen = draw(&mut app, 90, 22);
+    assert!(
+        screen.contains("Document changed") && screen.contains("v3"),
+        "{screen}"
+    );
     assert_eq!(other.work_record("Work-1").unwrap().revision, 1);
-    press(&mut app, &[Esc, Esc, Char('d')]);
-    app.paste("Signed by Lina");
-    press(&mut app, &[BackTab, Enter, End, Enter]);
+    press(&mut app, &[End, Enter]);
+    assert!(draw(&mut app, 90, 22).contains("Signed by Lina"));
     control(&mut app, 's');
     let task = other.work_record("Work-1").unwrap();
     assert!(task.outstanding());
@@ -454,4 +457,42 @@ fn a_temporary_chat_can_save_a_task_without_storing_the_request_or_its_origin() 
             .text
             .contains("Confirm the screening")
     );
+}
+
+#[test]
+fn explicit_confirmation_can_finish_a_simple_task_without_claiming_a_receipt() {
+    let (dir, mut app) = fresh();
+    press(&mut app, &[F(2), Char('n')]);
+    app.paste("Collect tickets");
+    press(&mut app, &[Enter, Char('d')]);
+    click_at_size(&mut app, "F5 Confirm done", 80, 24);
+    let task = Notes::open(dir.path())
+        .unwrap()
+        .work_record("Work-1")
+        .unwrap();
+    assert!(!task.outstanding());
+    let done = task.work.completion.unwrap();
+    assert!(done.evidence.is_none());
+    assert_eq!(done.note.as_deref(), Some("Confirmed by owner"));
+}
+
+#[test]
+fn enter_confirms_a_simple_task_but_still_opens_the_evidence_picker() {
+    let (dir, mut app) = fresh();
+    save(&mut app.db, "Ticket", 0, "Paid", &[]);
+    press(&mut app, &[F(2), Char('n')]);
+    app.paste("Collect tickets");
+    press(&mut app, &[Enter, Char('d'), Tab, Tab, Enter]);
+    assert!(app.picker.is_some());
+    assert!(app.db.work_record("Work-1").unwrap().outstanding());
+    press(&mut app, &[Esc, BackTab, BackTab]);
+    assert!(draw(&mut app, 80, 24).contains("Enter confirms done"));
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 80, 24).contains("›Closed 1"));
+    let record = Notes::open(dir.path())
+        .unwrap()
+        .work_record("Work-1")
+        .unwrap();
+    assert!(!record.outstanding());
+    assert!(record.work.completion.unwrap().evidence.is_none());
 }

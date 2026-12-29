@@ -27,7 +27,7 @@ fn compare_a_cited_revision_without_losing_position_and_quote_the_frozen_change(
     save(&mut app.db, "Port", 1, &text("22:10"), &[]);
     save(&mut app.db, "Port", 2, &text("22:25"), &[]);
     app.paste("Was that the earlier time?");
-    click_text(&mut app, "Port@1");
+    click_text(&mut app, "↗ Port v1");
     press(&mut app, &[End]);
     let start = draw(&mut app, 90, 22);
     assert!(
@@ -35,6 +35,11 @@ fn compare_a_cited_revision_without_losing_position_and_quote_the_frozen_change(
         "{start}"
     );
     click_text(&mut app, "Compare");
+    let times = draw(&mut app, 80, 24);
+    for version in [1, 3] {
+        let saved = app.db.saved_local("Port", version).unwrap().unwrap();
+        assert!(times.contains(&saved), "{times}");
+    }
     let small = draw(&mut app, 42, 10);
     for label in [
         "v1 → v3",
@@ -106,7 +111,7 @@ fn quoted_history_is_grounded_only_when_attached_and_untouched() {
     );
     assert_eq!(app.picker.as_ref().unwrap().matches.len(), 2);
     press(&mut app, &[Esc]);
-    click_text(&mut app, "Port@1");
+    click_text(&mut app, "↗ Port v1");
     assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
     press(&mut app, &[Esc]);
     click_text(&mut app, "Keep");

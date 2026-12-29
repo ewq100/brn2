@@ -13,16 +13,40 @@ pub(super) struct Draft {
     local: bool,
 }
 
-struct SourceCheck {
-    turn: usize,
-    version: (i64, u64),
-    changed: Option<BTreeMap<String, (i64, notes::Relation)>>,
+pub(super) type Updates = BTreeMap<String, (i64, notes::Relation)>;
+
+#[derive(Default)]
+pub(super) struct SourceChecks {
+    version: Option<(i64, u64)>,
+    turns: BTreeMap<usize, Option<Updates>>,
+}
+
+impl SourceChecks {
+    pub fn get(
+        &mut self,
+        i: usize,
+        turn: &notes::Exchange,
+        db: &Notes,
+        desk: &work::Desk,
+    ) -> Option<&Updates> {
+        let &(external, local, _) = desk.clock.as_ref()?;
+        let version = Some((external, local));
+        if self.version != version {
+            self.turns.clear();
+            self.version = version;
+        }
+        self.turns
+            .entry(i)
+            .or_insert_with(|| turn.changed_sources(db).ok())
+            .as_ref()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub(super) enum Focus {
     #[default]
     Draft,
+    Changes,
     Starter(usize),
     Scope,
     Agent,
@@ -38,11 +62,12 @@ pub(super) struct Chat {
     pub local_draft: bool,
     pub sending: Option<Draft>,
     unsent: VecDeque<Draft>,
+    pub cleared: Option<Draft>,
     pub error: String,
     pub scroll: usize,
     pub follow: bool,
     pub recall: Option<(usize, String)>,
-    check: Option<SourceCheck>,
+    pub checks: SourceChecks,
     quote: Option<Quote>,
     pub transcript: Option<view::Transcript>,
     #[cfg(target_os = "macos")]
@@ -62,8 +87,20 @@ impl Chat {
         !self.unsent.is_empty() && self.sending.is_none() && self.catchup.is_none()
     }
 
+    pub fn default_focus(&self) -> Focus {
+        if self.catchup.is_some() {
+            Focus::Changes
+        } else {
+            Focus::Draft
+        }
+    }
+
+    pub fn draft_count(&self) -> usize {
+        usize::from(!self.draft.text.is_empty()) + self.unsent.len()
+    }
+
     pub fn has_drafts(&self) -> bool {
-        !self.draft.text.is_empty() || !self.unsent.is_empty()
+        self.draft_count() != 0
     }
 
     fn cycle_draft(&mut self) {
@@ -103,7 +140,7 @@ impl Chat {
             if withdrawn.contains(&item.key, item.revision) {
                 return prompt;
             }
-            let context = serde_json::json!({"key":item.key,"displayed_revision":item.revision,"previous":item.previous});
+            let context = serde_json::json!({"key":item.key,"displayed_revision":item.revision,"previous":item.comparison_base()});
             if context.to_string().len() > 768 {
                 return format!(
                     "The selected Catch up title is too long to include. Ask for a search clue if the subject is unclear.\n{prompt}"
@@ -135,11 +172,12 @@ impl Chat {
             local_draft: false,
             sending: None,
             unsent: VecDeque::new(),
+            cleared: None,
             error: String::new(),
             scroll: 0,
             follow: true,
             recall: None,
-            check: None,
+            checks: SourceChecks::default(),
             quote: None,
             transcript: None,
             #[cfg(target_os = "macos")]
@@ -166,26 +204,9 @@ impl Chat {
 
     // Tie the check to the same database clock as Catch up. Typing, scrolling
     // and resizing never query a long chain of inputs on each redraw.
-    pub fn changed_sources(
-        &mut self,
-        db: &Notes,
-        desk: &work::Desk,
-    ) -> Option<&BTreeMap<String, (i64, notes::Relation)>> {
-        let turn = self.active_index()?;
-        let &(external, local, _) = desk.clock.as_ref()?;
-        let version = (external, local);
-        if self
-            .check
-            .as_ref()
-            .is_none_or(|c| c.turn != turn || c.version != version)
-        {
-            self.check = Some(SourceCheck {
-                turn,
-                version,
-                changed: self.history.turns[turn].changed_sources(db).ok(),
-            });
-        }
-        self.check.as_ref()?.changed.as_ref()
+    pub fn changed_sources(&mut self, db: &Notes, desk: &work::Desk) -> Option<&Updates> {
+        let i = self.active_index()?;
+        self.checks.get(i, &self.history.turns[i], db, desk)
     }
 
     pub fn source_notice(&mut self, db: &Notes, desk: &work::Desk, narrow: bool) -> Option<String> {
@@ -219,6 +240,21 @@ impl Chat {
         self.quote
             .as_ref()
             .is_some_and(|q| self.draft.text.ends_with(&q.text))
+    }
+
+    fn recheck_prompt(&self) -> String {
+        let which = if self.recall.is_some() {
+            "selected"
+        } else {
+            "last"
+        };
+        format!(
+            "Recheck the {which} answer against current sources. Give the answer and cite what changed in two sentences."
+        )
+    }
+
+    pub fn is_recheck(&self) -> bool {
+        self.draft.text.starts_with("Recheck the ") && self.draft.text == self.recheck_prompt()
     }
 
     pub fn own_draft(&self) -> &str {
@@ -304,6 +340,9 @@ impl App {
             return;
         }
         self.page = Page::Chat;
+        if self.chat.catchup.is_none() {
+            self.chat.focus = Focus::Draft;
+        }
         self.trail.clear();
         self.reading = true;
         self.notice.clear();
@@ -323,6 +362,7 @@ impl App {
 
     // An inbox arrival while typing must never turn Create note into Send.
     pub(super) fn edit_draft(&mut self) -> &mut Input {
+        self.chat.focus = Focus::Draft;
         self.chat.local_draft = self.first_note();
         &mut self.chat.draft
     }
@@ -340,6 +380,7 @@ impl App {
         }
         let text = self.chat.draft.text.trim();
         if text.is_empty() {
+            self.notice = "Type a question before sending.".into();
             return Ok(());
         }
         if self
@@ -413,7 +454,10 @@ impl App {
                     );
                 }
             }
-            Err((_, _, message)) => {
+            Err((_, _, mut message)) => {
+                if !self.tools["agents"][self.agent.name].is_string() {
+                    message.push_str("\nF1 Setup · check clients or choose another.");
+                }
                 self.chat.error = if self.chat.draft.text.is_empty() {
                     self.chat.replace_draft(request);
                     message
@@ -435,7 +479,19 @@ impl App {
 
     pub(super) fn starters(&self) -> [&'static str; 3] {
         if self.first_note() {
-            return ["New note", "Import a file", "Track a task"];
+            let note = if self.chat.draft.text.is_empty() {
+                "New note"
+            } else {
+                "Review note"
+            };
+            return [note, "Import a file", "Track a task"];
+        }
+        if !self.chat.draft.text.is_empty() {
+            return [
+                "F4 Find in notes",
+                "F9 Save as note",
+                "Ctrl+E Edit a document",
+            ];
         }
         let library = self.chat.history.scope.keys().is_none();
         [
@@ -456,9 +512,10 @@ impl App {
     pub(super) fn activate_starter(&mut self, index: usize) -> Result<(), Failure> {
         self.notice.clear();
         match index {
-            0 if self.first_note() => self.chat_command('s')?,
+            0 if self.first_note() => self.send_chat()?,
             1 if self.first_note() => self.chat_command('f')?,
             2 if self.first_note() => self.work_action(work::Action::Add, 0)?,
+            i if !self.chat.draft.text.is_empty() => self.chat_command(['4', '9', 'e'][i])?,
             1 if self.chat.history.scope.keys().is_none() => {
                 self.navigate(navigation::Destination::CatchUp)?
             }
@@ -474,10 +531,12 @@ impl App {
     pub(super) fn chat_key(&mut self, key: KeyEvent, width: u16) -> Result<(), Failure> {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let focus = self.chat.focus;
-        self.chat.focus = Focus::Draft;
+        if key.code == Char('?') && self.chat.draft.text.is_empty() && !ctrl {
+            return self.chat_command('p');
+        }
         if !ctrl
             && self.welcome()
-            && self.chat.draft.text.is_empty()
+            && (self.chat.draft.text.is_empty() || matches!(focus, Focus::Starter(_)))
             && matches!(key.code, Up | Down)
             && matches!(focus, Focus::Draft | Focus::Starter(_))
         {
@@ -492,17 +551,18 @@ impl App {
             return Ok(());
         }
         if matches!(key.code, Tab | BackTab) && self.pending.is_none() {
-            let controls = if self.first_note() {
-                &[Focus::Draft, Focus::Submit][..]
-            } else {
-                &[
-                    Focus::Draft,
-                    Focus::Scope,
-                    Focus::Agent,
-                    Focus::History,
-                    Focus::Submit,
-                ][..]
-            };
+            let mut controls = Vec::new();
+            if self.chat.catchup.is_some() {
+                controls.push(Focus::Changes);
+            }
+            controls.push(Focus::Draft);
+            if !self.first_note() {
+                controls.extend([Focus::Scope, Focus::Agent, Focus::History]);
+            }
+            controls.push(Focus::Submit);
+            if self.welcome() {
+                controls.extend((0..self.starters().len()).map(Focus::Starter));
+            }
             let current = controls.iter().position(|f| *f == focus).unwrap_or(0);
             let step = if key.code == BackTab {
                 controls.len() - 1
@@ -512,8 +572,11 @@ impl App {
             self.chat.focus = controls[(current + step) % controls.len()];
             return Ok(());
         }
-        if focus != Focus::Draft && key.code == Esc {
-            return Ok(());
+        if !matches!(focus, Focus::Changes | Focus::Draft) {
+            self.chat.focus = Focus::Draft;
+            if key.code == Esc {
+                return Ok(());
+            }
         }
         if key.code == Enter {
             match focus {
@@ -521,7 +584,7 @@ impl App {
                 Focus::Scope => return self.chat_command('o'),
                 Focus::Agent => return self.chat_command('A'),
                 Focus::History => return self.chat_command('t'),
-                Focus::Draft | Focus::Submit => {}
+                Focus::Changes | Focus::Draft | Focus::Submit => {}
             }
         }
         if !ctrl && self.catch_key(key.code)? {
@@ -541,6 +604,7 @@ impl App {
             Char('a') if ctrl => self.chat.draft.edit(Home, width),
             Char('u' | 'w' | 'k') if ctrl => self.chat.draft.erase(key.code),
             Char(c) if ctrl => self.chat_command(c)?,
+            code if focus == Focus::Changes && !matches!(code, Char(_) | Backspace | Delete) => (),
             code => self.edit_draft().edit(code, width),
         }
         Ok(())
@@ -572,12 +636,24 @@ impl App {
     pub(super) fn chat_command(&mut self, c: char) -> Result<(), Failure> {
         if matches!(c, 'e' | 'z' | 'q' | 's' | 'f' | 'b') {
             self.chat.catchup = None;
+            self.chat.focus = Focus::Draft;
         }
         let chat = &self.chat.history;
         match c {
             '1' if self.pending.is_none() => self.open_setup()?,
             'A' if self.pending.is_none() => self.choose_agent()?,
             'R' => self.open_chats()?,
+            'U' => {
+                self.chat.cleared = Some(self.chat.replace_draft(Draft::default()));
+                self.chat.focus = Focus::Draft;
+                self.notice = "Draft cleared. Ctrl+P → Undo clear.".into();
+            }
+            'J' if self.chat.draft.text.is_empty()
+                && let Some(draft) = self.chat.cleared.take() =>
+            {
+                self.chat.replace_draft(draft);
+                self.chat.focus = Focus::Draft;
+            }
             'K' => self.updates()?,
             'P' => self.manage_pins()?,
             'B' if chat.scope.keys().is_none() && self.pending.is_none() => self.show_memories()?,
@@ -585,24 +661,27 @@ impl App {
             'M' => self.catch_action(catchup::Action::Mark)?,
             '4' if self.chat.catchup.is_some() => self.catch_action(catchup::Action::Find)?,
             '4' => self.prompt(Prompt::Search),
+            '5' | '6' if self.chat.catchup.is_some() => self
+                .catch_key(if c == '5' { F(5) } else { F(6) })
+                .map(|_| ())?,
             '5' if let Some(index) = self.chat.active_index() => self.keep_answer(index),
             '8' if self.chat.catchup.is_none()
                 && let Some(index) = self.chat.active_index() =>
             {
                 self.keep_words(Some(index))
             }
+            '9' if self.first_note() && self.chat.catchup.is_none() => self.send_chat()?,
             '9' if self.chat.catchup.is_none() => self.keep_words(None),
             '6' if self.pending.is_none()
                 && !chat.turns.is_empty()
                 && self.chat.catchup.is_none() =>
             {
                 if self.chat.draft.text.is_empty() {
-                    let which = if self.chat.recall.is_some() {
-                        "selected"
-                    } else {
-                        "last"
-                    };
-                    self.chat.draft.insert(&format!("Recheck the {which} answer against current sources. Give the answer and cite what changed in two sentences."));
+                    self.chat.draft.insert(&self.chat.recheck_prompt());
+                }
+                if self.chat.is_recheck() {
+                    self.chat.focus = Focus::Draft;
+                    self.notice = "Recheck draft · Enter sends · Edit first if needed".into();
                 } else {
                     self.notice = "Send or clear your draft before rechecking.".into();
                 }
@@ -670,7 +749,7 @@ impl App {
             }
             'o' => self.pick_scope()?,
             't' | 'd' if !self.chat.draft.text.is_empty() => {
-                self.notice = "Send or clear the draft first.".into();
+                self.notice = "Send first or use Ctrl+P → Clear draft.".into();
             }
             'r' if self.chat.has_quote() => self.chat.remove_quote(),
             'r' => self.open_chats()?,
@@ -681,13 +760,11 @@ impl App {
                     ..Conversation::default()
                 });
             }
-            'f' | 's' => {
+            's' if self.first_note() => self.send_chat()?,
+            's' => self.prompt(Prompt::Write(writing::Writing::Capture)),
+            'f' => {
                 self.enter_library()?;
-                self.prompt(if c == 'f' {
-                    Prompt::Import
-                } else {
-                    Prompt::Write(writing::Writing::Capture)
-                });
+                self.prompt(Prompt::Import);
             }
             _ => {}
         }

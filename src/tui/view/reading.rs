@@ -242,6 +242,26 @@ impl<'a> Measured<'a> {
         self.viewport(area.height, scroll, None)
     }
 
+    pub(super) fn draw_changes(&mut self, frame: &mut Frame, area: Rect, scroll: &mut usize) {
+        let [signs, text] = Layout::horizontal([Length(2), Min(1)]).areas(area);
+        let (page, _) = self.page(text, scroll);
+        frame.render_widget(page, text);
+        for y in 0..area.height {
+            let at = *scroll + usize::from(y);
+            if at >= self.rows {
+                break;
+            }
+            let i = self.starts.partition_point(|(start, _)| *start <= at);
+            let line = &self.starts[i - 1].1;
+            let sign = match line.style.fg {
+                Some(MINT) => "+",
+                Some(ROSE) => "−",
+                _ => continue,
+            };
+            frame.render_widget(Span::styled(sign, line.style), row(signs, y));
+        }
+    }
+
     pub fn center(&self, prefix: &Line, height: u16) -> usize {
         let mut through = wrapped_height(prefix, self.width);
         if through > usize::from(u16::MAX) {

@@ -86,6 +86,7 @@ impl App {
             if self.page == Page::Chat && self.prompt.is_none() {
                 if let Some(c) = &mut self.chat.catchup {
                     c.wheel(down);
+                    self.chat.focus = chat::Focus::Changes;
                 } else {
                     self.chat.scroll_by(down, 3);
                 }
@@ -132,7 +133,14 @@ impl App {
                 self.notice = "No clipboard text · try Cmd+V".into();
             }
         } else if event.kind == MouseEventKind::Down(MouseButton::Left) {
-            self.chat.focus = chat::Focus::Draft;
+            self.chat.focus = match target {
+                Some(Target::Editor(..) | Target::Key(Enter) | Target::ResumeQuestion)
+                    if self.chat_editor() && self.picker.is_none() && !self.in_work() =>
+                {
+                    chat::Focus::Draft
+                }
+                _ => self.chat.default_focus(),
+            };
             match target {
                 Some(Target::Navigate(to)) => self.navigate(to)?,
                 Some(Target::Chat(command)) => self.chat_command(command)?,

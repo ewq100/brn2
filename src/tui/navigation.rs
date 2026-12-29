@@ -10,6 +10,13 @@ pub(super) enum Destination {
     Library,
 }
 
+pub(super) const TABS: [(char, &str, Destination); 4] = [
+    ('1', "Ask", Destination::Ask),
+    ('2', "Catch up", Destination::CatchUp),
+    ('3', "My work", Destination::Work),
+    ('4', "Library", Destination::Library),
+];
+
 impl App {
     pub(super) fn destination(&self) -> Destination {
         if self.in_work() {
@@ -26,9 +33,6 @@ impl App {
     pub(super) fn navigate(&mut self, to: Destination) -> Result<(), Failure> {
         use Destination::*;
         self.notice.clear();
-        if self.destination() == to && !(to == Library && self.page == Page::Linked) {
-            return Ok(());
-        }
         if to == CatchUp && (self.chat.history.scope.keys().is_some() || self.pending.is_some()) {
             self.notice = if self.pending.is_some() {
                 "Finish or stop the active question first."
@@ -36,6 +40,12 @@ impl App {
                 "Catch up is available in All library notes."
             }
             .into();
+            return Ok(());
+        }
+        if self.prompt == Some(Prompt::Ask) {
+            self.pause_question();
+        }
+        if self.destination() == to && !(to == Library && self.page == Page::Linked) {
             return Ok(());
         }
         if self.in_work() {

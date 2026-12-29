@@ -260,3 +260,22 @@ fn clues_touching_the_same_grapheme_make_one_highlight() {
     assert_eq!(hits.len(), 1);
     assert_eq!(&line[hits[0].clone()], "õ");
 }
+
+#[test]
+fn markdown_paragraphs_flow_in_library_and_catch_up_but_keep_explicit_breaks() {
+    let (_dir, mut app) = in_library();
+    let raw = "# Friday\n\nOther times, including\n20:45, need clearance.  \nCheck first.\n\n- One\n- Two\n\n```\nfirst\nsecond\n```";
+    save(&mut app.db, "Cinema", 0, raw, &[]);
+    app.reload(None).unwrap();
+    for screen in [draw(&mut app, 98, 30), {
+        press(&mut app, &[Char('Q'), F(3), Enter]);
+        draw(&mut app, 98, 30)
+    }] {
+        assert!(screen.contains("including 20:45"), "{screen}");
+        assert!(!screen.contains("clearance. Check") && !screen.contains("first second"));
+        assert!(!screen.contains("One - Two"));
+    }
+    press(&mut app, &[Esc, Esc, Esc, Char('m')]);
+    assert!(!draw(&mut app, 98, 30).contains("including 20:45"));
+    assert_eq!(app.db.read("Cinema", None).unwrap().text, raw);
+}

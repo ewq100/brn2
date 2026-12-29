@@ -9,9 +9,16 @@ use crate::{
 };
 use ratatui::widgets::{BorderType, Clear};
 
-pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
+pub(super) fn draw(frame: &mut Frame, app: &mut App, mut area: Rect) {
     let picker = app.picker.as_ref().unwrap();
-    app.targets.clear();
+    if !app.notice.is_empty() {
+        area.height -= 1;
+        let message = excerpt(&app.notice, area.width);
+        frame.render_widget(
+            Line::from(message.fg(GOLD)).centered(),
+            row(area, area.height),
+        );
+    }
     let popup = if area.width < 52 || area.height < 13 {
         area
     } else {
@@ -19,12 +26,11 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         let height = (area.height - 2).min(16);
         Rect::new(
             (area.width - width) / 2,
-            (area.height - height) / 3,
+            (area.height - height) / 2,
             width,
             height,
         )
     };
-    let caption = title(app, picker);
     let count = picker.matches.len();
 
     let badge = match &picker.kind {
@@ -38,15 +44,28 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         Kind::ProjectName(_) | Kind::ForgetProject(_) => String::new(),
         _ => count.to_string(),
     };
+    let caption = title(app, picker);
+    let caption = excerpt(&caption, popup.width.saturating_sub(badge.len() as u16 + 6));
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(SKY)
         .bg(RAIL)
         .title(format!(" {caption} ").bold().fg(SKY))
         .title(Line::from(format!(" {badge} ").fg(MUTED)).right_aligned());
-    frame.render_widget(Clear, popup);
     frame.render_widget(block, popup);
-    let inner = inset(popup, 2, 1);
+    let mut inner = inset(popup, 2, 1);
+    if picker.show_routes() {
+        let mut x = inner.x;
+        for (key, name, _) in crate::tui::navigation::TABS {
+            let text = format!("{key} {name}");
+            let hit = Rect::new(x, inner.y, text.len() as u16, 1);
+            frame.render_widget(Line::from(text.fg(SKY).bg(BUTTON).bold()), hit);
+            app.targets.push((hit, Target::Key(Char(key))));
+            x = hit.right() + if inner.width >= 42 { 3 } else { 1 };
+        }
+        inner.y += 1;
+        inner.height -= 1;
+    }
     let foot = Rect::new(inner.x, popup.bottom() - 1, inner.width, 1);
     buttons(frame, picker, &mut app.targets, foot);
     filter(frame, picker, &mut app.targets, inner);
@@ -69,12 +88,14 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     }
 }
 
-fn title<'a>(app: &App, picker: &'a Picker) -> &'a str {
+fn title(app: &App, picker: &Picker) -> String {
     match &picker.kind {
         Kind::Commands if app.in_work() => "My work actions",
         Kind::Commands => "Library actions",
         Kind::Client => "Choose agent",
-        Kind::ChatActions => "Conversation",
+        Kind::ChatActions if app.chat.catchup.is_some() => "Shortcuts · Catch up",
+        Kind::ChatActions if app.first_note() => "Shortcuts · First note",
+        Kind::ChatActions => "Shortcuts · Conversation",
         Kind::Chats {
             quote_in: Some(_), ..
         } => "Quote a chat · same scope",
@@ -90,12 +111,22 @@ fn title<'a>(app: &App, picker: &'a Picker) -> &'a str {
             "Choose evidence"
         }
         Kind::WorkNote(_) => "Choose document",
+        Kind::WorkVersion(versions)
+            if app
+                .work
+                .form
+                .as_ref()
+                .and_then(|f| f.item.as_ref()?.document_revision)
+                != versions.first().copied() =>
+        {
+            "Document changed · Choose version covered"
+        }
         Kind::WorkVersion(_) => "Version covered",
         Kind::Saves(..) => "Saves · local time",
         Kind::Changes => "Find a change",
         Kind::Updates(_) => "Review updates · ready first",
-        Kind::FindWork(_) => "Find work",
-        Kind::Passages { .. } => "Choose a passage",
+        Kind::FindWork(_) => "Find tasks",
+        Kind::Passages { .. } => "Choose a passage · new version",
         Kind::Suggestions(_) => "Review a suggestion",
         Kind::Scope(_) => "Scope · changing starts fresh",
         Kind::Members => "Notes in scope · Open to read",
@@ -108,7 +139,9 @@ fn title<'a>(app: &App, picker: &'a Picker) -> &'a str {
         Kind::ForgetMemory(_) => "Forget this memory?",
         Kind::Open => "Open note",
         Kind::Effort => "Choose effort",
-        Kind::Matches(..) if app.page == Page::Chat => "Matching notes · Open to read",
+        Kind::Matches(_, terms) if app.page == Page::Chat => {
+            return format!("Matching notes · {}", terms.join(" "));
+        }
         Kind::Matches(..) => "Past versions · read only",
         Kind::Sort => "Last saved in BRN",
         Kind::Evidence => "Toggle evidence",
@@ -121,8 +154,9 @@ fn title<'a>(app: &App, picker: &'a Picker) -> &'a str {
             "Mail & links"
         }
         Kind::Links(..) => "Links & backlinks",
-        Kind::UsedBy(title, _) => title,
+        Kind::UsedBy(title, _) => title.as_str(),
     }
+    .to_owned()
 }
 
 fn buttons(frame: &mut Frame, picker: &Picker, targets: &mut Targets, foot: Rect) {
@@ -157,6 +191,8 @@ fn buttons(frame: &mut Frame, picker: &Picker, targets: &mut Targets, foot: Rect
                 }
             ) {
                 "Quote"
+            } else if matches!(picker.kind, Kind::Matches(..) | Kind::Members) {
+                "Open"
             } else {
                 "Select"
             };
@@ -189,6 +225,7 @@ fn filter(frame: &mut Frame, picker: &Picker, targets: &mut Targets, inner: Rect
     let text = &picker.filter.text[rows[at].clone()];
     let value = if picker.filter.text.is_empty() {
         match picker.kind {
+            Kind::Commands | Kind::ChatActions => "Find an action or switch with 1–4",
             Kind::ProjectName(_) => "Project name…",
             Kind::Chats { .. } => "Search questions and answers…",
             _ => "Type to filter…",
@@ -344,11 +381,19 @@ fn link_row(frame: &mut Frame, app: &App, link: &Link, selected: bool, rect: Rec
     } else if !links::available(link) {
         (format!("v{} unavailable", link.revision), GOLD)
     } else if link.revision < link.current {
-        (format!("v{} of {}", link.revision, link.current), MUTED)
+        if app.page == Page::Chat && rect.width >= 52 {
+            (
+                format!("v{} · newer v{}", link.revision, link.current),
+                GOLD,
+            )
+        } else {
+            (format!("v{} of {}", link.revision, link.current), GOLD)
+        }
     } else {
         (format!("v{}", link.revision), MINT)
     };
-    let [left, right] = Layout::horizontal([Min(1), Length(status.len() as u16 + 1)]).areas(rect);
+    let [left, right] =
+        Layout::horizontal([Min(1), Length(Span::raw(&status).width() as u16 + 1)]).areas(rect);
     let direction = format!("{direction}  ").fg(color);
     let name = key_label(&link.key, left.width, 2 + direction.width());
     frame.render_widget(

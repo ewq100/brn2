@@ -329,6 +329,35 @@ impl Notes {
         )?)
     }
 
+    pub fn undo_library_edit(&mut self, key: &str, base: i64) -> Result<i64, Failure> {
+        let from = base - 1;
+        let change = Change {
+            key: key.to_owned(),
+            revision: base.checked_add(1).ok_or_else(crate::usage)?,
+            reason: format!("Restored v{from} in Library."),
+            app_version: env!("CARGO_PKG_VERSION").into(),
+            build_revision: Some(env!("BRN_BUILD_REVISION").into()),
+            undo: true,
+            offset: 0,
+            before_len: self.text_at(key, base)?.len(),
+            after_len: self.text_at(key, from)?.len(),
+            writer: None,
+            opened: vec![],
+        };
+        Ok(self.commit(
+            key,
+            base,
+            Edit::Restore(from),
+            &[],
+            Kind::Passage {
+                change: &change,
+                conversation: None,
+                guards: &[],
+                comparison: None,
+            },
+        )?)
+    }
+
     pub fn undo_passage(&mut self, chat: &mut Conversation) -> Result<i64, Failure> {
         let last = chat
             .undoable()

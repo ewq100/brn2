@@ -242,7 +242,17 @@ impl Notes {
         self.commit(key, 0, edit, &[], if pin { Kind::Pin } else { Kind::Note })
     }
 
-    // A comparison only needs the immutable text at its two endpoints.
+    pub fn saved_local(&self, key: &str, revision: i64) -> Result<Option<String>, Error> {
+        let mut query = self.0.prepare_cached(
+            "SELECT strftime('%Y-%m-%d %H:%M:%S',recorded_at,'localtime')
+             FROM revision_log WHERE key=?1 AND revision=?2",
+        )?;
+        Ok(query
+            .query_row((key, revision), |r| r.get(0))
+            .optional()?
+            .flatten())
+    }
+
     pub fn text_at(&self, key: &str, revision: i64) -> Result<String, Error> {
         self.0
             .prepare_cached("SELECT body FROM revisions WHERE key=?1 AND revision=?2")?

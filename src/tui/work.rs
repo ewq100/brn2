@@ -38,6 +38,7 @@ pub(super) struct Group {
 pub(super) struct Desk {
     pub clock: Option<(i64, u64, String)>,
     pub unseen: bool,
+    pub captures: std::collections::BTreeSet<String>,
     pub depth: Option<usize>,
     pub items: Vec<Record>,
     groups: std::cell::OnceCell<[Group; 5]>,
@@ -66,6 +67,17 @@ pub(super) struct Form {
 }
 
 impl Form {
+    pub fn can_confirm(&self) -> bool {
+        self.mode == Mode::Complete
+            && self.document.is_none()
+            && self.evidence.is_none()
+            && self.fields[0].text.trim().is_empty()
+            && self
+                .item
+                .as_ref()
+                .is_some_and(|r| r.work.completion.is_none())
+    }
+
     pub fn count(&self) -> usize {
         match self.mode {
             Mode::Add | Mode::Edit => 4,
@@ -140,7 +152,7 @@ impl Desk {
         let clock = db.work_clock()?;
         if self.clock.as_ref() != Some(&clock) {
             let items = db.work_list()?;
-            self.unseen = db.has_changes(&items, &clock.2)?;
+            self.unseen = db.has_changes(&items, &clock.2, &self.captures)?;
             self.tomorrow = db.local_date(1)?;
             self.today = clock.2.clone();
             self.items = items;
@@ -233,6 +245,18 @@ impl Desk {
 
 impl App {
     pub(super) fn check_work(&mut self) -> bool {
+        // Keep the displayed revision pinned, but refresh its status while reading.
+        if self.page == Page::Linked && !self.in_work() {
+            if let Some(visit) = self.trail.last_mut()
+                && let Ok(latest) = self.db.latest(&visit.link.key)
+                && latest != visit.link.current
+            {
+                visit.link.current = latest;
+                self.chat.checks = Default::default();
+                return true;
+            }
+            return false;
+        }
         if self.picker.is_some()
             || self.pending.is_some()
             || self.work.form.is_some()
@@ -439,6 +463,12 @@ impl App {
                     && self.db.evidence_status(&s.key, s.revision)?.0 != s.revision
                 {
                     "Receipt changed. Choose evidence again."
+                } else if mode == Mode::Complete
+                    && let Some((document, v)) = form.document.as_ref().zip(head)
+                    && self.db.latest(document)? != v
+                    && self.db.latest(&key)? == base
+                {
+                    return self.pick_work_field(3);
                 } else if matches!(mode, Mode::Edit | Mode::Add)
                     && let Some((key, v)) = form.document.as_ref().zip(head)
                     && self.db.evidence_status(key, v)?.0 != v
@@ -476,7 +506,7 @@ impl App {
         let f = self.work.form.as_mut().unwrap();
         f.focus = field;
         if f.mode == Mode::Complete && field == 3 {
-            let head = f.item.as_ref().and_then(|r| r.document_revision).unwrap();
+            let head = self.db.latest(f.document.as_deref().unwrap())?;
             let versions: Vec<_> = (1..=head).rev().collect();
             let choices = versions
                 .iter()
@@ -541,8 +571,11 @@ impl App {
         f.changed = true;
     }
 
-    pub(super) fn choose_work_version(&mut self, v: i64) {
+    pub(super) fn choose_work_version(&mut self, v: i64, latest: i64) {
         let f = self.work.form.as_mut().unwrap();
+        // Confirm only the revision shown in this picker. A subsequent
+        // change must still be detected by the write transaction.
+        f.item.as_mut().unwrap().document_revision = Some(latest);
         f.version = Some(v);
         f.changed = true;
     }
@@ -693,6 +726,12 @@ impl App {
             let i = form.focus;
             let count = form.count();
             match code {
+                F(5) | Enter if form.can_confirm() && (code == F(5) || i == 0) => {
+                    form.fields[0] = Input::default();
+                    form.fields[0].insert("Confirmed by owner");
+                    form.changed = true;
+                    self.save_work()?;
+                }
                 Char('s') if ctrl => self.save_work()?,
                 Char('l') if ctrl => self.inspect_work(true, None)?,
                 Char('o') if ctrl => self.inspect_work(false, None)?,
@@ -720,7 +759,7 @@ impl App {
         }
         match code {
             F(2) | Char('q') => return self.leave_work(),
-            Char('p') if ctrl && self.work.history.is_none() => {
+            Char('p' | '?') if (ctrl || code == Char('?')) && self.work.history.is_none() => {
                 self.picker = Some(Picker::work_actions(self));
             }
             Esc | Backspace if self.work.history.is_some() => {
@@ -755,7 +794,7 @@ impl App {
                     self.work.scroll = 0;
                 }
             }
-            Char('/') => {
+            Char('/') | F(4) => {
                 let (keys, labels) = self
                     .work
                     .items

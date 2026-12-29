@@ -127,10 +127,11 @@ pub(super) fn layout(frame: &mut Frame, app: &mut App, area: Rect) -> Rect {
     frame.render_widget(page, text);
     app.targets.push((text, Target::Reader));
     app.targets.push((text, Target::AnswerBody));
+    let sources = turn.sources().map(|s| (s.key.as_str(), s.revision));
+    let updates = app.chat.checks.get(index, turn, &app.db, &app.work);
+    let links = reader::citations(frame, text, Some(index), app.markdown, updates, sources);
     if reading {
-        let sources = turn.sources().map(|s| (s.key.as_str(), s.revision));
-        app.targets
-            .extend(reader::citations(frame, text, Some(index), sources));
+        app.targets.extend(links);
     }
     if let Some(percent) = (panel.scroll * 100).checked_div(max) {
         {
@@ -144,7 +145,7 @@ pub(super) fn layout(frame: &mut Frame, app: &mut App, area: Rect) -> Rect {
         );
     }
     if reading {
-        let title = format!(" Resume question  ·  {} ", app.agent.name);
+        let title = format!(" Resume chat  ·  {} ", app.agent.name);
         frame.render_widget(
             Block::bordered()
                 .bg(RAIL)

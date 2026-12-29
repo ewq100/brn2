@@ -4,7 +4,12 @@ use crate::tui::navigation::Destination::*;
 // Keep the routes fixed, including the space for the unread indicator.
 // Reserve More before adding any optional shortcuts.
 pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
-    let current = if app.inspecting_answer() {
+    let current = if app.inspecting_answer()
+        || app
+            .trail
+            .first()
+            .is_some_and(|visit| visit.results.is_some() && visit.from == Page::Chat)
+    {
         Ask
     } else {
         app.destination()
@@ -17,34 +22,33 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     let logo = if app.recovered {
         " Copy "
     } else if area.width >= 56 {
-        " BRN 2  "
+        " BRN 2 "
     } else {
         ""
     };
     let tint = if app.recovered { GOLD } else { MINT };
     frame.render_widget(Line::from(logo.fg(tint).bold()), area);
     x += logo.len() as u16;
-    for (route, name) in [
-        (Ask, "Ask"),
-        (
-            CatchUp,
-            if app.work.unseen {
-                "Catch up •"
-            } else {
-                "Catch up  "
-            },
-        ),
-        (Work, "My work"),
-        (Library, "Library"),
-    ] {
+    for (_, name, route) in crate::tui::navigation::TABS {
+        let name = match route {
+            CatchUp if app.work.unseen => "Catch up •",
+            _ => name,
+        };
         let text = if area.width < 56 && app.recovered {
             name.trim_end().to_owned()
         } else if wide && current == route {
             format!("▸ {name}  ")
         } else if wide {
             format!(" [{name}] ")
+        } else if current == route {
+            format!("▸{name} ")
         } else {
             format!(" {name} ")
+        };
+        let gap = if route == CatchUp && !app.work.unseen && (area.width >= 56 || !app.recovered) {
+            2
+        } else {
+            0
         };
         let rect = Rect::new(x, area.y, Span::raw(&text).width() as u16, 1);
         let color = match route {
@@ -60,9 +64,22 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         };
         frame.render_widget(Line::from(label), rect);
         app.targets.push((rect, Target::Navigate(route)));
-        x = rect.right() + u16::from(area.width < 56 && app.recovered);
+        x = rect.right() + gap + u16::from(area.width < 56 && app.recovered);
     }
-    let more = if wide { "[^P More]" } else { " More " };
+    let (more, action) = if app.prompt == Some(Prompt::Ask) {
+        (if wide { " Esc Pause " } else { " Esc " }, Target::Key(Esc))
+    } else {
+        (
+            if area.width >= 60 {
+                "Ctrl+P More"
+            } else if !app.recovered || area.width >= 46 {
+                "^P More"
+            } else {
+                " More "
+            },
+            Target::Control('p'),
+        )
+    };
     let menu = Rect::new(
         area.right() - more.len() as u16,
         area.y,
@@ -70,12 +87,20 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
         1,
     );
     frame.render_widget(Line::from(more.fg(INK).bg(BUTTON).bold()), menu);
-    app.targets.push((menu, Target::Control('p')));
+    app.targets.push((menu, action));
     let mut space = Rect::new(x, area.y, menu.x.saturating_sub(x), 1);
-    if matches!(current, Ask | CatchUp) && app.page == Page::Chat && area.width >= 50 {
-        for (text, key) in [(" Chats ", 'R'), (" New chat ", 'd')] {
+    if app.prompt.is_none() && area.width >= 50 {
+        let extra = if app.first_note() && area.width >= 80 {
+            (" F1 Setup ", '1')
+        } else {
+            (" New chat ", 'd')
+        };
+        for (text, key) in [(" Chats ", 'R'), extra] {
+            if key != 'R' && !matches!(current, Ask | CatchUp) {
+                break;
+            }
             let width = text.len() as u16;
-            let gap = u16::from(wide);
+            let gap = u16::from(wide && key == 'R');
             if space.width < width + gap {
                 break;
             }
@@ -95,6 +120,9 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     }
     if space.width >= 13 {
         let folder = app.dir.file_name().unwrap_or_default().to_string_lossy();
+        if folder.eq_ignore_ascii_case("brn2") {
+            return;
+        }
         let name = key_label(&folder, space.width, 4);
         frame.render_widget(
             Line::from(format!("{name}  ").fg(MUTED)).right_aligned(),
@@ -126,7 +154,7 @@ pub(super) fn draft_strip(frame: &mut Frame, app: &mut App, mut area: Rect) -> R
     let label = if app.chat.local_draft {
         "  Resume note ›  "
     } else {
-        "  Resume question ›  "
+        "  Resume chat ›  "
     };
     let text = Line::from(vec![
         label.fg(MINT).bold(),

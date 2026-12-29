@@ -56,6 +56,18 @@ fn selected_answers_and_chat_flag_unopened_or_invented_citations_once() {
     let w = Workspace::new();
     w.run(&["save", "report", "0"], "Expected on Monday.", 0);
     w.run(&["save", "plan", "0"], "Possible on Tuesday.", 0);
+    let (unread, _, _) = simulate(
+        &w,
+        &["chat", "codex", "only", "report"],
+        &[],
+        "Monday [[report@1]].",
+        0,
+        None,
+    );
+    assert_eq!(
+        unread["warnings"],
+        json!(["Unverified citations. No sources were opened."])
+    );
     let answer = "Monday [[report@1]], Tuesday [[plan@1]], Wednesday [[report@2]].";
     for args in [
         &["ask", "codex", "report", "plan"][..],

@@ -140,7 +140,7 @@ fn trace_a_correction_from_catch_up_and_return_to_the_same_draft() {
     press(&mut app, &[Enter]);
     assert_eq!(app.reader_revision(), Some(("Guide".into(), 1)));
     press(&mut app, &[Esc]);
-    assert!(draw(&mut app, 90, 22).contains("Ask about Port"));
+    assert!(draw(&mut app, 90, 22).contains("Question about Port"));
     assert_eq!(app.chat.draft.text, "Can we still go?");
     app.chat_command('l').unwrap();
     let popup = draw(&mut app, 42, 10);
@@ -165,7 +165,7 @@ fn cited_passages_jump_to_exact_quotes_and_find_stays_in_the_open_revision() {
     app.chat.history.turns.push(turn);
     app.paste("What changed?");
     save(&mut app.db, "Port", 1, "Correction. Põhja 21:30.", &[]);
-    click_text(&mut app, "[[Port@1]]");
+    click_text(&mut app, "↗ Port v1");
     let text = draw(&mut app, 90, 22);
     assert!(
         text.contains("Last sailing from Põhja 22:40")
@@ -211,7 +211,7 @@ fn two_quotes_of_the_same_source_never_jump_to_the_wrong_one() {
     turn.answer = "“Opening day” [[Port@1]] or “Closing day” [[Port@1]]?".into();
     app.open_chat();
     app.chat.history.turns.push(turn);
-    click_text(&mut app, "[[Port@1]]");
+    click_text(&mut app, "↗ Port v1");
     assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
     assert_eq!(app.find.terms, ["opening day"]);
     press(&mut app, &[Esc]);
@@ -319,7 +319,7 @@ fn conversation_citations_use_actual_opens_and_keep_the_draft() {
             .count(),
         1
     );
-    click_text(&mut app, "Port@1");
+    click_text(&mut app, "↗ Port v1");
     assert!(app.page == Page::Linked);
     assert!(draw(&mut app, 90, 22).contains("22:40 in the original"));
     press(&mut app, &[Esc]);
@@ -419,4 +419,52 @@ fn email_replies_are_clickable_without_becoming_selected_evidence() {
             serde_json::json!([{"key":"Slip","revision":1}])
         );
     }
+}
+
+#[test]
+fn only_verified_answer_citations_get_a_readable_source_label() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Confirmed", &[]);
+    let mut turn = chat_exchange();
+    turn.answer = "Port v1 is prose. See [[Port@1]] and [[Unopened@1]].".into();
+    app.chat.history.turns.push(turn);
+    let screen = draw(&mut app, 120, 25);
+    assert!(
+        screen.contains("↗ Port v1") && screen.contains("[[Unopened@1]]"),
+        "{screen}"
+    );
+    assert_eq!(
+        app.targets
+            .iter()
+            .filter(|(_, t)| matches!(t, view::Target::Citation(..)))
+            .count(),
+        1
+    );
+    click_at_size(&mut app, "↗ Port v1", 120, 25);
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    assert!(draw(&mut app, 120, 25).contains("↗ Port v1"));
+    press(&mut app, &[Esc]);
+    assert!(app.chat.history.turns[0].answer.contains("[[Port@1]]"));
+    app.markdown = false;
+    assert!(draw(&mut app, 120, 25).contains("[[Port@1]]"));
+}
+
+#[test]
+fn short_source_labels_stay_together_at_the_right_margin() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port notice", 0, "22:40", &[]);
+    let mut turn = chat_exchange();
+    turn.opened[0].key = "Port notice".into();
+    turn.answer =
+        "The last ferry leaves at 22:40, thirty minutes earlier than before. [[Port notice@1]]"
+            .into();
+    app.chat.history.turns.push(turn);
+    assert!(draw(&mut app, 80, 24).contains("↗ Port notice v1"));
+    save(&mut app.db, "Port notice", 1, "22:15", &[]);
+    assert!(app.check_work());
+    assert!(draw(&mut app, 80, 24).contains("↗ Port notice v1 · newer v2"));
+    click_at_size(&mut app, "newer v2", 80, 24);
+    assert_eq!(app.reader_revision(), Some(("Port notice".into(), 1)));
+    press(&mut app, &[Char('n')]);
+    assert_eq!(app.reader_revision(), Some(("Port notice".into(), 2)));
 }

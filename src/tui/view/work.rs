@@ -76,61 +76,41 @@ fn byline(desk: &Desk, r: &Record) -> Line<'static> {
     line
 }
 
-pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect, framed: bool) {
+pub(super) fn welcome(frame: &mut Frame, app: &mut App, area: Rect) {
     // work_list places completed and cancelled tasks last.
     let items = &app.work.items;
     let visible = &items[..items.partition_point(Record::outstanding)];
-    let content = if framed {
-        frame.render_widget(panel("My work"), area);
-        inset(area, 2, 1)
-    } else {
-        inset(area, 2, 0)
-    };
+    let content = inset(area, 2, 0);
     let heading = row(content, 0);
-    let label = if framed { "View all" } else { "My work" };
-    let caption = format!("{label} · {} open   ›", visible.len());
+    let caption = format!("My work · {} open   ›", visible.len());
     {
         let mut add = button_row(frame, &mut app.targets, heading, heading.x);
         add(&caption, Target::Key(F(2)), MINT);
         add("+ Add task", Target::Work(Action::Add), SKY);
     }
-    let stride = if framed { 3 } else { 1 };
-    let start = if framed { 2 } else { 1 };
-    let count = usize::from((content.height - start).div_ceil(stride));
-    for (offset, r) in visible.iter().take(3.min(count)).enumerate() {
-        let mut hit = row(content, start + offset as u16 * stride);
-        if framed {
-            hit.height = 2;
-            frame.render_widget(Block::default().bg(BUTTON), hit);
-            let name = excerpt(&r.work.step, hit.width - 5);
-            frame.render_widget(Line::from(format!(" {name}").fg(INK).bold()), row(hit, 0));
-            frame.render_widget(
-                Line::from(" › ".fg(SKY).bold()).right_aligned(),
-                row(hit, 0),
-            );
-            frame.render_widget(byline(&app.work, r), inset(row(hit, 1), 1, 0));
+    let count = usize::from(content.height.saturating_sub(1)).min(3);
+    for (offset, r) in visible.iter().take(count).enumerate() {
+        let hit = row(content, 1 + offset as u16);
+        let (due, tint) = when(&app.work, r);
+        let width = if hit.width >= 70 {
+            Span::raw(&due).width() as u16 + 1
         } else {
-            let (due, tint) = when(&app.work, r);
-            let width = if hit.width >= 70 {
-                Span::raw(&due).width() as u16 + 1
-            } else {
-                0
-            };
-            let [person, step, date] =
-                Layout::horizontal([Length(17), Min(1), Length(width)]).areas(hit);
-            if width > 0 {
-                frame.render_widget(Line::from(due.fg(tint)).right_aligned(), date);
-            }
-            let name = owner(r);
-            frame.render_widget(
-                Line::from(Span::styled(excerpt(&name.content, 16), name.style)),
-                person,
-            );
-            frame.render_widget(
-                Line::from(format!("› {}", excerpt(&r.work.step, step.width - 2)).fg(SKY)),
-                step,
-            );
+            0
+        };
+        let [person, step, date] =
+            Layout::horizontal([Length(17), Min(1), Length(width)]).areas(hit);
+        if width > 0 {
+            frame.render_widget(Line::from(due.fg(tint)).right_aligned(), date);
         }
+        let name = owner(r);
+        frame.render_widget(
+            Line::from(Span::styled(excerpt(&name.content, 16), name.style)),
+            person,
+        );
+        frame.render_widget(
+            Line::from(format!("› {}", excerpt(&r.work.step, step.width - 2)).fg(SKY)),
+            step,
+        );
         app.targets.push((hit, Target::Work(Action::Start(offset))));
     }
 }
@@ -178,7 +158,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     {
         format!(
             "Tasks · {}",
-            key_label(key, area.width, if area.width >= 68 { 62 } else { 37 })
+            key_label(key, area.width, if area.width >= 68 { 65 } else { 40 })
         )
     } else {
         heading.to_owned()
@@ -208,13 +188,19 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
                 {
                     "Older version · stays open for review"
                 }
+                Mode::Complete if f.can_confirm() && f.focus == 0 => {
+                    "Enter confirms done · Or add details or evidence."
+                }
                 Mode::Complete if f.fields[0].text.trim().is_empty() && f.evidence.is_none() => {
                     "Type a confirmation or choose evidence."
                 }
                 Mode::Complete => "Record only. BRN sends nothing.",
                 Mode::Cancel => "Kept in history without marking done.",
                 Mode::Reopen => "The earlier record stays in history.",
-                _ => "Leave the name blank for your own task.",
+                _ if f.focus == 1 => "Leave the name blank for your own task.",
+                _ if f.focus == 0 => "Enter saves · Tab adds a person, date or document.",
+                _ if f.focus == 2 => "Choose a date or leave it blank.",
+                _ => "Enter chooses a document to track.",
             },
             MUTED,
         )
@@ -223,10 +209,7 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if compact {
         ("Tab filters   ↑↓ tasks   Esc back", MUTED)
     } else {
-        (
-            "Tab filters    ↑↓ choose    n new task    F2 return    Esc back",
-            MUTED,
-        )
+        ("↑ ↓ Choose  ·  Tab filters  ·  Esc back", MUTED)
     };
     frame.render_widget(
         Line::from(format!(" {hint}").fg(color)),
@@ -298,7 +281,7 @@ fn board(
     let visible = desk.visible();
     {
         if area.width >= 68 && visible.len() > 1 {
-            let mut select = button_row(frame, targets, header, area.width - 44);
+            let mut select = button_row(frame, targets, header, area.width - 47);
             select("↑ Prev", Target::Key(Up), SKY);
             select(
                 &format!("{}/{}", desk.selected + 1, visible.len()),
@@ -307,9 +290,19 @@ fn board(
             );
             select("Next ↓", Target::Key(Down), SKY);
         }
-        let mut add = button_row(frame, targets, header, area.width - 19);
-        add("/ Find", Target::Key(Char('/')), SKY);
-        add("+ Add", Target::Key(Char('n')), MINT);
+        let mut add = button_row(frame, targets, header, area.width - 22);
+        add(
+            if area.width >= 60 {
+                "F4 Find tasks"
+            } else {
+                "Find tasks"
+            },
+            Target::Key(F(4)),
+            SKY,
+        );
+        if !visible.is_empty() {
+            add("n Add", Target::Key(Char('n')), MINT);
+        }
     }
     let tabs = row(area, 2);
     let mut x = 1;
@@ -320,10 +313,12 @@ fn board(
         let count = desk.groups()[i].rows.len();
         let text = if compact {
             title.to_string()
+        } else if i == desk.filter {
+            format!("›{title} {count} ")
         } else {
             format!(" {title} {count} ")
         };
-        let rect = Rect::new(x, tabs.y, text.len() as u16, 1);
+        let rect = Rect::new(x, tabs.y, Span::raw(&text).width() as u16, 1);
         let line = if i == desk.filter {
             text.fg(PAPER).bg(SKY).bold()
         } else {
@@ -442,7 +437,7 @@ fn board(
             );
         }
     } else {
-        add("+ Add a task", Target::Key(Char('n')), MINT);
+        add("n Add a task", Target::Key(Char('n')), MINT);
     }
     add("R Refresh", Target::Key(Char('R')), MUTED);
 
@@ -464,7 +459,7 @@ fn cards(frame: &mut Frame, targets: &mut Targets, desk: &Desk, area: Rect, visi
             Rect::new(area.x + 1, y, area.width - 2, 1),
         );
         let hint = if desk.items.is_empty() {
-            "Add a next step, or track a reply."
+            "Track a next step or a reply."
         } else {
             "Choose another filter to see more."
         };
@@ -664,6 +659,10 @@ fn edit(frame: &mut Frame, targets: &mut Targets, area: Rect, f: &Form) {
     let mut dates_y = y;
     for i in 0..f.count() {
         let (name, hint) = match (f.mode, i) {
+            (Mode::Complete, 0) if f.can_confirm() => (
+                "What happened",
+                "Enter to confirm done, or describe what happened",
+            ),
             (Mode::Complete, 0) => ("What happened", "Add a confirmation or choose evidence"),
             (Mode::Complete, 1) => ("Done on", "YYYY-MM-DD"),
             (Mode::Complete, 2) => ("Evidence", "Choose evidence"),
@@ -811,6 +810,9 @@ fn edit(frame: &mut Frame, targets: &mut Targets, area: Rect, f: &Form) {
     add("Ctrl S Save", Target::Control('s'), MINT);
     add("Tab Next", Target::Key(Tab), SKY);
     add("Esc Back", Target::Key(Esc), INK);
+    if f.can_confirm() {
+        add("F5 Confirm done", Target::Key(F(5)), MINT);
+    }
     if f.focus >= f.count().min(if complete { 2 } else { 3 }) {
         add("Enter Choose", Target::Key(Enter), SKY);
     }

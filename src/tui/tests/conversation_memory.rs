@@ -78,12 +78,11 @@ fn paste_into_an_empty_library_then_ask_about_the_saved_note_offline() {
             .text,
         body
     );
-    assert!(app.page == Page::Note && app.reading);
-    assert_eq!(app.key(), Some("Visit guide"));
-    assert!(draw(&mut app, 42, 10).contains("The gate is R13."));
-    click_at_size(&mut app, "Ask", 42, 10);
+    assert!(app.page == Page::Chat && app.chat.focus == chat::Focus::Draft);
     assert!(draw(&mut app, 42, 10).contains("All notes ▾"));
-    app.paste("What should I bring?");
+    for letter in "What should I bring?".chars() {
+        press(&mut app, &[Char(letter)]);
+    }
     click_text(&mut app, "Visit guide");
     assert_eq!(app.reader_revision(), Some(("Visit guide".into(), 1)));
     press(&mut app, &[Esc]);
@@ -98,8 +97,7 @@ fn suggested_questions_after_first_capture_are_ready_to_send() {
     press(&mut app, &[Enter]);
     app.paste("Visit guide");
     click_text(&mut app, "Save");
-    assert!(app.page == Page::Note);
-    press(&mut app, &[Char('Q')]);
+    assert!(app.page == Page::Chat);
     click_text(&mut app, "What’s happening?");
     assert_eq!(app.chat.draft.text, "What’s happening?");
     assert!(draw(&mut app, 42, 10).contains("All notes ▾"));
@@ -118,9 +116,8 @@ fn pin_for_library_questions_without_losing_a_draft_or_changing_the_selection() 
         Notes::open(dir.path()).unwrap().pins().unwrap(),
         ["Train trips"]
     );
-    assert!(app.page == Page::Note && app.reading);
+    assert!(app.page == Page::Chat && app.notice.contains("unsent"));
     assert_eq!(app.key(), Some("Train trips"));
-    click_at_size(&mut app, "Ask", 42, 10);
     click_at_size(&mut app, "More", 42, 10);
     app.paste("Pinned notes");
     assert!(!draw(&mut app, 42, 10).contains("^P"));
@@ -177,15 +174,15 @@ fn save_my_words_turns_a_draft_or_an_earlier_message_into_a_note_without_agent_t
     assert_eq!(app.input.text, "\nI prefer the train to Riga.");
     app.paste("Travel");
     click_at_size(&mut app, "Save", 42, 10);
-    assert!(app.page == Page::Note && app.chat.history.temporary);
+    assert!(app.page == Page::Chat && app.chat.history.temporary);
     assert_eq!(app.key(), Some("Travel"));
-    click_at_size(&mut app, "Ask", 42, 10);
     assert_eq!(app.chat.history.turns.len(), 2);
     assert!(app.chat.has_quote());
     click_at_size(&mut app, "Save as note", 42, 10);
     app.paste("Scratch");
     click_at_size(&mut app, "Esc Cancel", 42, 10);
-    press(&mut app, &[F(8)]);
+    assert!(app.notice.contains("discard") && app.input.text.contains("Scratch"));
+    press(&mut app, &[Esc, F(8)]);
     assert_eq!(app.input.text, "\nHow late?");
     press(&mut app, &[Esc]);
     click_at_size(&mut app, "More", 42, 10);
@@ -242,7 +239,8 @@ fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_d
     app.paste("Last ");
     assert!(app.db.read("Ferry time", None).is_err());
     click_text(&mut app, "Save");
-    assert!(app.page == Page::Note && app.chat.history.temporary);
+    assert!(app.page == Page::Chat && app.chat.history.temporary);
+    click_text(&mut app, "Library");
     assert_eq!(app.key(), Some("Ferry time"));
     assert!(draw(&mut app, 100, 24).contains("1 Article"));
     assert_eq!(app.chat.draft.text, "Unsent follow-up");
@@ -255,7 +253,7 @@ fn keep_lets_the_owner_edit_a_temporary_answer_without_storing_the_question_or_d
     let writing = note.provenance.unwrap();
     assert_eq!(writing["edited_by_owner"], true);
     assert!(!writing.to_string().contains("Private question"));
-    press(&mut app, &[Esc, Char('d')]);
+    press(&mut app, &[Char('d')]);
     let info = draw(&mut app, 95, 24);
     assert!(
         info.contains("Kept from chat") && info.contains("edited by you"),
@@ -279,7 +277,8 @@ fn keep_refuses_an_unopened_citation_and_cancel_preserves_the_original_chat() {
         screen.contains("Cite only") && screen.contains("My article"),
         "{screen}"
     );
-    press(&mut app, &[Esc]);
+    press(&mut app, &[Esc, Esc]);
+    assert!(app.prompt.is_none());
     assert!(app.db.read("My article", None).is_err());
     assert_eq!(app.chat.draft.text, "");
     assert_eq!(app.chat.history.turns.len(), 1);
@@ -343,7 +342,7 @@ fn history_search_jumps_to_the_middle_and_carries_only_the_chosen_exchange_forwa
     app.chat_command('l').unwrap();
     assert_eq!(app.picker.as_ref().unwrap().matches.len(), 1);
     press(&mut app, &[Esc]);
-    click_text(&mut app, "[[Port@1]]");
+    click_text(&mut app, "↗ Port v1");
     assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
     press(&mut app, &[Esc]);
     app.paste("Why did we propose that?");
@@ -485,6 +484,7 @@ fn live_source_changes_keep_drafts_and_recheck_the_answer_without_sending() {
         view.contains("Sources changed") && view.contains("Inspect"),
         "{view}"
     );
+    assert!(draw(&mut app, 80, 24).contains("! Sources"));
     click_text(&mut app, "Inspect");
     let list = draw(&mut app, 90, 22);
     for label in ["Cited  Port", "Opened  Weather", "Updated  Notice"] {
@@ -499,6 +499,12 @@ fn live_source_changes_keep_drafts_and_recheck_the_answer_without_sending() {
     assert!(view.contains("Recheck"), "{view}");
     click_text(&mut app, "Recheck");
     assert!(app.chat.draft.text.contains("Recheck") && app.pending.is_none());
+    assert!(draw(&mut app, 80, 24).contains("Enter sends"));
+    let recheck = app.chat.draft.text.clone();
+    press(&mut app, &[F(6)]);
+    assert!(app.notice.contains("Enter") && app.pending.is_none());
+    assert_eq!(app.chat.draft.text, recheck);
+    assert!(!draw(&mut app, 100, 26).contains("F9 Save as note"));
     #[cfg(target_os = "macos")]
     {
         let prompt = app

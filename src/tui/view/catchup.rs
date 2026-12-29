@@ -7,12 +7,14 @@ use crate::{
 
 pub(super) fn status(changes: &CatchUp, app: &App, narrow: bool) -> (String, Color) {
     if changes.clock != app.work.clock {
-        ("Library updated · Refresh to include it".into(), GOLD)
+        ("Library updated · F5 Refresh".into(), GOLD)
+    } else if app.chat.focus == crate::tui::chat::Focus::Draft {
+        ("Enter send  ·  Shift Tab browse".into(), SKY)
     } else if changes.detail.is_some() && narrow {
         ("Scroll to read  ·  Esc back".into(), MUTED)
     } else if changes.detail.is_some() {
         (
-            "Scroll to read  ·  Esc back  ·  ← → Other changes".into(),
+            "← → Changes  ·  Enter open  ·  Tab edit  ·  Esc back".into(),
             MUTED,
         )
     } else if changes.period != Period::New {
@@ -21,9 +23,13 @@ pub(super) fn status(changes: &CatchUp, app: &App, narrow: bool) -> (String, Col
         (
             match changes.report.items.len() {
                 0 => "Mark reviewed starts here.".into(),
-                1 => "Only this item · Tasks stay open".into(),
-                n if narrow => format!("Marks all {n} · Tasks stay open"),
-                n => format!("Mark reviewed covers all {n} items. Tasks stay open."),
+                1 => "Enter open  ·  Tab edit question  ·  F11 mark reviewed".into(),
+                n if narrow => format!("Enter open · Tab edit · Marks all {n}"),
+                n => {
+                    format!(
+                        "↑ ↓ Browse  ·  Enter open  ·  Tab edit question  ·  F11 reviews all {n}"
+                    )
+                }
             },
             MUTED,
         )
@@ -70,10 +76,12 @@ fn headline(row: &Item, today: &str) -> (String, Color) {
             Status::Review => ("Check evidence".into(), GOLD),
         };
     }
-    if row.previous.is_some() {
-        ("Edited".into(), SKY)
-    } else {
+    if row.previous.is_none() && row.saves > 1 {
+        ("Added & edited".into(), SKY)
+    } else if row.new_note() {
         ("Added".into(), MINT)
+    } else {
+        ("Edited".into(), SKY)
     }
 }
 
@@ -81,13 +89,20 @@ fn context(row: &Item) -> String {
     if let Some(a) = &row.attention
         && let Some(name) = &a.waiting_for
     {
+        if row.work_status.is_some() && row.key.starts_with("Work-") {
+            return format!("Waiting on {name}");
+        }
         return format!("Waiting on {name}  ·  {}", row.key);
     }
     if let Some(line) = &row.preview {
         return line.clone();
     }
     if row.work_status.is_some() {
-        return row.key.clone();
+        return if row.key.starts_with("Work-") {
+            format!("Task · v{}", row.revision)
+        } else {
+            row.key.clone()
+        };
     }
     if row.title == row.key {
         String::new()
@@ -98,7 +113,11 @@ fn context(row: &Item) -> String {
 
 // Only the selected row loads full bodies. Old and new always refer to the
 // two saved endpoints, even if a newer revision has arrived since.
-pub(in crate::tui) fn change_detail(db: &Notes, row: &Item) -> Result<Detail, Failure> {
+pub(in crate::tui) fn change_detail(
+    db: &Notes,
+    row: &Item,
+    markdown: bool,
+) -> Result<Detail, Failure> {
     let mut lines = Text::default();
     if let Some(a) = &row.attention {
         let why = if !a.changed_sources.is_empty() {
@@ -125,10 +144,23 @@ pub(in crate::tui) fn change_detail(db: &Notes, row: &Item) -> Result<Detail, Fa
         };
         lines.push_line(why.fg(GOLD).bold());
     }
-    let quoted = if let Some(v) = row.previous {
-        comparison(db, &row.key, v, row.revision, &mut lines)?
+    let quoted = if let Some(v) = row.comparison_base() {
+        if row.previous.is_none() {
+            lines.push_line("New note · changes since the first save".fg(SKY));
+        }
+        comparison(
+            db,
+            &row.key,
+            v,
+            row.revision,
+            &mut lines,
+            row.previous.is_none().then_some(markdown),
+        )?
     } else {
-        lines.extend(Text::raw(body(&db.text_at(&row.key, row.revision)?)));
+        lines.extend(reader::markdown(
+            &body(&db.text_at(&row.key, row.revision)?),
+            markdown,
+        ));
         None
     };
     if let Some(at) = &row.local_time {
@@ -146,22 +178,59 @@ pub(in crate::tui) fn comparison(
     from: i64,
     to: i64,
     lines: &mut Text<'static>,
+    new_note_markdown: Option<bool>,
 ) -> Result<Option<crate::notes::Quote>, Failure> {
     let old = body(&db.text_at(key, from)?);
     let new = body(&db.text_at(key, to)?);
     if old == new {
-        lines.push_line("No visible text changes between these versions.".fg(GOLD));
+        if let Some(markdown) = new_note_markdown {
+            lines.push_line("Restored to the first save".fg(MUTED));
+            lines.extend(reader::markdown(&new, markdown));
+        } else {
+            lines.push_line("No visible text changes between these versions.".fg(GOLD));
+        }
         return Ok(None);
     }
     evidence::diff_lines(lines, &old, &new, false);
-    Ok(quote(key, from, to, lines))
+    let quoted = quote(key, from, to, lines);
+    // Keep the original +/- in the quote. The screen draws these in a
+    // separate column so all wrapped rows align with their first row.
+    for line in &mut lines.lines {
+        if let [span] = &mut line.spans[..] {
+            for sign in ["+ ", "− "] {
+                if span.content.starts_with(sign) {
+                    span.content.to_mut().drain(..sign.len());
+                    line.style = span.style;
+                    break;
+                }
+            }
+        }
+    }
+    Ok(quoted)
 }
 
 pub(super) fn draw_comparison(frame: &mut Frame, app: &mut App, area: Rect) {
     let panel = app.comparison.as_mut().unwrap();
     let area = inset(area, 2, 0);
-    let [title, legend, space, page, bar] =
-        Layout::vertical([Length(1), Length(1), Length(1), Min(1), Length(1)]).areas(area);
+    let allowed = app.chat.history.allows(&panel.key);
+    let hint = if !app.notice.is_empty() {
+        label(&app.notice)
+    } else if app.prompt.is_some() {
+        "Saved versions · Esc returns to your unsaved edit".into()
+    } else if !allowed {
+        "Local only · outside this chat".into()
+    } else {
+        String::new()
+    };
+    let [title, legend, space, notice, page, bar] = Layout::vertical([
+        Length(1),
+        Length(1),
+        Length(1),
+        Length(u16::from(!hint.is_empty())),
+        Min(1),
+        Length(1),
+    ])
+    .areas(area);
     let versions = format!("   v{} → v{}", panel.from, panel.to);
     frame.render_widget(
         Line::from(vec![
@@ -172,25 +241,24 @@ pub(super) fn draw_comparison(frame: &mut Frame, app: &mut App, area: Rect) {
         ]),
         title,
     );
-    frame.render_widget(
-        Line::from(vec!["− Earlier   ".fg(ROSE), "+ Later".fg(MINT)]),
-        legend,
-    );
-    let allowed = app.chat.history.allows(&panel.key);
-    let hint = if !app.notice.is_empty() {
-        label(&app.notice)
-    } else if !allowed {
-        "Local only · outside this chat".into()
-    } else {
-        String::new()
-    };
-    frame.render_widget(Line::from(hint.fg(GOLD)), space);
-    let (text, _) = panel.detail.lines.page(page, &mut panel.scroll);
-    frame.render_widget(text, page);
+    let [earlier, later] = &panel.saved;
+    frame.render_widget(format!("− Earlier  {earlier} local").fg(ROSE), legend);
+    frame.render_widget(format!("+ Later    {later} local").fg(MINT), space);
+    if !hint.is_empty() {
+        frame.render_widget(Line::from(hint.fg(GOLD)), notice);
+    }
+    panel
+        .detail
+        .lines
+        .draw_changes(frame, page, &mut panel.scroll);
     app.page_size = page.height;
     app.targets.push((page, Target::Reader));
     let mut actions = vec![("Esc", "Back", Target::Key(Esc))];
-    if allowed && panel.detail.quote.is_some() && app.work.depth.is_none() && app.pending.is_none()
+    if app.prompt.is_none()
+        && allowed
+        && panel.detail.quote.is_some()
+        && app.work.depth.is_none()
+        && app.pending.is_none()
     {
         actions.push(("Q", "Quote in chat", Target::Key(Char('Q'))));
     }
@@ -214,9 +282,16 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
                 Target::Catch(Action::Open(false)),
                 MINT,
             );
-            if let Some(v) = item.previous {
+            if c.clock != app.work.clock {
+                action("F5 Refresh", Target::Key(F(5)), GOLD);
+            }
+            if let Some(v) = item.comparison_base() {
                 action(
-                    &format!("Before v{v}"),
+                    &if item.previous.is_none() {
+                        format!("First v{v}")
+                    } else {
+                        format!("Before v{v}")
+                    },
                     Target::Catch(Action::Open(true)),
                     SKY,
                 );
@@ -250,8 +325,10 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
             if c.index + 1 < report.items.len() {
                 action("Next ›", Target::Catch(Action::Inspect(c.index + 1)), SKY);
             }
-            action("PgUp", Target::Key(PageUp), MUTED);
-            action("PgDn", Target::Key(PageDown), MUTED);
+            if tools.width >= 105 {
+                action("PgUp", Target::Key(PageUp), MUTED);
+                action("PgDn", Target::Key(PageDown), MUTED);
+            }
         }
         let [title, page] = Layout::vertical([Length(1), Min(1)]).areas(area);
         let counts = if item.saves > 1 {
@@ -269,8 +346,12 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
             title,
         );
         app.page_size = page.height;
-        let (text, _) = detail.lines.page(page, &mut c.scroll);
-        frame.render_widget(text, page);
+        if item.comparison_base().is_some() {
+            detail.lines.draw_changes(frame, page, &mut c.scroll);
+        } else {
+            let (text, _) = detail.lines.page(page, &mut c.scroll);
+            frame.render_widget(text, page);
+        }
         app.targets.push((page, Target::Reader));
         return;
     }
@@ -296,7 +377,13 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
         }
         if !report.items.is_empty() {
             action(
-                if shortcuts { "F4 Find" } else { "Find" },
+                if tools.width >= 76 {
+                    "F4 Find changes"
+                } else if shortcuts {
+                    "F4 Find"
+                } else {
+                    "Find"
+                },
                 Target::Key(F(4)),
                 SKY,
             );
@@ -340,7 +427,12 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
     } else {
         format!("{n} items")
     };
-    let caption = if c.period != Period::New {
+    let stale = c.clock != app.work.clock;
+    let caption = if stale && n == 0 {
+        String::new()
+    } else if stale {
+        "Showing earlier saves".to_owned()
+    } else if c.period != Period::New {
         format!("{} · {count} saved", report.day)
     } else if let Some(last) = &report.last_check {
         let at = if last.local_time.starts_with(&report.day) {
@@ -368,6 +460,16 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
     list.y += 1;
     list.height -= 1;
     if n == 0 {
+        let at = list.height.saturating_sub(2) / 3;
+        if stale {
+            frame.render_widget(Line::from("Library updated".fg(GOLD).bold()), row(list, at));
+            button_row(frame, &mut app.targets, row(list, at + 1), list.x)(
+                "F5 Refresh",
+                Target::Key(F(5)),
+                SKY,
+            );
+            return;
+        }
         let title = match c.period {
             Period::New if report.last_check.is_some() => "You're caught up",
             Period::New => "No new changes",
@@ -381,7 +483,6 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App, tools: Rect, area: Rect) {
         } else {
             "These dates refer to saves in BRN."
         };
-        let at = list.height.saturating_sub(2) / 3;
         frame.render_widget(Line::from(title.fg(MINT).bold()), row(list, at));
         frame.render_widget(Line::from(note.fg(MUTED)), row(list, at + 1));
         return;

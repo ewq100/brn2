@@ -6,12 +6,45 @@ pub(super) enum Writing {
     Answer(usize),
     First,
     Capture,
-    Words,
+    Words(Option<usize>),
     Edit,
     Copy,
 }
 
+pub(super) fn suggested_title(body: &str) -> String {
+    let line = body
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default();
+    line.trim_start_matches('#')
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '[' | ']'))
+        .take(48)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
 impl App {
+    fn form_changed(&self, mode: Writing) -> bool {
+        let original = match mode {
+            Writing::First => &self.chat.draft.text,
+            Writing::Words(None) => self.chat.own_draft(),
+            Writing::Words(Some(i)) => self.chat.history.turns[i].own_words(),
+            Writing::Answer(i) => self.chat.history.turns[i].answer.trim(),
+            Writing::Edit => {
+                return self
+                    .note
+                    .as_ref()
+                    .is_some_and(|n| n.text != self.input.text);
+            }
+            Writing::Capture | Writing::Copy => return false,
+        };
+        self.input.text.strip_prefix('\n') != Some(original)
+    }
+
     pub(super) fn edit_note(&mut self, review: bool) -> Result<(), Failure> {
         let Some(note) = self.note.as_ref() else {
             return Ok(());
@@ -60,8 +93,10 @@ impl App {
                     }
                 }
                 Err((3, _, _)) => {
+                    self.inbox_changed = true;
                     self.notice =
-                        "Note or sources changed. Save a copy or cancel and reload.".into();
+                        "Note or sources changed. F6 compares · F5 saves a copy · Esc discards and reloads."
+                            .into();
                     return Ok(());
                 }
                 Err((_, _, message)) => {
@@ -77,24 +112,43 @@ impl App {
 
     pub(super) fn capture(&mut self, pin: bool) -> Result<(), Failure> {
         let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
-        let name = name.trim().to_owned();
+        let from_chat = self.page == Page::Chat;
+        let first = self.prompt == Some(Prompt::Write(Writing::First));
+        let name = if name.trim().is_empty()
+            && matches!(
+                self.prompt,
+                Some(Prompt::Write(Writing::First | Writing::Words(_)))
+            ) {
+            suggested_title(body)
+        } else {
+            name.trim().to_owned()
+        };
         if name.is_empty() || body.trim().is_empty() {
-            self.notice = "Add a title and body before saving.".into();
+            self.notice = match (name.is_empty(), body.trim().is_empty()) {
+                (true, true) => "Add a title and body before saving.",
+                (true, _) => "Add a title before saving.",
+                _ => "Add a body before saving.",
+            }
+            .into();
             return Ok(());
         }
         match self.db.capture(&name, body, pin) {
             Ok(rev) => {
-                if self.prompt == Some(Prompt::Write(Writing::First)) {
+                if first {
                     self.chat.draft = Input::default();
                     self.chat.local_draft = false;
                 }
                 self.prompt = None;
                 self.query = None;
                 self.input = Input::default();
+                self.work.captures.insert(name.clone());
                 self.after_edit(name, Ok(Some(rev)))?;
                 self.reading = true;
                 if pin {
                     self.notice.push_str(" · Pinned");
+                }
+                if from_chat {
+                    self.return_to_composer();
                 }
             }
             Err(notes::Error::Stale(_)) => {
@@ -104,6 +158,18 @@ impl App {
             Err(e) => return Err(e.into()),
         }
         Ok(())
+    }
+
+    // Reload selects the new note for Library. Keep typing in the composer
+    // when the save started in Ask, so letters cannot run Library commands.
+    fn return_to_composer(&mut self) {
+        self.page = Page::Chat;
+        self.chat.focus = chat::Focus::Draft;
+        self.notice.push_str(if self.chat.draft.text.is_empty() {
+            " · Ask a question below"
+        } else {
+            " · Draft kept, unsent"
+        });
     }
 
     pub(super) fn keep_answer(&mut self, index: usize) {
@@ -116,6 +182,28 @@ impl App {
         if turn.opened.is_empty() {
             self.notice = "No sources opened. Use Capture for a personal note.".into();
             return;
+        }
+        // An owner can remove stale references when another source is
+        // still usable. No article can be kept if every read is obsolete.
+        let mut current = 0;
+        for source in &turn.opened {
+            if let Ok((revision, false)) = self.db.evidence_status(&source.key, source.revision)
+                && revision == source.revision
+            {
+                current += 1;
+            }
+        }
+        if current == 0 {
+            self.notice = if self.chat.active_index() == Some(index) && !self.chat.has_drafts() {
+                "Sources changed · F6 Recheck before keeping this answer"
+            } else {
+                "Sources changed · Ask again before keeping this answer"
+            }
+            .into();
+            return;
+        }
+        if current < turn.opened.len() {
+            self.notice = "Some sources changed. Keep only current citations.".into();
         }
         self.input = Input::default();
         self.input.text = format!("\n{}", turn.answer.trim());
@@ -138,7 +226,7 @@ impl App {
         self.notice.clear();
         self.input = Input::default();
         self.input.text = format!("\n{words}");
-        self.prompt = Some(Prompt::Write(Writing::Words));
+        self.prompt = Some(Prompt::Write(Writing::Words(index)));
     }
 
     fn kept(&mut self, name: &str) -> Result<(), Failure> {
@@ -147,7 +235,8 @@ impl App {
         self.query = None;
         self.reload(Some(name))?;
         self.reading = true;
-        self.notice = format!("Saved {name} · Article · Q returns to chat");
+        self.notice = format!("Saved {name} · Article");
+        self.return_to_composer();
         Ok(())
     }
 
@@ -164,7 +253,12 @@ impl App {
                 self.prompt = None;
                 self.draft = std::mem::take(&mut self.input);
                 if !self.draft.text.is_empty() {
-                    self.notice = "c  Resume unsaved note".into();
+                    self.notice = if self.page == Page::Chat {
+                        "Ctrl+S  Resume unsaved note"
+                    } else {
+                        "c  Resume unsaved note"
+                    }
+                    .into();
                 }
             }
             Char('d') if ctrl && mode == Writing::Capture => {
@@ -177,16 +271,11 @@ impl App {
                     self.notice = "Press Ctrl+D again to discard".into();
                 }
             }
-            Esc if mode == Writing::Edit
-                && warning != Some(Warning::Discard)
-                && self
-                    .note
-                    .as_ref()
-                    .is_some_and(|n| n.text != self.input.text) =>
-            {
+            Esc if warning != Some(Warning::Discard) && self.form_changed(mode) => {
                 self.warning = Some(Warning::Discard);
                 self.notice = "Press Esc again to discard your edit.".into();
             }
+            F(6) if mode == Writing::Edit && self.inbox_changed => self.compare()?,
             F(5) if mode == Writing::Edit => {
                 self.prompt = Some(Prompt::Write(Writing::Copy));
                 self.input.text.insert(0, '\n');
@@ -202,18 +291,23 @@ impl App {
             Esc => {
                 self.prompt = None;
                 self.input = Input::default();
+                if mode == Writing::Edit && self.inbox_changed {
+                    let current = self.key().map(str::to_owned);
+                    self.reload(current.as_deref())?;
+                    self.notice = "Reloaded the latest version.".into();
+                }
             }
             Char('s') if ctrl && mode == Writing::Edit => self.commit_note()?,
             Char('s')
                 if ctrl
                     && matches!(
                         mode,
-                        Writing::First | Writing::Words | Writing::Copy | Writing::Capture
+                        Writing::First | Writing::Words(_) | Writing::Copy | Writing::Capture
                     ) =>
             {
                 self.capture(false)?
             }
-            F(5) if matches!(mode, Writing::Words | Writing::First) => self.capture(true)?,
+            F(5) if matches!(mode, Writing::Words(_) | Writing::First) => self.capture(true)?,
             #[cfg(target_os = "macos")]
             Char('s') if ctrl && let Writing::Answer(index) = mode => {
                 let (name, body) = self.input.text.split_once('\n').unwrap_or_default();
@@ -230,6 +324,10 @@ impl App {
             }
             _ if mode != Writing::Edit && self.input.at_field_break(key) => {}
             Tab | BackTab if mode != Writing::Edit => self.input.switch_field(),
+            Char('n') if ctrl && mode != Writing::Edit && self.input.in_title() => {
+                self.input.switch_field()
+            }
+            Char('n') if ctrl => self.input.insert("\n"),
             Enter if mode != Writing::Edit && self.input.in_title() => self.input.switch_field(),
             Enter => self.input.insert("\n"),
             PageUp | PageDown => {

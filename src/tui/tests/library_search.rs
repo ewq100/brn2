@@ -182,11 +182,11 @@ fn sibling_attachment_keys_stay_distinct_at_80_columns() {
     save(&mut app.db, third, 0, "Shipping report", &[]);
     save(&mut app.db, "brief", 0, "Choose an attachment", &[]);
     app.reload(None).unwrap();
-    let home = draw(&mut app, 80, 24);
+    let home = draw(&mut app, 60, 24);
     assert!(home.contains("· outlook-7…99d-pdf-1"));
     assert!(home.contains("· outlook-7…99d-pdf-3"));
     assert!(home.contains("· shipment…e\u{301}-1234567"));
-    let wide = draw(&mut app, 90, 24);
+    let wide = draw(&mut app, 80, 24);
     assert!(wide.contains(first) && wide.contains(third));
     press(&mut app, &[Down, Enter]);
     assert_eq!(app.key(), Some(third));
@@ -277,7 +277,7 @@ fn clicking_visible_rows_and_tabs_and_scrolling_the_reader() {
     click(&mut app, "l Links", left);
     click(&mut app, "← Backlink  Reply", left);
     assert_eq!(app.trail.len(), 2);
-    click(&mut app, "1 Start", left);
+    click(&mut app, "1 Back to start", left);
     assert!(app.trail.is_empty() && app.page == Page::Note);
     click(&mut app, "2 Sources", left);
     assert!(app.page == Page::Sources);
@@ -555,4 +555,89 @@ fn narrow_library_actions_reach_the_writer_and_return_to_the_unsent_question() {
     assert!(app.page == Page::Chat);
     assert_eq!(app.chat.draft.text, "When should I leave?");
     assert!(app.pending.is_none());
+}
+
+#[test]
+fn results_return_to_the_match_and_editing_starts_on_its_paragraph() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Dock", 0, "Friday", &[]);
+    save(
+        &mut app.db,
+        "Dock",
+        1,
+        "# Schedule\n\nLast ferry at 22:40",
+        &[],
+    );
+    app.refresh_home().unwrap();
+    press(&mut app, &[F(4)]);
+    app.paste("ferry");
+    press(&mut app, &[Enter, Enter]);
+    click_at_size(&mut app, "Edit passage", 80, 24);
+    assert_eq!(app.picker.as_ref().unwrap().selected, 1);
+    press(&mut app, &[Esc]);
+    click_at_size(&mut app, "F4 Results", 80, 24);
+    assert!(draw(&mut app, 80, 24).contains("Matching notes"));
+    press(&mut app, &[Enter]);
+    assert_eq!(app.reader_revision(), Some(("Dock".into(), 2)));
+}
+
+#[test]
+fn search_previews_keep_the_first_word_intact() {
+    let (_dir, mut app) = fresh();
+    let text = format!(
+        "North Pier harbour\nThe last ferry leaves at 22:40. {}",
+        "More text. ".repeat(20)
+    );
+    save(&mut app.db, "Notice", 0, &text, &[]);
+    app.refresh_home().unwrap();
+    press(&mut app, &[F(4)]);
+    assert!(draw(&mut app, 80, 24).contains("Notice"));
+    app.paste("ferry");
+    press(&mut app, &[Enter]);
+    assert!(draw(&mut app, 80, 24).contains("…The last ferry"));
+}
+
+#[test]
+fn results_own_the_enter_hint_even_when_reopened_over_a_draft() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Last ferry at 22:40", &[]);
+    app.refresh_home().unwrap();
+    app.paste("Pending");
+    press(&mut app, &[F(4)]);
+    app.paste("ferry");
+    press(&mut app, &[Enter]);
+    for _ in 0..2 {
+        for (width, height) in [(80, 24), (120, 32)] {
+            let frame = draw(&mut app, width, height);
+            assert!(
+                !frame.contains("Enter Search") && !frame.contains("Enter send"),
+                "{frame}"
+            );
+            assert!(frame.contains("Enter Open") && frame.contains("Matching notes · ferry"));
+        }
+        press(&mut app, &[Enter]);
+        assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+        assert_eq!(app.chat.draft.text, "Pending");
+        assert!(app.pending.is_none());
+        press(&mut app, &[F(4)]);
+    }
+}
+
+#[test]
+fn library_shows_titles_and_reader_controls_at_eighty_columns() {
+    let (_dir, mut app) = in_library();
+    save(&mut app.db, "Ferry times for Friday", 0, "22:40", &[]);
+    app.reload(None).unwrap();
+    let screen = draw(&mut app, 80, 24);
+    for label in [
+        "Ferry times for Friday",
+        "T Tasks",
+        "f Find here",
+        "* Pin",
+        "l Links",
+    ] {
+        assert!(screen.contains(label), "{label} missing in {screen}");
+    }
+    click_at_size(&mut app, "f Find here", 80, 24);
+    assert!(app.prompt == Some(Prompt::Within));
 }

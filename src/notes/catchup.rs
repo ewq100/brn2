@@ -52,6 +52,12 @@ pub struct Item {
 }
 
 impl Item {
+    // If a note was both created and edited within this period, compare
+    // its first and last saves. Keep previous unchanged for the full list.
+    pub fn comparison_base(&self) -> Option<i64> {
+        self.previous.or_else(|| (self.saves > 1).then_some(1))
+    }
+
     pub fn new_note(&self) -> bool {
         self.previous.is_none()
             && self.saves == 1
@@ -112,21 +118,31 @@ impl Report {
 impl Notes {
     // The question screen only needs a dot. Keep note bodies and the list
     // of affected evidence out of its polling path.
-    pub fn has_changes(&self, work: &[Record], today: &str) -> Result<bool, Error> {
+    pub fn has_changes(
+        &self,
+        work: &[Record],
+        today: &str,
+        captures: &std::collections::BTreeSet<String>,
+    ) -> Result<bool, Error> {
         let last = self.last_check()?;
-        let saved: bool = self.0.query_row(
-            "SELECT EXISTS(SELECT 1 FROM revision_log WHERE id>?1)",
-            [last.as_ref().map_or(0, |r| r.through)],
-            |r| r.get(0),
-        )?;
-        Ok(saved
-            || work.iter().any(|r| {
-                matches!(r.status, Status::Mine | Status::Waiting)
-                    && r.work
-                        .by
-                        .as_deref()
-                        .is_some_and(|by| newly_due(by, today, last.as_ref()))
-            }))
+        // Only mute the exact initial saves made by this TUI session.
+        // The report and its explicit review point stay library-wide.
+        let mut stmt = self
+            .0
+            .prepare_cached("SELECT key,revision FROM revision_log WHERE id>?1 ORDER BY id DESC")?;
+        let mut rows = stmt.query([last.as_ref().map_or(0, |r| r.through)])?;
+        while let Some(row) = rows.next()? {
+            if row.get::<_, i64>(1)? != 1 || !captures.contains(row.get::<_, String>(0)?.as_str()) {
+                return Ok(true);
+            }
+        }
+        Ok(work.iter().any(|r| {
+            matches!(r.status, Status::Mine | Status::Waiting)
+                && r.work
+                    .by
+                    .as_deref()
+                    .is_some_and(|by| newly_due(by, today, last.as_ref()))
+        }))
     }
 
     fn last_check(&self) -> Result<Option<Review>, Error> {

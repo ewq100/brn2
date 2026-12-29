@@ -2,8 +2,20 @@ use super::evidence::{agent_panel, diff_lines, reply_count, saved_at, writing_de
 use super::*;
 use ratatui::widgets::{BorderType, Scrollbar, ScrollbarState};
 
-const HELP: &str = "MY WORK
-F2              Tasks and follow-ups · F2 again returns
+const HELP: &str = "LIBRARY
+Ctrl P then 1–4 Ask, Catch up, My work, Library
+F4              Find in the current view
+↑ ↓   Enter     Choose a note and read it
+/   @           Search text or open by name
+a               Ask about this note or marked notes
+Q               Resume chat
+e   c           Edit or create a note
+C   h           Compare versions or open history
+:   Ctrl P      Search commands
+Esc             Back or clear selection
+
+MY WORK
+F2              Open or close My work
 T               See or add tasks for this document
 n / e / d       Add, edit or record completion
 Tab             Switch filters or move to the next field
@@ -13,11 +25,12 @@ Ctrl S / Esc    Save a form or go back
 
 F4 in chat      Find a passage in this scope
 F5 in chat      Keep a cited answer as an article
-F8 / F9 in chat Save my message / save my draft as a note
+F8 / F9 in chat Save message / draft as note
 
 CATCH UP IN CHAT
 F3              See changes · F3 again returns
-↑ ↓   Enter     Choose and inspect with an empty prompt
+↑ ↓   Enter     Choose and inspect a change
+Tab             Edit question · Shift Tab browses
 ← →             Switch day or move between changes
 F4 / F5 / F6    Find, refresh or undo a review
 F11             Mark the New list reviewed
@@ -133,10 +146,8 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
             Relation::Link if matches!(visit.from, Page::Answer | Page::Chat) => "Opened",
             Relation::Link => "Link",
         };
-        subtitle = format!("v{} of {}", link.revision, link.current);
-        if app.find.terms.is_empty() {
-            subtitle.push_str("  ·  Read only");
-        }
+        // An edit starts a new version. The linked revision stays immutable.
+        subtitle = format!("v{} of {} · Read only", link.revision, link.current);
         content = Some((&visit.note.text, &link.key, &mut app.find));
         format!("{direction}  /  {}", label(&link.key))
     } else if matches!(app.page, Page::Inbox | Page::Help) {
@@ -157,7 +168,16 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         measured = app.response.as_mut().and_then(|r| r.panel.as_mut());
         "Agent response".into()
     } else if let Some(note) = &app.note {
-        let key = label(app.key().unwrap());
+        let key = app.key().unwrap();
+        let key = if key.starts_with("Work-") && note.work_status.is_some() {
+            app.work
+                .items
+                .iter()
+                .find(|r| r.key == key && r.revision == note.revision)
+                .map_or_else(|| label(key), |r| label(&r.work.step))
+        } else {
+            label(key)
+        };
         subtitle = note_status(note);
         if app.page == Page::Note && app.query.as_ref().is_some_and(|q| q.dated()) {
             saved = note.saved_local.as_ref();
@@ -194,7 +214,7 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
         lines.push_line("Capture your first note".fg(SKY).bold());
         lines.push_line("");
         lines.push_line("c  New note · Write your own text and save with Ctrl+S.");
-        lines.push_line("w  Write article · Select notes for the agent to cite. BRN flags changes to those sources.");
+        lines.push_line("Q  Return to Ask or resume your draft.");
         lines.push_line("");
         lines.push_line("Press i to import a PDF or email, or I to see your automatic Inbox.");
         lines.push_line("");
@@ -254,10 +274,12 @@ pub(super) fn document(frame: &mut Frame, app: &mut App, area: Rect) {
                 frame,
                 text,
                 None,
+                app.markdown,
+                None,
                 app.opened.iter().map(|(k, r)| (k.as_str(), *r)),
             )
         } else if let Some(note) = app.reader_note() {
-            citations(frame, text, None, note.citations())
+            citations(frame, text, None, false, None, note.citations())
         } else {
             vec![]
         };
@@ -290,7 +312,8 @@ fn navigation(frame: &mut Frame, app: &mut App, area: Rect, ask: bool) -> Rect {
         return inner;
     }
     let pinned = app.is_pinned();
-    let mut show = button_row(frame, &mut app.targets, inner, inner.x);
+    let two_rows = inner.width < 72 && area.height >= 11;
+    let mut x = inner.x;
     for (page, key, title) in [
         (
             Page::Note,
@@ -304,13 +327,24 @@ fn navigation(frame: &mut Frame, app: &mut App, area: Rect, ask: bool) -> Rect {
         (Page::Sources, '2', "2 Sources"),
         (Page::History, '3', "3 History"),
     ] {
-        show(
+        controls::button(
+            frame,
+            &mut app.targets,
+            inner,
+            &mut x,
             title,
             Target::Key(Char(key)),
             if app.page == page { FOCUS } else { MUTED },
         );
     }
     if app.page != Page::Sources {
+        let actions = if two_rows { row(inner, 1) } else { inner };
+        let mut show = button_row(
+            frame,
+            &mut app.targets,
+            actions,
+            if two_rows { inner.x } else { x },
+        );
         show("l Links", Target::Key(Char('l')), SKY);
         if app.page == Page::Note {
             show(
@@ -324,7 +358,7 @@ fn navigation(frame: &mut Frame, app: &mut App, area: Rect, ask: bool) -> Rect {
             show("f Find here", Target::Key(Char('f')), SKY);
         }
     }
-    let pad = if area.height >= 13 { 2 } else { 1 };
+    let pad = if area.height >= 13 || two_rows { 2 } else { 1 };
     inner.y += pad;
     inner.height -= pad;
     inner
@@ -333,6 +367,9 @@ fn navigation(frame: &mut Frame, app: &mut App, area: Rect, ask: bool) -> Rect {
 fn evidence_list(app: &App, lines: &mut Text<'static>) -> String {
     lines.push_line(format!("{}  ·  {} effort", app.agent.model, app.agent.effort).fg(LILAC));
     lines.push_line("Evidence    ^O  Change selection".fg(SKY).bold());
+    if app.inbox_changed {
+        lines.push_line("Library updated · Esc to pause, R to reload".fg(GOLD));
+    }
     for (key, revision) in app.selection() {
         lines.push_line(format!("  ◆  {}  ·  v{revision}", label(key)).fg(INK));
     }
@@ -353,9 +390,7 @@ fn evidence_list(app: &App, lines: &mut Text<'static>) -> String {
         );
         format!("Write with {}  /  {}", app.agent.name, label(key))
     } else {
-        lines.push_line(
-            "Read only · Sends instructions and allows access to these notes.".fg(MUTED),
-        );
+        lines.push_line("The agent can read these notes but cannot edit them.".fg(MUTED));
         format!("Ask {}", app.agent.name)
     }
 }
@@ -574,11 +609,21 @@ pub(super) fn citations<'a>(
     frame: &mut Frame,
     area: Rect,
     turn: Option<usize>,
+    preview: bool,
+    updates: Option<&crate::tui::chat::Updates>,
     sources: impl Iterator<Item = (&'a str, i64)>,
 ) -> Targets {
     let mut result = vec![];
     let tokens: Vec<_> = sources
-        .map(|(key, revision)| format!("[[{key}@{revision}]]"))
+        .map(|(key, revision)| {
+            (
+                format!("[[{key}@{revision}]]"),
+                revision,
+                updates
+                    .and_then(|u| u.get(key))
+                    .and_then(|(v, _)| (*v > revision).then_some(*v)),
+            )
+        })
         .collect();
     if tokens.is_empty() {
         return result;
@@ -596,8 +641,8 @@ pub(super) fn citations<'a>(
     }
     for (n, row) in rows.iter().enumerate() {
         for (start, _) in row.match_indices('[') {
-            for (i, token) in tokens.iter().enumerate() {
-                let Some(parts) = citation_rects(area, &rows, n, start, token) else {
+            for (i, (token, revision, newer)) in tokens.iter().enumerate() {
+                let Some(mut parts) = citation_rects(area, &rows, n, start, token) else {
                     continue;
                 };
                 let before = if n > 0 && row[..start].trim().is_empty() {
@@ -606,12 +651,62 @@ pub(super) fn citations<'a>(
                     &row[..start]
                 };
                 let words = crate::tui::links::quote(before).map(Box::from);
+                if preview {
+                    source_label(frame, area, &mut parts, *revision, *newer);
+                }
                 let action = Target::Citation(turn, i, words);
                 result.extend(parts.into_iter().map(|rect| (rect, action.clone())));
             }
         }
     }
     result
+}
+
+// Relabel only after matching the complete reference to a recorded read.
+// The delimiters and revision are ASCII. Leave every cell of the name in
+// place, including double-width glyphs and names spanning several rows.
+fn source_label(
+    frame: &mut Frame,
+    area: Rect,
+    parts: &mut [Rect],
+    version: i64,
+    newer: Option<i64>,
+) {
+    let mut suffix = format!(" v{version} ");
+    if let Some(latest) = newer {
+        // Use trailing space only. Never cover punctuation or another citation.
+        let last = parts.last_mut().unwrap();
+        let extra = format!("· newer v{latest}");
+        let width = Span::raw(&extra).width() as u16;
+        if area.right() - last.right() >= width
+            && (last.right()..area.right()).all(|x| frame.buffer_mut()[(x, last.y)].symbol() == " ")
+        {
+            last.width += width;
+            suffix.push_str(&extra);
+        } else {
+            suffix.pop();
+            suffix.push('↑');
+        }
+    }
+    let positions = parts
+        .iter()
+        .flat_map(|r| (r.x..r.right()).map(|x| (x, r.y)));
+    let buffer = frame.buffer_mut();
+    for pos in positions.clone() {
+        let cell = &mut buffer[pos];
+        if cell.bg != GOLD {
+            cell.fg = if newer.is_some() { GOLD } else { SKY };
+            cell.bg = BUTTON;
+        }
+        cell.modifier.insert(Modifier::BOLD);
+        cell.modifier.remove(Modifier::UNDERLINED);
+    }
+    for (pos, c) in positions.clone().zip(['↗', ' ']) {
+        buffer[pos].set_char(c);
+    }
+    for (pos, c) in positions.rev().zip(suffix.chars().rev()) {
+        buffer[pos].set_char(c);
+    }
 }
 
 fn citation_rects(
@@ -647,13 +742,40 @@ fn citation_rects(
     None
 }
 
+// Single newlines wrap prose. Keep structured rows, hard breaks and
+// fenced code separate. Search and editing still use the original lines.
+fn prose(line: &str) -> bool {
+    !line.is_empty()
+        && !line.starts_with([' ', '#', '>', '|', '-', '+', '~'])
+        && !line.starts_with("* ")
+        && !line.starts_with("```")
+        && !line.contains('|')
+        && !matches!(
+            line.trim_start_matches(|c: char| c.is_ascii_digit())
+                .as_bytes(),
+            [b'.' | b')', b' ', ..]
+        )
+}
+
 pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {
     if !preview {
         return Text::raw(text.to_owned());
     }
     let mut out = Text::default();
     let mut code = false;
+    let mut continuation = false;
+    let structured = text
+        .lines()
+        .any(|line| line.starts_with("# ") || line.starts_with("## "));
     for line in text.lines() {
+        let plain = !code && prose(line);
+        let join = continuation && plain;
+        continuation = plain
+            && !line.ends_with(' ')
+            && !line.ends_with('\\')
+            && line.contains(' ')
+            && (structured || line.len() >= 48)
+            && !line.ends_with(':');
         if let Some(language) = line.strip_prefix("```") {
             code = !code;
             out.push_line(format!("── {language}").fg(EDGE));
@@ -709,7 +831,12 @@ pub(super) fn markdown(text: &str, preview: bool) -> Text<'static> {
                 rest = &tail[end + close.len()..];
             }
             row.push_span(rest.to_owned());
-            out.push_line(row);
+            if join && let Some(previous) = out.lines.last_mut() {
+                previous.push_span(" ");
+                previous.spans.extend(row.spans);
+            } else {
+                out.push_line(row);
+            }
         }
     }
     out

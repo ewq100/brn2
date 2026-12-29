@@ -188,30 +188,11 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
         );
         return;
     }
-    let content = inspector::layout(frame, app, area);
-    if matches!(app.prompt, Some(Prompt::Agent(_))) {
-        setup::draw(frame, app, area);
-    } else if let Some(Prompt::Write(mode)) = app.prompt {
-        controls::writing(frame, app, area, mode);
-    } else if app.comparison.is_some() {
-        catchup::draw_comparison(frame, app, content);
-    } else if app.in_work() {
-        work::draw(frame, app, area);
-    } else if app.review.is_some() {
-        review::draw(frame, app, content);
-    } else if app.page == Page::Chat {
-        chat::draw(frame, app, area);
-    } else if content != area {
-        inspector::source(frame, app, content);
-    } else {
-        library(frame, app, area);
-    }
+    // A picker owns all input, including Enter and Esc. Only draw its controls.
     if app.picker.is_some() {
-        for cell in frame.buffer_mut().content.iter_mut() {
-            cell.fg = EDGE;
-            cell.bg = PAPER;
-        }
         picker::draw(frame, app, area);
+    } else {
+        draw_page(frame, app, area);
     }
     // Crossterm strips colour escapes under NO_COLOR. Preserve the active
     // destination, keyboard focus and list selection with inverse video.
@@ -229,6 +210,27 @@ pub(super) fn draw(frame: &mut Frame, app: &mut App) {
             cell.fg = indexed(cell.fg, app.light);
             cell.bg = indexed(cell.bg, app.light);
         }
+    }
+}
+
+fn draw_page(frame: &mut Frame, app: &mut App, area: Rect) {
+    let content = inspector::layout(frame, app, area);
+    if matches!(app.prompt, Some(Prompt::Agent(_))) {
+        setup::draw(frame, app, area);
+    } else if app.comparison.is_some() {
+        catchup::draw_comparison(frame, app, content);
+    } else if let Some(Prompt::Write(mode)) = app.prompt {
+        controls::writing(frame, app, area, mode);
+    } else if app.in_work() {
+        work::draw(frame, app, area);
+    } else if app.review.is_some() {
+        review::draw(frame, app, content);
+    } else if app.page == Page::Chat {
+        chat::draw(frame, app, area);
+    } else if content != area {
+        inspector::source(frame, app, content);
+    } else {
+        library(frame, app, area);
     }
 }
 
@@ -250,9 +252,9 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
     } else if compact {
         1 + u16::from(!app.notice.is_empty())
     } else {
-        2 + Line::from(label(&app.notice))
-            .width()
-            .div_ceil((area.width - 4).into())
+        1 + Paragraph::new(label(&app.notice))
+            .wrap(Wrap { trim: false })
+            .line_count(area.width - 4)
             .clamp(1, 3) as u16
     };
     let status = !top
@@ -271,7 +273,7 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
     if top {
         navigation::draw(frame, app, row(header, 0));
     }
-    if status {
+    if status && app.prompt != Some(Prompt::Ask) {
         status_line(frame, app, row(header, u16::from(top)), top);
     }
     let hide = app.prompt.is_some_and(Prompt::panel)
@@ -281,13 +283,21 @@ fn library(frame: &mut Frame, app: &mut App, area: Rect) {
     let doc = if hide {
         center
     } else {
-        let [list, doc] =
-            Layout::horizontal([Length((area.width / 10 * 3).clamp(16, 34)), Min(1)]).areas(center);
+        let [list, doc] = Layout::horizontal([
+            Length((area.width.saturating_mul(2) / 5).clamp(16, 34)),
+            Min(1),
+        ])
+        .areas(center);
         sidebar(frame, app, list);
         doc
     };
     reader::document(frame, app, doc);
     controls::dock(frame, app, bar, footer);
+    // The form clears the underlying document's mouse targets. Keep the
+    // routes active so leaving a selection pauses the prompt just like Esc.
+    if app.prompt == Some(Prompt::Ask) {
+        navigation::draw(frame, app, row(header, 0));
+    }
 }
 
 // Hover and text selection are drawn after palette conversion.
@@ -367,13 +377,21 @@ fn status_line(frame: &mut Frame, app: &mut App, area: Rect, top: bool) {
             LILAC,
             (app.prompt.is_none()).then_some(('x', " x Stop ", ROSE)),
         )
-    } else if app.inbox_changed {
-        ("Inbox updated · R Reload".to_owned(), GOLD, None)
-    } else if app.prompt == Some(Prompt::Ask) && app.article_key.is_some() {
-        ("◆ Write article".to_owned(), GOLD, None)
+    } else if app.page == Page::Linked && app.older_link() {
+        (
+            "Newer version available".to_owned(),
+            GOLD,
+            Some(('N', " N Newest ", GOLD)),
+        )
+    } else if app.inbox_changed && can_act {
+        (
+            "Library updated".to_owned(),
+            GOLD,
+            Some(('R', " R Reload ", GOLD)),
+        )
     } else if app.prompt == Some(Prompt::Refresh) {
         ("◇ Preview only".to_owned(), GOLD, None)
-    } else if matches!(app.prompt, Some(Prompt::Ask | Prompt::Check)) {
+    } else if app.prompt == Some(Prompt::Check) {
         ("◇ Read only".to_owned(), LILAC, None)
     } else if app.reviewing_article() && can_act {
         (
@@ -381,8 +399,12 @@ fn status_line(frame: &mut Frame, app: &mut App, area: Rect, top: bool) {
             GOLD,
             (app.page != Page::Answer).then_some(('g', " g Review ", GOLD)),
         )
-    } else if !app.draft.text.is_empty() {
-        ("c Resume draft".to_owned(), GOLD, None)
+    } else if !app.draft.text.is_empty() && can_act {
+        (
+            "Unsaved note".to_owned(),
+            GOLD,
+            Some(('c', " c Resume draft ", GOLD)),
+        )
     } else if let Some(result) = &app.response
         && can_act
     {
@@ -431,7 +453,11 @@ fn status_line(frame: &mut Frame, app: &mut App, area: Rect, top: bool) {
 fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
     let active = !app.reading && app.prompt.is_none();
     let border = if active { SKY } else { EDGE };
-    let title = format!(" {} ", app.query.as_ref().map_or("Library", |q| q.label()));
+    let marker = if active { "▸ " } else { "" };
+    let title = format!(
+        " {marker}{} ",
+        app.query.as_ref().map_or("Library", |q| q.label())
+    );
     let count = if app.keys.is_empty() {
         String::new()
     } else {
@@ -503,7 +529,10 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
         } else {
             " · ".fg(MUTED)
         };
-        let badge = if !app.articles.contains(key) {
+        let task = app.work.items.iter().find(|r| &r.key == key);
+        let badge = if task.is_some() && !key.starts_with("Work-") {
+            if area.width >= 20 { " Task" } else { " T" }
+        } else if !app.articles.contains(key) {
             ""
         } else if area.width >= 20 {
             " Article"
@@ -511,7 +540,7 @@ fn sidebar(frame: &mut Frame, app: &mut App, area: Rect) {
             " A"
         };
         let name = if key.starts_with("Work-")
-            && let Some(task) = app.work.items.iter().find(|r| &r.key == key)
+            && let Some(task) = task
         {
             let mark = match task.status {
                 crate::notes::work::Status::Done => "✓",

@@ -485,7 +485,11 @@ pub fn record_evidence(db: &Notes, scope: Scope, images: bool, result: &mut Valu
     if let Some(Value::String(answer)) = result.get_mut("answer")
         && !scope.check_citations(answer)
     {
-        warnings.push("Some citations do not match opened revisions. Check Sources.".into());
+        warnings.push(if scope.opened.is_empty() {
+            "Unverified citations. No sources were opened.".into()
+        } else {
+            "Some citations do not match opened revisions. Check Sources.".into()
+        });
     }
     if !warnings.is_empty() {
         result["warnings"] = warnings.into();

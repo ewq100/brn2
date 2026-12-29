@@ -171,7 +171,7 @@ fn a_catch_up_question_can_refer_to_the_visible_change_without_sending_the_old_t
     press(&mut app, &[F(3), F(11), Esc]);
     save(&mut app.db, "Programme", 1, "Current programme text", &[]);
     press(&mut app, &[F(3), Enter]);
-    assert!(draw(&mut app, 90, 22).contains("Ask about Programme"));
+    assert!(draw(&mut app, 90, 22).contains("Question about Programme"));
     let prompt = app
         .chat
         .turn_prompt("Why does this matter?", &app.db.withdrawn().unwrap());
@@ -264,5 +264,107 @@ fn quoting_a_change_is_an_explicit_editable_draft_and_never_opens_or_sends_anoth
     assert_eq!(
         app.db.catch_up(notes::catchup::Period::New).unwrap().items[0].saves,
         2
+    );
+}
+
+#[test]
+fn catch_up_browses_before_resuming_an_existing_question() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Friday", &[]);
+    save(&mut app.db, "Pier", 0, "Gate A", &[]);
+    app.refresh_home().unwrap();
+    app.paste("When?");
+    click_at_size(&mut app, "Catch up", 80, 24);
+    press(&mut app, &[F(2), F(2), Down]);
+    assert_eq!(app.chat.catchup.as_ref().unwrap().index, 1);
+    press(&mut app, &[Enter, Left]);
+    assert_eq!(app.chat.catchup.as_ref().unwrap().index, 0);
+    assert!(app.chat.catchup.as_ref().unwrap().detail.is_some());
+    assert!(app.pending.is_none());
+    press(&mut app, &[Tab, Left, Char('!')]);
+    assert_eq!(app.chat.draft.text, "When!?");
+    press(&mut app, &[BackTab, Right]);
+    assert_eq!(app.chat.catchup.as_ref().unwrap().index, 1);
+    press(&mut app, &[Esc, Esc]);
+    assert!(app.chat.catchup.is_none());
+    assert_eq!(app.chat.draft.text, "When!?");
+}
+
+#[test]
+fn a_new_note_edited_twice_appears_in_updates() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "23:10", &[]);
+    save(&mut app.db, "Port", 1, "22:40", &[]);
+    save(&mut app.db, "Pier", 0, "Gate A", &[]);
+    press(&mut app, &[F(3)]);
+    let screen = draw(&mut app, 80, 24);
+    assert!(screen.contains("1 update") && screen.contains("1 new note"));
+    assert!(screen.contains("Added & edited") && screen.matches("Added").count() == 2);
+    press(&mut app, &[Enter]);
+    let detail = draw(&mut app, 80, 24);
+    assert!(
+        detail.contains("− 23:10") && detail.contains("+ 22:40"),
+        "{detail}"
+    );
+    click_at_size(&mut app, "First v1", 80, 24);
+    assert_eq!(app.reader_revision(), Some(("Port".into(), 1)));
+    press(&mut app, &[Esc, F(9)]);
+    let saves = draw(&mut app, 80, 24);
+    assert!(saves.contains("v1") && saves.contains("v2"));
+}
+
+#[test]
+fn an_empty_change_list_stops_claiming_it_is_current_after_an_external_save() {
+    let (dir, mut app) = fresh();
+    save(&mut app.db, "Cinema", 0, "Friday", &[]);
+    press(&mut app, &[F(3), F(11)]);
+    assert!(draw(&mut app, 80, 24).contains("You're caught up"));
+    save(
+        &mut Notes::open(dir.path()).unwrap(),
+        "Cinema",
+        1,
+        "Saturday",
+        &[],
+    );
+    assert!(app.check_work());
+    let screen = draw(&mut app, 80, 24);
+    assert!(!screen.contains("You're caught up") && !screen.contains("No new saves"));
+    click_at_size(&mut app, "F5 Refresh", 80, 24);
+    assert!(draw(&mut app, 80, 24).contains("Cinema"));
+}
+
+#[test]
+fn local_captures_stay_in_the_report_without_masking_external_edits() {
+    let (dir, mut app) = fresh();
+    app.paste("Visit guide");
+    press(&mut app, &[Enter]);
+    control(&mut app, 's');
+    assert!(!draw(&mut app, 80, 24).contains("Catch up •"));
+    let mut other = Notes::open(dir.path()).unwrap();
+    let report = other.catch_up(notes::catchup::Period::New).unwrap();
+    assert!(report.last_check.is_none());
+    assert_eq!(report.items.len(), 1);
+    save(&mut other, "Visit guide", 1, "Gate A", &[]);
+    assert!(app.check_work());
+    assert!(draw(&mut app, 80, 24).contains("Catch up •"));
+    control(&mut app, 's');
+    app.paste("Tickets\nBring a badge");
+    control(&mut app, 's');
+    assert!(draw(&mut app, 80, 24).contains("Catch up •"));
+    press(&mut app, &[F(3)]);
+    assert_eq!(app.chat.catchup.as_ref().unwrap().report.items.len(), 2);
+}
+
+#[test]
+fn restored_new_note_shows_its_contents_since_review() {
+    let (_dir, mut app) = fresh();
+    save(&mut app.db, "Port", 0, "Original departure", &[]);
+    save(&mut app.db, "Port", 1, "Early departure", &[]);
+    save(&mut app.db, "Port", 2, "Original departure", &[]);
+    press(&mut app, &[F(3), Enter]);
+    let screen = draw(&mut app, 80, 24);
+    assert!(
+        screen.contains("Original departure") && !screen.contains("No visible text changes"),
+        "{screen}"
     );
 }

@@ -68,6 +68,10 @@ fn chat_terms(input: &str, words: bool) -> Vec<String> {
 }
 
 impl Picker {
+    pub fn show_routes(&self) -> bool {
+        matches!(self.kind, Kind::Commands | Kind::ChatActions) && self.filter.text.is_empty()
+    }
+
     pub fn effort(app: &App) -> Self {
         let current = app.input.text.split_whitespace().nth(1);
         let levels = app.agent.efforts().split_whitespace();
@@ -80,7 +84,7 @@ impl Picker {
     pub fn work_actions(app: &App) -> Self {
         let mut actions = vec![
             ('n', "Add a task"),
-            ('/', "Find work"),
+            ('/', "Find tasks"),
             ('R', "Refresh tasks"),
         ];
         if let Some(item) = app.work.current() {
@@ -103,7 +107,33 @@ impl Picker {
 
     pub fn chat_actions(app: &App) -> Self {
         let mut actions = vec![('m', "My work · tasks and follow-ups")];
-        if app.chat.catchup.is_none() && !app.first_note() {
+        if !app.chat.draft.text.is_empty() {
+            actions.push(('U', "Clear draft · all lines and quote"));
+        } else if app.chat.cleared.is_some() {
+            actions.push(('J', "Undo clear · restore draft"));
+        }
+        if app.chat.catchup.is_none() && app.first_note() {
+            actions.insert(
+                0,
+                (
+                    's',
+                    if app.chat.draft.text.is_empty() {
+                        "New note"
+                    } else {
+                        "Review first note"
+                    },
+                ),
+            );
+            actions.extend([
+                ('f', "Import a file"),
+                ('1', "Setup · clients, model and effort"),
+                ('R', "Chats · resume a saved conversation"),
+                ('A', "Choose agent · Codex or Kiro"),
+                ('K', "Review updates · notes with changed evidence"),
+            ]);
+            return Self::actions(Kind::ChatActions, actions);
+        }
+        if app.chat.catchup.is_none() {
             actions.push(('4', "Find in notes · current scope"));
         }
         if let Some(c) = &app.chat.catchup {
@@ -111,7 +141,11 @@ impl Picker {
                 actions.push(('4', "Find a change · names, titles and previews"));
             }
             if c.can_mark() {
-                actions.push(('M', "Mark reviewed · entire New list"));
+                actions.insert(0, ('M', "Mark reviewed · entire New list"));
+            }
+            actions.push(('5', "Refresh changes"));
+            if c.period == notes::catchup::Period::New && c.report.last_check.is_some() {
+                actions.push(('6', "Undo review"));
             }
         }
         if let Some(c) = &app.chat.catchup
@@ -171,6 +205,7 @@ impl Picker {
                 actions.push(('6', "Recheck the answer · draft a follow-up"));
             }
             if cfg!(target_os = "macos")
+                && app.chat.catchup.is_none()
                 && app
                     .chat
                     .context_turns()
@@ -233,7 +268,7 @@ impl Picker {
 
     pub fn commands(app: &App) -> Self {
         let mut items = vec![
-            ('Q', "Ask BRN · return to conversation"),
+            ('Q', "Resume chat · Ask BRN"),
             ('W', "My work · tasks and follow-ups"),
             ('K', "Review updates · notes with changed evidence"),
             ('P', "Pinned notes · Library questions"),
@@ -278,11 +313,7 @@ impl Picker {
         if app.page == Page::Answer && !app.opened.is_empty() {
             items.push(('l', "Browse notes opened by the agent"));
         }
-        if app
-            .trail
-            .last()
-            .is_some_and(|v| v.link.current > v.link.revision)
-        {
+        if app.older_link() {
             items.push(('N', "Newest version of this source"));
         }
         if app.page == Page::Answer && app.reviewing_article() {
@@ -366,7 +397,14 @@ impl Picker {
             items.push(('A', "Agent settings · setup, model and effort"));
             if app.page != Page::History && app.selection().next().is_some() {
                 items.extend([
-                    ('a', "Ask a question"),
+                    (
+                        'a',
+                        if app.paused_question() {
+                            "Resume question"
+                        } else {
+                            "Ask a question"
+                        },
+                    ),
                     ('w', "Write a cited article from selected notes"),
                 ]);
             }
@@ -664,6 +702,15 @@ impl App {
     pub(super) fn picker_key(&mut self, key: KeyEvent) -> Result<Option<KeyCode>, Failure> {
         let picker = self.picker.as_mut().unwrap();
         match key.code {
+            Char(c)
+                if picker.show_routes()
+                    && let Some((_, _, to)) = super::navigation::TABS
+                        .into_iter()
+                        .find(|(k, _, _)| *k == c) =>
+            {
+                self.picker = None;
+                self.navigate(to)?;
+            }
             F(5) if let Kind::Memories(items) = &picker.kind => {
                 if let Some(&i) = picker.matches.get(picker.selected) {
                     let m = &items[i];
@@ -727,6 +774,10 @@ impl App {
                     .into_iter()
                     .next()
                     .unwrap_or_default();
+                if self.in_work() {
+                    self.leave_work()?;
+                }
+                self.open_chat();
                 if quote_in.is_some() {
                     self.quote_chat(id, turn, &needle)?;
                 } else {
@@ -786,7 +837,7 @@ impl App {
             }
             Kind::Documents => self.choose_passage(name, None)?,
             Kind::WorkNote(sources) => self.choose_work_note(sources[i].clone(), name),
-            Kind::WorkVersion(versions) => self.choose_work_version(versions[i]),
+            Kind::WorkVersion(versions) => self.choose_work_version(versions[i], versions[0]),
             Kind::Saves(key, versions) => {
                 self.follow(self.opened_link(&key, versions[i])?)?;
             }
@@ -798,11 +849,12 @@ impl App {
                 query.day = None;
                 self.reload(None)?;
             }
-            Kind::Matches(hits, terms) => {
+            Kind::Matches(ref hits, ref terms) => {
                 self.prompt = None;
                 let hit = &hits[i];
                 self.follow(self.opened_link(&hit.key, hit.revision)?)?;
-                self.find = super::view::Find::all(&terms);
+                self.find = super::view::Find::all(terms);
+                self.trail.last_mut().unwrap().results = Some(Box::new(picker));
             }
             Kind::FindWork(keys) => self.select_work(&keys[i])?,
             Kind::Passages {

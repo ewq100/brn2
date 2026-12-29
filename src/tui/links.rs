@@ -24,6 +24,7 @@ pub(super) struct Visit {
     pub note: notes::Note,
     pub from: Page,
     pub answer: Option<Box<super::view::Answer>>,
+    pub results: Option<Box<Picker>>,
     scroll: usize,
     reading: bool,
     find: Find,
@@ -154,6 +155,11 @@ impl App {
         };
         let mut link = self.opened_link(&key, revision)?;
         if link.current > revision {
+            if self.page == Page::Linked
+                && let Some(previous) = self.trail.last()
+            {
+                link.relation = previous.link.relation;
+            }
             link.revision = link.current;
             self.follow(link)?;
         } else {
@@ -400,7 +406,7 @@ impl App {
                 }
             }
             if priority.is_empty() && links.is_empty() {
-                self.notice = "No sources opened yet.".into();
+                self.notice = "No sources opened yet. F4 Find in notes.".into();
             } else {
                 priority.extend(links);
                 self.picker = Some(Picker::links(priority));
@@ -437,6 +443,7 @@ impl App {
     pub(super) fn follow_current(&mut self, key: &str) -> Result<(), Failure> {
         let mut link = self.opened_link(key, 1)?;
         link.revision = link.current;
+        self.notice.clear();
         self.follow(link)
     }
 
@@ -447,6 +454,7 @@ impl App {
             note,
             from: self.page,
             answer: None,
+            results: None,
             reading: self.reading,
             scroll: self.scroll,
             find: self.find.pause(),

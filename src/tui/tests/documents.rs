@@ -74,7 +74,7 @@ fn a_new_inbox_capture_cannot_displace_a_question_or_its_evidence() {
     app.imported(batch).unwrap();
     assert_eq!(app.scope(), ["Initial"]);
     assert_eq!(app.input.text, "What changed?");
-    assert!(draw(&mut app, 95, 24).contains("Inbox updated"));
+    assert!(draw(&mut app, 95, 24).contains("Library updated"));
     press(&mut app, &[Esc, Char('I')]);
     assert!(draw(&mut app, 95, 24).contains("teams-abc"));
     press(&mut app, &[Esc, Char('R')]);

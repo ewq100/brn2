@@ -154,7 +154,24 @@ pub fn previews(
         };
         let preview = query
             .iter()
-            .find_map(|q| crate::text::excerpt(body, q, 16, 94))
+            .find_map(|q| crate::text::first(body, q))
+            .map(|hit| {
+                // Start short search previews between words whenever possible.
+                let prefix = &body[..hit.start];
+                let before = if prefix.chars().rev().nth(16).is_some() {
+                    prefix
+                        .chars()
+                        .rev()
+                        .take(17)
+                        .enumerate()
+                        .filter_map(|(i, c)| c.is_whitespace().then_some(i))
+                        .last()
+                        .unwrap_or(16)
+                } else {
+                    16
+                };
+                crate::text::excerpt_at(body, hit.start, before, 94)
+            })
             .unwrap_or_else(|| body.chars().take(110).collect());
         matches.push(Preview {
             score: if historical { 0 } else { score },

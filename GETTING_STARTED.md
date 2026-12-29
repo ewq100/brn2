@@ -10,14 +10,25 @@ Keep the files in the package together. Both open in Terminal. Click
 the controls or type in the prompt. No provider account is needed to
 browse notes, catch up, manage tasks or record a delivery.
 
+## Move around
+
+Click a tab or press **Ctrl+P** followed by its number. The same menu
+works in **1 Ask**, **2 Catch up**, **3 My work** and **4 Library**.
+Start typing an action in the menu to filter it. **Esc** closes it.
+**F4** searches the current view. BRN keeps your question while you
+browse. To discard the entire question, choose **Ctrl+P → Clear draft**.
+**Ctrl+C** asks before discarding drafts on quit. **Esc** cancels the quit.
+
 ## Add your first note
 
 Open your own empty library. Paste “For the pier visit, bring a badge and
-meet at gate R13.” Click **Create note** to review it locally. Type
-**Visit guide** in **Title** and check the **Body**. Click **Save** to
-open the note or **Cancel** to return to the draft. Both work offline.
+meet at gate R13.” Click **Create note** or press **Ctrl+S** to review it
+locally. The first line suggests a title. Type **Visit guide** in **Title**
+to replace it and check the **Body**. Click **Save** to return to Ask or
+**Esc Back** to return to the draft. If you changed the review form, BRN asks
+before discarding those changes. Both actions work offline.
 
-Click **Ask** or press **Q**, then type “What should I bring?”
+After saving, type “What should I bring?”
 Click **Visit guide** to check the note
 and press **Esc** to return to the question. Click **Setup** to check
 which clients are installed. Click **Send** when you want an answer.
@@ -34,7 +45,9 @@ You can remove the quote or edit the question before sending.
    the question. You can also click **What changed since I last checked?**
 2. Click **Port notice**. The old ferry time was 23:10. The new one
    is 22:40. Click **Back** to return. You can leave a question in the
-   box while you look around.
+   box while you look around. In **Catch up**, ↑ and ↓ choose a change and
+   **Enter** opens it. Press **Tab** to edit your question or **Shift+Tab**
+   to browse again. While editing, **Enter** sends your question.
 3. If you have a long list, click **Find** and type a name or a few
    words from a preview. Click **Mark reviewed** when you’ve seen
    enough. This marks the whole list, including items below the screen.
@@ -103,14 +116,15 @@ remembers the list. Earlier chats keep their own lists. Choose **All
 library notes** to return to the whole library. A scope change starts fresh.
 
 Try “When is the last ferry?”, “What was it before?” and “Could we do
-20:45?” Click a citation or use **Ctrl+L** and **Enter**. Try **Find here**
+20:45?” Click a source label like **↗ Port notice v2** to read the version
+the agent opened, or use **Ctrl+L** and **Enter**. Try **Find here**
 to look for a word inside the source. If there’s a **Newest** button you
 can compare a later version. **Esc** goes back one step at a time to the
 conversation. At 120 columns or wider, keep the answer beside its evidence
-and click **Compare** to check changes. Click **Resume question** to
+and click **Compare** to check changes. Click **Resume chat** to
 continue typing. **Ctrl+X** stops a turn. **Ctrl+P** lists actions.
 
-With **Saved** on, BRN keeps completed exchanges locally. Click **Chats** and
+**History on** means BRN keeps completed exchanges locally. Click **Chats** and
 type words from an old answer. If you remember separate clues, choose
 **All words**. Choose a match, inspect its sources or ask
 “Is that still true?” Click **Latest** to return to the end of the chat.
@@ -135,7 +149,7 @@ Type “I prefer the train to Riga.” Click **Save as note** above
 the draft or press **F9**. Name it “Riga travel” and check the wording.
 Choose **Save** or **Save & pin**. Pinning reminds the agent about the
 note by name on future Library questions. Manage pins in **More → Pinned notes**.
-The saved note opens in Library. Click **Ask** to return to your draft.
+Ask keeps your draft unsent. Click **Library** to read the saved note.
 You can also click **Save my words** above a message you’ve already sent.
 
 In a new **All notes** chat, ask “How do I like to get to Riga?”
@@ -148,8 +162,8 @@ previous wording. Press **u** to undo the last saved edit.
 
 Click **Keep** beside a useful answer. Enter a **Title** and press **Tab**
 to edit the **Body**. Leave citations beside the claims they support.
-Click **Save** to open the article in Library, even from a temporary chat.
-Click **Ask** to return to your draft. **Cancel** leaves the answer in chat.
+Click **Save** to keep the article and return to your draft, even in a temporary chat.
+Click **Library** to read it. **Cancel** leaves the answer in chat.
 
 If a later email corrects the answer, reopen the saved conversation in
 **Chats**. Press **Ctrl+L** to inspect the reply. With an empty prompt,

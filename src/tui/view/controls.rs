@@ -63,8 +63,8 @@ pub(super) fn hints<'a>(
         targets.push((Rect::new(x, area.y, width, 1), target));
         line.push_span(key.fg(tint).bg(BUTTON).bold());
         line.push_span(format!(" {name}").fg(INK).bg(BUTTON));
-        line.push_span("   ");
-        x += width + 3;
+        line.push_span("  ");
+        x += width + 2;
     }
     frame.render_widget(line, area);
 }
@@ -123,6 +123,14 @@ pub(super) fn editor(frame: &mut Frame, app: &mut App, bar: Rect, caption: Strin
         frame.render_widget(Line::from(format!(" {caption}").fg(color)), row(bar, 0));
         Rect::new(2, bar.y + 1, bar.width - 4, bar.height - 1)
     };
+    if app.prompt == Some(Prompt::Ask) && input.text.is_empty() {
+        let hint = if app.article_key.is_some() {
+            " Describe the article…"
+        } else {
+            " Ask about the selected notes…"
+        };
+        frame.render_widget(Line::from(hint.fg(MUTED)), row(editor, 0));
+    }
     input_rows(frame, &mut app.targets, input, editor, true);
 }
 
@@ -154,7 +162,27 @@ fn field_rows(
         let end = field.end;
         let range = rows.get(top + usize::from(i)).cloned().unwrap_or(end..end);
         let rect = row(editor, i);
-        frame.render_widget(Line::from(body(&input.text[range.clone()])), rect);
+        // The measured window may omit complete lines on either side.
+        // Use the field offsets, not the number of rows in that window.
+        let above = i == 0 && range.start > field.start;
+        let below = i + 1 == editor.height && range.end < field.end;
+        if editor.x > 0 && (above || below) {
+            let arrow = if above && below {
+                "↕"
+            } else if above {
+                "↑"
+            } else {
+                "↓"
+            };
+            frame.render_widget(arrow.fg(GOLD).bold(), Rect::new(editor.x - 1, rect.y, 1, 1));
+        }
+        let content = body(&input.text[range.clone()]);
+        let prefix = input.continuation(range.start);
+        if !range.is_empty() && !prefix.is_empty() {
+            frame.render_widget(Line::from(vec![prefix.fg(MUTED), Span::raw(content)]), rect);
+        } else {
+            frame.render_widget(Line::from(content), rect);
+        }
         targets.push((rect, Target::Editor(range.start, range.end)));
     }
     if focused {
@@ -244,7 +272,7 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
                 let caption = if app.page == Page::Chat {
                     "Exact phrase"
                 } else {
-                    "Exact phrase  ·  Blank lists all notes"
+                    "Exact phrase · Notes and tasks · Blank lists all"
                 };
                 (caption, "All words")
             } else {
@@ -285,6 +313,7 @@ fn form(frame: &mut Frame, app: &mut App, mode: Prompt, bar: Rect, footer: Rect)
                     pause,
                     shortcut(F(1), "Agent"),
                     control('n', "New line"),
+                    shortcut(F(4), "Find notes"),
                 ],
             )
         }
@@ -312,36 +341,38 @@ pub(super) fn dock(frame: &mut Frame, app: &mut App, bar: Rect, footer: Rect) {
 }
 
 fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
-    // Short notices leave the actions in place, so copying a passage never
-    // hides the button for starting a question about it.
-    let notice = label(&app.notice);
-    let inline = bar.height == 2 || Span::raw(&notice).width() + 4 <= usize::from(bar.width);
-    let area = if bar.height == 2 {
-        let area = inset(bar, 2, 0);
-        frame.render_widget(
-            Line::from(excerpt(&notice, area.width).fg(GOLD)),
-            row(area, 0),
-        );
-        row(area, 1)
-    } else if bar.height > 2 {
-        let mut block = Block::bordered()
-            .border_type(BorderType::Rounded)
-            .border_style(EDGE)
-            .bg(RAIL);
-        if inline && !notice.is_empty() {
-            block = block.title(format!(" {notice} ").fg(GOLD).bold());
+    // Keep commands and feedback on separate rows. A long result must
+    // never replace the controls needed to recover from it.
+    let area = inset(bar, 2, 0);
+    if bar.height > 1 {
+        let status = Rect {
+            height: area.height - 1,
+            ..area
+        };
+        if !app.notice.is_empty() {
+            frame.render_widget(
+                Paragraph::new(label(&app.notice))
+                    .fg(GOLD)
+                    .wrap(Wrap { trim: false }),
+                status,
+            );
+        } else if app.page == Page::Note {
+            let hint = if app.reading {
+                "Reading  ·  ↑ ↓ Scroll  ·  Esc back to list"
+            } else if app.query.is_some() {
+                "Search results  ·  ↑ ↓ Choose  ·  Enter read  ·  Esc clear"
+            } else if !app.marked.is_empty() {
+                "↑ ↓ Choose  ·  Enter read  ·  Esc clear marks"
+            } else if !app.keys.is_empty() {
+                "↑ ↓ Choose  ·  Enter read  ·  Esc back to chat"
+            } else {
+                "Esc back to chat"
+            };
+            frame.render_widget(Line::from(excerpt(hint, status.width).fg(MUTED)), status);
         }
-        frame.render_widget(block, bar);
-        inset(bar, 2, 1)
-    } else {
-        inset(bar, 2, 0)
-    };
-    if !notice.is_empty() && !inline {
-        frame.render_widget(
-            Paragraph::new(notice).fg(GOLD).wrap(Wrap { trim: false }),
-            area,
-        );
-    } else if app.page == Page::Linked {
+    }
+    let area = row(area, area.height - 1);
+    if app.page == Page::Linked {
         let origin = match app.trail.as_slice() {
             trail if app.work.depth == Some(trail.len().saturating_sub(1)) => "My work",
             [visit] if visit.from == Page::Chat && app.chat.catchup.is_some() => "Catch up",
@@ -362,21 +393,35 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
         if app.can_quote_passage() {
             actions.push((Char('J'), "Quote passage"));
         }
+        if app.trail.last().is_some_and(|v| v.results.is_some()) {
+            actions.push((F(4), "Results"));
+        }
         if app.can_compare() {
             actions.push((Char('C'), "Compare"));
         }
-        actions.push((Char('/'), "Find here"));
         if app.work.depth.is_none() && app.reader_note().is_some_and(|n| n.work_status.is_some()) {
             actions.push((Char('e'), "View task"));
-        } else if app.work.depth.is_none() {
-            if app.edit_from_link() {
-                actions.push((Char('e'), "Edit"));
-            }
+        } else if app.work.depth.is_none() && app.edit_from_link() {
+            actions.push((Char('e'), "Edit passage"));
+        }
+        actions.push((
+            Char('/'),
+            if area.width < 56 { "Find" } else { "Find here" },
+        ));
+        if app.work.depth.is_none() && !app.reader_note().is_some_and(|n| n.work_status.is_some()) {
             actions.push((Char('T'), "Tasks"));
         }
         shortcuts(frame, app, area, &actions);
     } else if app.page == Page::History {
-        let mut actions = vec![(Char('['), "Older"), (Char(']'), "Newer")];
+        let mut actions = vec![];
+        if let (Some(history), Some(note)) = (&app.history, &app.note) {
+            if history.note.revision > 1 {
+                actions.push((Char('['), "Older"));
+            }
+            if history.note.revision < note.revision {
+                actions.push((Char(']'), "Newer"));
+            }
+        }
         if app.can_compare() {
             actions.push((Char('C'), "Compare"));
         }
@@ -464,10 +509,12 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
         }
         let ask = if app.pending.is_some() {
             "View answer".to_owned()
+        } else if app.paused_question() {
+            "Resume question".to_owned()
         } else if app.marked.is_empty() {
-            format!("Ask {}", app.agent.name)
+            "Ask this note".to_owned()
         } else {
-            format!("Ask {} · {}", app.agent.name, app.marked.len())
+            format!("Ask about {} marked", app.marked.len())
         };
         if app.selection().next().is_some() {
             items.push((Char('a'), ask.as_str()));
@@ -503,6 +550,9 @@ fn library_buttons(frame: &mut Frame, app: &mut App, bar: Rect) {
 
 fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
     let mut keys = Vec::new();
+    if app.undo.is_some() && app.page == Page::Note {
+        keys.push((Char('u'), "Undo revision"));
+    }
     let mail = app
         .reader_note()
         .is_some_and(|n| n.is_email() || !n.later_replies.is_empty());
@@ -537,11 +587,7 @@ fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
     let back = (Esc, "Back");
     if app.page == Page::Linked {
         keys.extend(links);
-        if app
-            .trail
-            .last()
-            .is_some_and(|v| v.link.current > v.link.revision)
-        {
+        if app.older_link() {
             keys.push((Char('N'), "Newest"));
         }
         if app.find.hits > 1 {
@@ -550,12 +596,15 @@ fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
         let start = if app.work.depth.is_some() {
             "My work"
         } else {
-            "Start"
+            "Back to start"
         };
-        keys.extend([scroll, (Char('1'), start), (Char('m'), "Markdown")]);
-        if app.work.depth.is_none() {
-            keys.extend([(Char('@'), "Open"), (Char('q'), "Quit")]);
-        }
+        keys.extend([
+            (Char('1'), start),
+            (
+                Char('m'),
+                if app.markdown { "Raw text" } else { "Markdown" },
+            ),
+        ]);
     } else if app.page == Page::History {
         keys.push(back);
         keys.extend(links);
@@ -566,11 +615,20 @@ fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
                 keys.extend([(Char(']'), "Next"), (Char('['), "Prev")]);
             }
         }
+        if app.page == Page::Answer {
+            keys.push((Char('Q'), "Resume chat"));
+        }
         keys.extend([scroll, back]);
         if app.reader_note().is_some() {
             keys.extend(links);
         } else if app.page == Page::Answer && !app.opened.is_empty() {
             keys.push((Char('l'), "Opened"));
+        }
+        if matches!(app.page, Page::Note | Page::Answer) {
+            keys.push((
+                Char('m'),
+                if app.markdown { "Raw text" } else { "Markdown" },
+            ));
         }
         keys.push((Char('b'), "Sidebar"));
         keys.extend(help);
@@ -591,21 +649,26 @@ fn library_footer(frame: &mut Frame, app: &mut App, area: Rect) {
             keys.push((Char('/'), "Find"));
         } else {
             keys.extend([
-                (Char('Q'), "Ask BRN"),
+                (
+                    Char('Q'),
+                    if area.width < 48 {
+                        "Chat"
+                    } else {
+                        "Resume chat"
+                    },
+                ),
+                (F(4), "Find"),
                 (Char('@'), "Open"),
-                (Char('/'), "Search"),
             ]);
         }
-        if app.reader_note().is_some() {
+        if app.reader_note().is_some() && (area.width < 65 || filtered) {
             keys.extend(links);
         }
-        if filtered {
+        if filtered || area.width < 65 {
             keys.push((Enter, "Read"));
         }
+        keys.push((Char('b'), "Sidebar"));
         keys.extend(help);
-        if !filtered {
-            keys.extend([(Enter, "Read"), (Char('b'), "Sidebar")]);
-        }
     }
     shortcuts(frame, app, area, &keys);
 }
@@ -620,7 +683,7 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
         Writing::Edit => "Edit note",
         Writing::First => "Create your first note",
         Writing::Capture => "New note",
-        Writing::Words => "New note from my words",
+        Writing::Words(_) => "New note from my words",
         Writing::Answer(_) => "Keep answer as an article",
         Writing::Copy => "New copy · original stays unchanged",
     };
@@ -658,7 +721,7 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
             "Keep citations like [[Note@1]] to link sources.".into()
         }
     } else if app.input.in_title() {
-        "Enter to write · Tab switches fields".into()
+        "Enter or Tab moves to Body".into()
     } else {
         "Tab changes fields · Enter adds a line".into()
     };
@@ -697,7 +760,17 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
         );
         let inner = inset(name, 2, 1);
         if end == 0 {
-            frame.render_widget(" Give it a name…".fg(MUTED), inner);
+            let suggested = if matches!(mode, Writing::First | Writing::Words(_)) {
+                crate::tui::writing::suggested_title(&input.text[start..])
+            } else {
+                String::new()
+            };
+            let hint = if suggested.is_empty() {
+                " Give it a name…".into()
+            } else {
+                format!(" From first line · {suggested}")
+            };
+            frame.render_widget(hint.fg(MUTED), inner);
         }
         field_rows(frame, &mut app.targets, input, inner, titled, 0..end);
     }
@@ -737,10 +810,21 @@ pub(super) fn writing(frame: &mut Frame, app: &mut App, area: Rect, mode: Writin
         button("Esc Pause", Target::Key(Esc), SKY);
         button("^D Discard", Target::Control('d'), ROSE);
     } else {
-        button("Esc Cancel", Target::Key(Esc), SKY);
+        button(
+            if mode == Writing::First {
+                "Esc Back"
+            } else {
+                "Esc Cancel"
+            },
+            Target::Key(Esc),
+            SKY,
+        );
         if editing {
             button("F5 Save copy", Target::Key(F(5)), SKY);
-        } else if matches!(mode, Writing::First | Writing::Words) {
+            if app.inbox_changed {
+                button("F6 Compare", Target::Key(F(6)), SKY);
+            }
+        } else if matches!(mode, Writing::First | Writing::Words(_)) {
             button("F5 Save & pin", Target::Key(F(5)), SKY);
         }
     }

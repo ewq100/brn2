@@ -1,4 +1,5 @@
 use super::*;
+use crate::Edit;
 use ratatui::{Terminal, backend::TestBackend, crossterm::event::KeyCode};
 
 mod agent_turns;

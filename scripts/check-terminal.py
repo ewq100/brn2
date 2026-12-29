@@ -68,9 +68,8 @@ def exercise(binary, sample, root, package=None):
         show(b"", b"Welcome")
         # Click the first starter in this 99 x 28 terminal. A mouse action
         # previously collided with Ctrl+C and exited instead of capturing.
-        show(b"\x1b[<0;6;11M\x1b[<0;6;11m", b"Title")
-        show(b"\x1b", b"Ask BRN")
-        show(b"Q", b"Welcome")
+        show(b"\x1b[<0;6;12M\x1b[<0;6;12m", b"Title")
+        show(b"\x1b", b"Welcome")
         show(b"\x1b[200~quit?\x1b[201~", b"quit?")
         show(b"\x03", b"Quit again")
         show(b"\x15\x1b", b"Capture your first note")
@@ -110,7 +109,7 @@ def exercise(binary, sample, root, package=None):
         show(b"\t\t\r", b"Choose agent")
         show(b"\x1b[200~no-such-client\x1b[201~", b"No matches")
         show(b"\x1b", b"All notes")
-        show(b"\x1b[<0;32;1M\x1b[<0;32;1m", b"Resume question")
+        show(b"\x1b[<0;32;1M\x1b[<0;32;1m", b"Resume chat")
         show(b"\x1b[<0;6;28M\x1b[<0;6;28m", b"Next?")
         assert brn("chats")["conversations"] == []
         show(b"\x05", b"document")
@@ -169,6 +168,10 @@ def exercise(binary, sample, root, package=None):
         show(b"\x1b[23~", b"caught up")
         checkpoint = brn("changes")["last_check"]
         show(b"\x1b[17~", b"Bulletin")  # F6
+        # Enter must inspect the selected change despite the unsent draft.
+        show(b"\r", b"Open v1")
+        show(b"\x1b", b"Mark reviewed")
+        assert brn("chats")["conversations"] == []
         assert brn("changes")["last_check"]["id"] != checkpoint["id"]
         # Library stays in the heading, so it needn't be redrawn here.
         show(b"\x1b", b"Restored Plan one (1) v3")
@@ -251,6 +254,15 @@ def exercise(binary, sample, root, package=None):
         assert brn("read", "Travel")["text"] == "Take the Riga train."
         assert brn("chats")["conversations"] == []
         show(b"\x15\x1b", b"Sidebar")
+        show(b"a", b"Evidence")
+        show(b"\x1b[200~Which train?\x1b[201~", b"train?")
+        show(b"\x1b", b"Paused for this selection")
+        show(b"q", b"Quit again")
+        # A terminal diff can skip the unchanged blank between the words.
+        show(b"a", b"train?")
+        assert b"Which" in screen
+        show(b"\x1b", b"Paused for this selection")
+        show(b"q", b"Quit again")
         quit_app()
         print("Saved and pinned the first note, found it after restart and quoted it offline.")
 

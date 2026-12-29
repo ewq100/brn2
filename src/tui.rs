@@ -19,7 +19,7 @@ mod work;
 mod writing;
 use writing::Writing;
 
-use crate::{Edit, Failure, Notes, agent::Agent, input_error, notes, shell};
+use crate::{Failure, Notes, agent::Agent, input_error, notes, shell};
 use crate::{search::Order, text as search};
 use input::Input;
 use picker::{Kind, Picker};
@@ -184,7 +184,7 @@ struct App {
     before_panel: usize,
     input: Input,
     draft: Input,
-    question: Option<Question>,
+    paused: Vec<Question>,
     submitted: Option<Question>,
     retry: Option<Question>,
     warning: Option<Warning>,
@@ -262,7 +262,7 @@ impl App {
             before_panel: 0,
             input: Input::default(),
             draft: Input::default(),
-            question: None,
+            paused: vec![],
             submitted: None,
             retry: None,
             warning: None,
@@ -422,6 +422,32 @@ impl App {
         self.reader_note().map(|n| n.text.as_str())
     }
 
+    fn pause_question(&mut self) {
+        if !self.input.text.is_empty() {
+            let question = self.take_question();
+            if self
+                .retry
+                .as_ref()
+                .is_some_and(|q| q.scope == question.scope && q.article == question.article)
+            {
+                self.retry = Some(question);
+            } else {
+                self.paused.push(question);
+            }
+            self.notice = "Paused for this selection".into();
+        }
+        self.prompt = None;
+        self.article_key = None;
+    }
+
+    fn paused_question(&self) -> bool {
+        self.paused.iter().chain(&self.retry).any(|q| {
+            q.article.is_none()
+                && !q.input.text.is_empty()
+                && self.selection().map(|(k, _)| k).eq(&q.scope)
+        })
+    }
+
     fn editable_request(&self) -> Option<&Question> {
         self.retry.as_ref().filter(|q| {
             self.page == Page::Answer
@@ -449,9 +475,10 @@ impl App {
                     // Keep the retry's identity so Esc can pause it in its own slot.
                     std::mem::take(&mut q.input)
                 } else {
-                    self.question
-                        .take_if(|q| matches(q))
-                        .map(|q| q.input)
+                    self.paused
+                        .iter()
+                        .rposition(matches)
+                        .map(|i| self.paused.remove(i).input)
                         .unwrap_or_default()
                 }
             }
@@ -475,7 +502,6 @@ impl App {
         {
             return;
         }
-        self.chat.focus = chat::Focus::Draft;
         self.warning = None;
         self.notice.clear();
         let mut text = text.replace("\r\n", "\n").replace('\r', "\n");
@@ -485,6 +511,9 @@ impl App {
             && !matches!(self.prompt, Some(Prompt::Ask | Prompt::Write(_)))
         {
             text = text.replace(['\n', '\t'], " ");
+        }
+        if self.comparison.is_some() {
+            return;
         }
         if let Some(picker) = &mut self.picker {
             picker.filter.insert(&text.replace(['\n', '\t'], " "));
@@ -524,18 +553,32 @@ impl App {
         let editing = self.review.as_ref().is_some_and(review::Review::dirty)
             || self.work.dirty()
             || matches!(self.prompt, Some(Prompt::Write(_)));
-        if (!self.unsaved_capture() && !self.chat.has_drafts() && !editing)
-            || self.warning == Some(Warning::Quit)
-        {
+        let drafts = self.chat.draft_count()
+            + usize::from(self.prompt == Some(Prompt::Ask) && !self.input.text.is_empty())
+            + self.paused.len()
+            + usize::from(
+                self.retry
+                    .as_ref()
+                    .is_some_and(|q| !q.input.text.is_empty()),
+            )
+            + usize::from(self.unsaved_capture());
+        if (drafts == 0 && !editing) || self.warning == Some(Warning::Quit) {
             return true;
         }
         self.warning = Some(Warning::Quit);
+        if drafts > 1 {
+            self.notice =
+                format!("{drafts} unsaved drafts. Quit again to discard all. Esc cancels.");
+            return false;
+        }
         self.notice = if editing {
-            "Unsaved edit. Quit again to discard."
+            "Unsaved edit. Quit again to discard. Esc cancels."
+        } else if self.chat.local_draft && !self.chat.draft.text.is_empty() {
+            "Unsaved note. Quit again to discard. Esc cancels."
         } else if self.unsaved_capture() {
-            "Unsaved capture. Quit again to discard."
+            "Unsaved capture. Quit again to discard. Esc cancels."
         } else {
-            "Unsent question. Quit again to discard."
+            "Unsent question. Quit again to discard. Esc cancels."
         }
         .into();
         false
@@ -564,7 +607,8 @@ impl App {
             )
         };
         let rev = (revision + step).clamp(1, note.revision);
-        let note = self.db.read(&self.keys[self.index], Some(rev))?;
+        let mut note = self.db.read(&self.keys[self.index], Some(rev))?;
+        note.saved_local = self.db.saved_local(&self.keys[self.index], rev)?;
         self.history = Some(History { note, find, from });
         self.page = Page::History;
         self.reading = true;
@@ -575,6 +619,9 @@ impl App {
     fn handle(&mut self, mut key: KeyEvent, width: u16) -> Result<Option<(String, bool)>, Failure> {
         let warning = self.warning.take();
         self.notice.clear();
+        if warning == Some(Warning::Quit) && key.code == Esc {
+            return Ok(None);
+        }
         if self.picker.is_some() {
             let Some(chosen) = self.picker_key(key)? else {
                 return Ok(None);
@@ -594,10 +641,10 @@ impl App {
         } else if let Some(prompt) = self.prompt {
             return self.prompt_key(prompt, key, width, warning);
         } else if key.code == F(1) && self.pending.is_none() {
-            self.chat.focus = chat::Focus::Draft;
+            self.chat.focus = self.chat.default_focus();
             self.open_setup()?;
         } else if key.code == F(2) {
-            self.chat.focus = chat::Focus::Draft;
+            self.chat.focus = self.chat.default_focus();
             self.open_work(None)?;
         } else if self.page == Page::Chat {
             self.chat_key(key, width)?;
@@ -625,18 +672,9 @@ impl App {
                 if let Prompt::Agent(previous) = prompt {
                     self.agent = Agent::load(&self.db, previous)?;
                     self.scroll = self.before_panel;
-                } else if prompt == Prompt::Ask && !self.input.text.is_empty() {
-                    let question = self.take_question();
-                    if self
-                        .retry
-                        .as_ref()
-                        .is_some_and(|q| q.scope == question.scope && q.article == question.article)
-                    {
-                        self.retry = Some(question);
-                    } else {
-                        self.question = Some(question);
-                    }
-                    self.notice = "Paused for this selection".into();
+                } else if prompt == Prompt::Ask {
+                    self.pause_question();
+                    return Ok(None);
                 }
                 self.prompt = None;
                 self.article_key = None;
@@ -659,6 +697,11 @@ impl App {
             PageDown if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_add(1),
             PageUp if prompt == Prompt::Ask => self.scroll = self.scroll.saturating_sub(1),
             F(1) if prompt == Prompt::Ask => self.choose_agent()?,
+            F(4) if prompt == Prompt::Ask => {
+                self.pause_question();
+                self.prompt(Prompt::Search);
+                self.notice.clear();
+            }
             Tab if prompt == Prompt::Search => self.prompt = Some(Prompt::Words),
             Tab if prompt == Prompt::Words => self.prompt = Some(Prompt::Search),
             F(4) if matches!(prompt, Prompt::Agent(_)) => {
@@ -804,6 +847,16 @@ impl App {
                 self.notice = "Return to My work with Esc.".into();
             }
             Char('p') if ctrl && self.work.depth.is_some() => self.open_links()?,
+            F(4) if self.page == Page::Linked
+                && let Some(results) = self.trail.last_mut().and_then(|v| v.results.take()) =>
+            {
+                self.return_from_link();
+                self.picker = Some(*results);
+            }
+            F(4) if self.page == Page::Note => self.prompt(Prompt::Search),
+            Char('s') if ctrl && self.page == Page::Note => {
+                self.prompt(Prompt::Write(Writing::Capture))
+            }
             Char('Q') => self.open_chat(),
             Char('T') => self.related_work()?,
             Char('W') => self.open_work(None)?,
@@ -847,6 +900,7 @@ impl App {
                 let hits = self.db.past_versions(self.terms())?;
                 self.picker = Some(Picker::passages(hits, self.terms().to_vec()));
             }
+            Char('c') if self.page == Page::Linked && self.can_compare() => self.compare()?,
             Char('C') => self.compare()?,
             Char('J') if self.can_quote_passage() => self.quote_passage()?,
             Char('/') if matches!(self.page, Page::Linked | Page::History) => {
@@ -855,7 +909,7 @@ impl App {
             Char('f') if (ctrl || self.page == Page::Note) && self.reader_note().is_some() => {
                 self.prompt(Prompt::Within)
             }
-            Char('N') if self.page == Page::Linked => self.newest()?,
+            Char('N' | 'n') if self.page == Page::Linked => self.newest()?,
             Esc | Backspace if self.page == Page::Linked => self.return_from_link(),
             Char('1') if self.page == Page::Linked => {
                 self.trail.truncate(self.work.depth.unwrap_or(0) + 1);
@@ -874,9 +928,17 @@ impl App {
                 }
             }
             Char('1') if self.note.is_some() => self.show(Page::Note),
-            Char('e') if self.edit_from_link() => {
-                let (name, version) = self.reader_revision().unwrap();
-                self.choose_passage(name, Some(version))?;
+            Char('e')
+                if self.page == Page::Linked && (self.older_link() || self.edit_from_link()) =>
+            {
+                let link = &mut self.trail.last_mut().unwrap().link;
+                link.current = self.db.latest(&link.key)?;
+                if link.current != link.revision {
+                    self.notice = "Earlier version · N Newest".into();
+                } else {
+                    let (name, version) = self.reader_revision().unwrap();
+                    self.choose_passage(name, Some(version))?;
+                }
             }
             // A linked revision is a local reading view over the original selection.
             Char(c) if self.page == Page::Linked && !links::reader_key(c) => {
@@ -923,7 +985,8 @@ impl App {
                 self.query = None;
                 self.reload(current.as_deref())?;
             }
-            Esc => self.marked.clear(),
+            Esc if !self.marked.is_empty() => self.marked.clear(),
+            Esc => self.open_chat(),
             Tab if self.try_words() => {
                 let terms = self.terms()[0]
                     .split_whitespace()
@@ -995,10 +1058,10 @@ impl App {
             }
             Char('u') => {
                 if let Some((name, rev)) = self.undo.as_ref() {
-                    self.db.edit(name, *rev, Edit::Restore(rev - 1), &[])?;
+                    let restored = self.db.undo_library_edit(name, *rev)?;
                     let (name, _) = self.undo.take().unwrap();
                     self.reload(Some(&name))?;
-                    self.notice = format!("Restored {name}");
+                    self.notice = format!("Restored {name} · v{restored}");
                 } else {
                     self.notice = "No earlier edit to undo.".into();
                 }
